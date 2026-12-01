@@ -1,0 +1,44 @@
+# GoalVdLine — Roadmap Build 83
+Data: 1 dicembre 2026.
+Base: release/b82-testflight, commit 1e494c6aff403240ba060a62ddf4d276212c3e58, versione 1.2.5+82, upload TestFlight riuscito nel run 46736728045. Conservare B82 e B81 come versioni di sicurezza. La B83 è in pianificazione: questa roadmap non implica implementazione né autorizzazione al rilascio.
+
+## 1. Combinazioni AI — organizzazione Altri mercati
+- [ ] Sottogruppi a tendina, inizialmente chiusi, per categorie lunghe. Conservare ID canonici, storico e selezioni. 
+- [ ] Multigol: 1° tempo, 2° tempo, casa, ospite.
+- [ ] Combo Tempi/Finale: parziale/finale; doppia chance 1T / doppia chance finale; doppia chance 1T / 1X2 finale; parziale/finale + Over 1.5, Under 1.5, Over 2.5, Under 2.5.
+- [ ] Speciali Gol: primo gol partita, 1° tempo, 2° tempo; rete inviolata casa/ospite; minuto primo gol partita/casa/ospite.
+- [ ] Selezione singola, Analizza tutti nel sottogruppo e Analizza tutti nella categoria. Risultati corrispondenti esattamente all'ambito selezionato.
+- [ ] Nomi leggibili in italiano (es. Parziale/Finale al posto di HTFT), senza cambiare ID interni.
+- [ ] Nascondere soltanto combinazioni dimostrabilmente impossibili (es. 1/2 + Under 2.5), senza eliminare storico. Test matematici su punteggi HT/FT, non confondere improbabile con impossibile.
+
+## 2. Copertura delle partite e prestazioni
+- [ ] Superare il limite fisso di 24 partite per scansione osservativa con preselezione sportiva, cache, paginazione e budget esplicito. Non scegliere semplicemente le prime 24 del calendario.
+- [ ] Mostrare numero di partite eleggibili, effettivamente analizzate e risultati restituiti; indicare scansione parziale e motivo. Conservare filtri di campionato, periodo e palinsesto.
+- [ ] Misurare richieste API, tempi, cache hit, cooldown ed errori. Nessuna scansione illimitata, nessun servizio a pagamento nuovo, nessuna elaborazione remota in background.
+
+## 3. Schede risultati e quote
+- [ ] Schede compatte; spiegazione generale una sola volta, dettagli a tendina. Distinguere chiaramente probabilità sperimentale, N/D e dati validati. Nessuna garanzia di affidabilità.
+- [ ] Mostrare direttamente nelle schede le quote già verificate e disponibili in cache, mercato esatto, bookmaker e freschezza; conservare consultazione esplicita quando manca la cache. Non generare una richiesta per ogni scheda automaticamente.
+- [ ] Verificare alias e disponibilità del feed su dati reali, senza quote stimate, sostituzioni di periodo/linea o confusione fra marchio e sito italiano. N/D se assenti o scadute.
+- [ ] Primo/secondo tempo: filtro dedicato alla probabilità sperimentale, non SmartScore o affidabilità ufficiale; nascondere filtri non applicabili. Non chiamare le stime non calibrate pronostici ufficiali.
+
+## 4. Modello primo e secondo tempo
+- [ ] Studiare dati HT/FT per squadra e campionato, campione minimo, qualità e data di disponibilità. Verificare copertura e riuso delle fonti esistenti.
+- [ ] Confrontare ipotesi Poisson 45/55 della B82 con modelli empirici regolarizzati in shadow. Usare dati noti prima del kickoff, separazione temporale training/test, Brier e riferimento; niente promozione senza evidenza.
+- [ ] Conservare archivio B82, distinguere versione modello; mostrare N/D quando mancano dati. Nessuna modifica dei motori ufficiali o di Crea Schedina CORE.
+
+## 5. Punti aperti ereditati dalla B82
+- [ ] Verificare su iPhone quote effettive e cronologia gol, revisione e archivi personali, notifiche riepilogo a telefono bloccato, consenso e sync Neon.
+- [ ] Speciali Gol primo gol/minuto: raccogliere timeline reali e valutare modello prospettico; frequenze descrittive non sostituiscono probabilità match-specifiche. Restano N/D finché manca evidenza.
+- [ ] Verificare dipendenze e fatturazione Render senza sospendere servizi o attivare piani a pagamento.
+- [ ] Confermare regressione Home, salvataggi e Crea Schedina; mantenere terzo/quarto motore shadow, nessuna modifica automatica ai pesi live.
+
+## 6. Release
+- [ ] Raccogliere altri feedback B82 prima di implementare/rilasciare una sola B83.
+- [ ] Test mirati, regressione completa backend/Flutter, analisi statica con warning fatali come workflow TestFlight, compilazione iOS unsigned, controllo versione e guardie CI.
+- [ ] Preservare rami stabili e dati. Nessun upload fino a completamento verificato e autorizzazione; aggiornare roadmap con esiti e limiti.
+
+## Registro feedback dispositivo
+- 01/12/2026, screenshot Combinazioni: lista HTFT e Speciali Gol troppo lunga; proposta sottogruppi approvata.
+- 01/12/2026, screenshot Analizza tutti Risultato 1° tempo: 15 risultati richiesti, analisi 24 partite, schede molto estese, consultazione quote separata, stime 45/55 e avvisi sui filtri ufficiali. Approvati i miglioramenti ai punti 2–4.
+- Stato: pianificazione. Nessun codice funzionale modificato in questo commit.
