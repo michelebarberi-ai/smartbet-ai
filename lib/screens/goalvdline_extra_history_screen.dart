@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'goalvdline_event_study_screen.dart';
 
 import '../services/goalvdline_extra_observation_store.dart';
 import '../services/goalvdline_extra_temporal_validation.dart';
@@ -98,6 +99,13 @@ class _GoalVdLineExtraHistoryScreenState
                       child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.refresh),
               label: Text(_checking ? 'Verifica in corso' : 'Aggiorna esiti'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _checking ? null : () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const GoalVdLineEventStudyScreen()),
+              ),
+              icon: const Icon(Icons.timeline),
+              label: const Text('Studio cronologia gol'),
             ),
             if (_message != null) Text(_message!),
             const SizedBox(height: 12),
