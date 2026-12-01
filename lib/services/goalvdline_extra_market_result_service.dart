@@ -1,4 +1,5 @@
 import 'goalvdline_extra_markets_service.dart';
+import 'goalvdline_extra_goal_catalog.dart';
 
 enum GoalVdLineExtraSettlement { correct, wrong, unsupported }
 
@@ -60,6 +61,17 @@ class GoalVdLineExtraMarketResultService {
       };
       return hit == null
           ? GoalVdLineExtraSettlement.unsupported
+          : hit ? GoalVdLineExtraSettlement.correct
+              : GoalVdLineExtraSettlement.wrong;
+    }
+    if (!name.startsWith('CORNER ') && !name.startsWith('TIRI PORTA ')) {
+      final hit = GoalVdLineExtraGoalCatalog.scoreHit(name,
+        homeHt: verified.homeAtHalfTime,
+        awayHt: verified.awayAtHalfTime,
+        homeFt: verified.homeAtFullTime,
+        awayFt: verified.awayAtFullTime,
+      );
+      return hit == null ? GoalVdLineExtraSettlement.unsupported
           : hit ? GoalVdLineExtraSettlement.correct
               : GoalVdLineExtraSettlement.wrong;
     }
