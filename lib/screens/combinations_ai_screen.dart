@@ -2334,12 +2334,26 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       for (final match in matches.take(count)) {
         if (!mounted) return;
         try {
-          final analysis = await SmartCore.analyze(match);
-          final estimates = isHalf
-              ? extraService.halfTimeScenarios(analysis)
-                  .where((value) => chosenMarkets.contains(value.market))
-                  .toList()
-              : extraService.goalScenarios(analysis, chosenMarkets);
+          final eventOnly = chosenMarkets.every((market) =>
+              market.startsWith('PRIMO GOL ') ||
+              market.startsWith('MINUTO PRIMO GOL '));
+          final List<GoalVdLineExtraMarketEstimate> estimates;
+          if (eventOnly) {
+            // No statistical model for these events: do not spend API quota.
+            estimates = [
+              for (final market in chosenMarkets)
+                GoalVdLineExtraMarketEstimate(market: market,
+                    probabilityPercent: null, experimental: true,
+                    evidence: 'Modello e dati evento non disponibili'),
+            ];
+          } else {
+            final analysis = await SmartCore.analyze(match);
+            estimates = isHalf
+                ? extraService.halfTimeScenarios(analysis)
+                    .where((value) => chosenMarkets.contains(value.market))
+                    .toList()
+                : extraService.goalScenarios(analysis, chosenMarkets);
+          }
           if (comparesAll) {
             estimates.sort((a, b) => (b.probabilityPercent ?? -1)
                 .compareTo(a.probabilityPercent ?? -1));
@@ -4223,7 +4237,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         const SizedBox(height: 6),
         const Text(
           'Queste analisi non generano schedine, sistemi o statistiche '
-          'ufficiali. Per primo/secondo tempo le percentuali sono '
+          'ufficiali. Le percentuali disponibili sono '
           'scenari Poisson NON calibrati; non dimostrano affidabilità. '
           'Per i mercati senza dati o modello specifico non viene '
           'assegnato un mercato migliore.',
@@ -5654,7 +5668,15 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 : (value) {
                     setState(() {
                       _xPremiumEnabled = value;
-                      if (value) _multiMarketRankingEnabled = false;
+                      if (value) {
+                        _multiMarketRankingEnabled = false;
+                        _allExtraMarketFamily = null;
+                        _selectedMarkets.removeWhere(
+                            GoalVdLineExtraMarketsService.isExtraMarket);
+                        _selectedMarket = _selectedMarkets.isEmpty
+                            ? '' : _selectedMarkets.last;
+                        _specialMarketObservations.clear();
+                      }
                       _multiMarketResults.clear();
                       _xPremiumResults.clear();
                       _results.clear();
@@ -5716,6 +5738,14 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           if (!_xPremiumEnabled && !_multiMarketRankingEnabled) ...[
             const SizedBox(height: 20),
 
+            if (_isSpecialSelected)
+              const Text(
+                'Ricerca esplorativa: fino a 24 partite per scansione, '
+                'confronto limitato al campione analizzato. '
+                'I filtri delle previsioni ufficiali non si applicano.',
+                style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
+              )
+            else ...[
             const Text(
               'SMARTSCORE MINIMO',
               style: TextStyle(
@@ -5748,6 +5778,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             const SizedBox(height: 8),
             _marketProbabilitySelector(),
 
+            ],
             const SizedBox(height: 20),
 
             const Text(
