@@ -16,6 +16,12 @@ Base: release/b82-testflight, commit 1e494c6aff403240ba060a62ddf4d276212c3e58, v
 - [ ] Mostrare numero di partite eleggibili, effettivamente analizzate e risultati restituiti; indicare scansione parziale e motivo. Conservare filtri di campionato, periodo e palinsesto.
 - [ ] Misurare richieste API, tempi, cache hit, cooldown ed errori. Nessuna scansione illimitata, nessun servizio a pagamento nuovo, nessuna elaborazione remota in background.
 
+## 2a. Crea Schedina — avanzamento e reattività
+- [ ] Correggere lo stato finale del controllo fattibilità: 30/30 e "Controllo di fattibilità completato" non devono lasciare la schermata statica mentre l'elaborazione continua.
+- [ ] Mappare le fasi effettive del codice e mostrare etichette coerenti durante costruzione/controllo finale del sistema e preparazione dei risultati; indicatore animato indeterminato dove non esiste un totale misurabile. Nessuna percentuale o durata inventata.
+- [ ] Verificare su dispositivo la reattività del thread UI, eventuali operazioni sincrone pesanti e attese asincrone; misurare tempi per fase, garantire timeout/gestione errori e ritorno allo stato utilizzabile. Eventuale annullamento cooperativo senza salvataggi parziali incoerenti.
+- [ ] Test mirati sulle transizioni di avanzamento, successo, errore e uscita dalla schermata. Non modificare la logica di selezione, i mercati CORE, le soglie o le tre varianti.
+
 ## 3. Schede risultati e quote
 - [ ] Schede compatte; spiegazione generale una sola volta, dettagli a tendina. Distinguere chiaramente probabilità sperimentale, N/D e dati validati. Nessuna garanzia di affidabilità.
 - [ ] Mostrare direttamente nelle schede le quote già verificate e disponibili in cache, mercato esatto, bookmaker e freschezza; conservare consultazione esplicita quando manca la cache. Non generare una richiesta per ogni scheda automaticamente.
@@ -41,4 +47,5 @@ Base: release/b82-testflight, commit 1e494c6aff403240ba060a62ddf4d276212c3e58, v
 ## Registro feedback dispositivo
 - 01/12/2026, screenshot Combinazioni: lista HTFT e Speciali Gol troppo lunga; proposta sottogruppi approvata.
 - 01/12/2026, screenshot Analizza tutti Risultato 1° tempo: 15 risultati richiesti, analisi 24 partite, schede molto estese, consultazione quote separata, stime 45/55 e avvisi sui filtri ufficiali. Approvati i miglioramenti ai punti 2–4.
+- 01/12/2026, screenshot Crea Schedina: dopo scansione statistica e quote/selezione, controllo fattibilità 30/30 dichiarato completato mentre il pulsante resta Analisi in corso. L'utente percepisce un possibile blocco. Diagnosi della causa ancora da effettuare; migliorare avanzamento reale e reattività (punto 2a).
 - Stato: pianificazione. Nessun codice funzionale modificato in questo commit.
