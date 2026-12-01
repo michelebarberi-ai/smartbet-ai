@@ -138,11 +138,15 @@ class _GoalVdLineExtraHistoryScreenState
                         'in attesa: ${evidence.observations - evidence.resolved}'),
                     Text('Partite distinte: ${evidence.fixtures} · '
                         'giornate: ${evidence.days}'),
-                    Text('Esiti corretti: ${_percent(evidence.accuracy)}'),
-                    Text('Probabilità media: ${_percent(evidence.meanProbability)}'),
-                    Text('Brier: ${evidence.brier?.toStringAsFixed(4) ?? 'N/D'}'),
+                    if (_market != null) ...[
+                      Text('Esiti corretti: ${_percent(evidence.accuracy)}'),
+                      Text('Probabilità media: ${_percent(evidence.meanProbability)}'),
+                      Text('Brier: ${evidence.brier?.toStringAsFixed(4) ?? 'N/D'}'),
+                    ] else
+                      const Text('Seleziona un mercato per confrontare probabilità ed esiti. '
+                        'Mercati sovrapposti o complementari non formano un unico campione.'),
                     const SizedBox(height: 8),
-                    Text(evidence.enoughForResearch
+                    Text(_market != null && evidence.enoughForResearch
                         ? 'Copertura utile per ricerca; validazione prospettica ancora necessaria.'
                         : 'Campione insufficiente per valutare la calibrazione.',
                       style: const TextStyle(color: Colors.orangeAccent)),
