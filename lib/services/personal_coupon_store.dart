@@ -124,7 +124,10 @@ class PersonalCouponStore extends ChangeNotifier {
         final score = results[pick.fixtureId];
         if (score == null) return pick;
         if (pick.verifiedHomeGoals == score.homeGoals &&
-            pick.verifiedAwayGoals == score.awayGoals) return pick;
+            pick.verifiedAwayGoals == score.awayGoals &&
+            (score.homeAtHalfTime == null ||
+             (pick.verifiedHomeAtHalfTime == score.homeAtHalfTime &&
+              pick.verifiedAwayAtHalfTime == score.awayAtHalfTime))) return pick;
         updated++;
         return pick.withVerifiedScore(score);
       }).toList(growable: false);
@@ -194,13 +197,16 @@ class PersonalSelection {
   final int? verifiedHomeGoals;
   final int? verifiedAwayGoals;
   final DateTime? scoreVerifiedAt;
+  final int? verifiedHomeAtHalfTime;
+  final int? verifiedAwayAtHalfTime;
   final DateTime capturedAt;
   const PersonalSelection({required this.fixtureId, required this.match,
     required this.market, required this.source, required this.capturedAt,
     this.odds, this.probability, this.country, this.league, this.kickoffAt,
     this.bookmaker, this.chosenMarket, this.aiPrimaryMarket,
     this.aiPrimaryProbability, this.verifiedHomeGoals,
-    this.verifiedAwayGoals, this.scoreVerifiedAt});
+    this.verifiedAwayGoals, this.scoreVerifiedAt,
+    this.verifiedHomeAtHalfTime, this.verifiedAwayAtHalfTime});
 
   String get currentMarket => chosenMarket ?? market;
   bool get editedByUser =>
@@ -217,6 +223,8 @@ class PersonalSelection {
     aiPrimaryProbability: aiPrimaryProbability,
     verifiedHomeGoals: verifiedHomeGoals,
     verifiedAwayGoals: verifiedAwayGoals, scoreVerifiedAt: scoreVerifiedAt,
+    verifiedHomeAtHalfTime: verifiedHomeAtHalfTime,
+    verifiedAwayAtHalfTime: verifiedAwayAtHalfTime,
   );
 
   PersonalSelection withVerifiedScore(PersonalVerifiedScore score) =>
@@ -229,6 +237,12 @@ class PersonalSelection {
     aiPrimaryProbability: aiPrimaryProbability,
     verifiedHomeGoals: score.homeGoals,
     verifiedAwayGoals: score.awayGoals, scoreVerifiedAt: score.verifiedAt,
+    verifiedHomeAtHalfTime: score.homeAtHalfTime ??
+        ((score.homeGoals == verifiedHomeGoals && score.awayGoals == verifiedAwayGoals)
+            ? verifiedHomeAtHalfTime : null),
+    verifiedAwayAtHalfTime: score.awayAtHalfTime ??
+        ((score.homeGoals == verifiedHomeGoals && score.awayGoals == verifiedAwayGoals)
+            ? verifiedAwayAtHalfTime : null),
   );
 
   Map<String, dynamic> toJson() => {
@@ -246,6 +260,8 @@ class PersonalSelection {
     if (verifiedAwayGoals != null) 'verifiedAwayGoals': verifiedAwayGoals,
     if (scoreVerifiedAt != null)
       'scoreVerifiedAt': scoreVerifiedAt!.toUtc().toIso8601String(),
+    if (verifiedHomeAtHalfTime != null) 'verifiedHomeAtHalfTime': verifiedHomeAtHalfTime,
+    if (verifiedAwayAtHalfTime != null) 'verifiedAwayAtHalfTime': verifiedAwayAtHalfTime,
     'capturedAt': capturedAt.toIso8601String(),
   };
   factory PersonalSelection.fromJson(Map<String, dynamic> json) =>
@@ -272,6 +288,10 @@ class PersonalSelection {
             ? json['verifiedAwayGoals'] as int : null,
         scoreVerifiedAt: DateTime.tryParse(
             json['scoreVerifiedAt']?.toString() ?? ''),
+        verifiedHomeAtHalfTime: json['verifiedHomeAtHalfTime'] is int
+            ? json['verifiedHomeAtHalfTime'] as int : null,
+        verifiedAwayAtHalfTime: json['verifiedAwayAtHalfTime'] is int
+            ? json['verifiedAwayAtHalfTime'] as int : null,
         capturedAt: DateTime.parse(json['capturedAt'] as String),
       );
 }
@@ -280,10 +300,14 @@ class PersonalVerifiedScore {
   final int homeGoals;
   final int awayGoals;
   final DateTime verifiedAt;
+  final int? homeAtHalfTime;
+  final int? awayAtHalfTime;
 
   const PersonalVerifiedScore({
     required this.homeGoals,
     required this.awayGoals,
     required this.verifiedAt,
+    this.homeAtHalfTime,
+    this.awayAtHalfTime,
   });
 }
