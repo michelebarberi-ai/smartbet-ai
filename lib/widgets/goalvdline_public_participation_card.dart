@@ -230,6 +230,15 @@ class _GoalVdLinePublicParticipationCardState
               child: Text('Previsioni locali in coda: $_pending',
                 key: const Key('b82-public-sync-count')),
             ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Text(
+                'La coda contiene solo previsioni non scadute. '
+                'Gli invii devono avvenire prima del calcio d’inizio; '
+                'lo storico locale delle analisi resta separato.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ),
             TextButton.icon(
               key: const Key('b82-public-sync-manual'),
               onPressed: (_loading || _working) ? null : _uploadManually,
