@@ -3,20 +3,20 @@ Data: 1 dicembre 2026
 Base immutata: release/b81-testflight, b8ee053dd4068e625428c450be5fe3904c3b4127.
 Obiettivo: una sola nuova release, con blocchi verificati separatamente. Non pubblicare prima dei controlli finali.
 ## Mercati e Combinazioni AI
-- [ ] Mantenere 1T e 2T 1/X/2, selezione singola e analizza tutti.
-- [ ] Nascondere temporaneamente corner e tiri in porta senza cancellare codice/storico; rivalutare con linee realmente offerte e dati verificati.
-- [ ] Multigol speciali 1T, 2T, casa, ospite (intervalli inclusivi); combo parziale/finale, DC/DC, DC/1X2, parziale/finale+U/O.
+- [x] Mantenere 1T e 2T 1/X/2, selezione singola e analizza tutti.
+- [x] Nascondere temporaneamente corner e tiri in porta senza cancellare codice/storico; rivalutare con linee realmente offerte e dati verificati.
+- [x] Multigol speciali 1T, 2T, casa, ospite (intervalli inclusivi); combo parziale/finale, DC/DC, DC/1X2, parziale/finale+U/O.
 - [ ] Speciali gol: primo gol partita/1T/2T, rete inviolata casa/ospite, fasce temporali primo gol (partita/casa/ospite); solo se definizioni ed eventi verificabili. Eventi rari e metodo del gol rimandati.
 - [ ] Separare stime sperimentali e mercati validati; niente quote inventate, niente certificazione sulla base di quote internazionali.
 - [ ] Controllo esatta identità di mercato, periodo, linea, bookmaker e freschezza; nessuna selezione ufficiale senza dati adeguati.
 ## Apprendimento e affidabilità
-- [ ] Archivio prospettico separato con versione modello, fixture, campionato, probabilità, timestamp precedente al calcio d'inizio, esiti verificati. Registrare anche errori, senza duplicare eventi.
+- [x] Archivio prospettico separato con versione modello, fixture, campionato, probabilità, timestamp precedente al calcio d'inizio, esiti verificati. Registrare anche errori, senza duplicare eventi.
 - [ ] Risoluzione esiti per periodo, multigol, combo, speciali con dati pertinenti; N/D per dati mancanti.
 - [ ] Calibrazione e metriche per mercato/campionato, Brier, campione e giornate, verifica temporale fuori campione. Non promuovere automaticamente simulazioni.
 - [ ] Terzo motore simulatore e quarto meta AI restano shadow; confronto prospettico, dipendenza tra motori.
 - [ ] Verificare sincronizzazione Neon (audit 1/12: 7 previsioni pendenti, 0 risolte; nessun dispositivo iscritto al digest). Non attivare invio senza consenso.
 ## Interfaccia e salvataggi
-- [ ] Unificare accesso a Le mie schedine, Revisione, Pronostici salvati senza perdere dati.
+- [x] Unificare accesso a Le mie schedine, Revisione, Pronostici salvati senza perdere dati.
 - [ ] Pulsanti salvataggio coerenti, nomi personalizzati, deduplica, modifiche utente separate da previsione AI.
 - [ ] Storico e verifica anche per nuovi mercati; nessuna classificazione errata con solo punteggio FT.
 - [ ] Home più semplice; ranking storico con dimensione campione e livello evidenza.
@@ -44,3 +44,13 @@ Stato: sviluppo, non release. Le voci sotto sono implementazioni da verificare i
 - Generatore Crea Schedina invariato. Il pannello informativo condiviso nasconde i mercati sospesi.
 - Restano da completare: quote e dati evento, calibrazione e validazione temporale, verifica e sync Neon con consenso, esiti personali nuovi mercati, UX e salvataggi, performance complessive, audit notifiche/APNs e dipendenze/costi Render, verifica completa dei motori shadow. Nessuna modifica di produzione.
 - Release 82 non autorizzata; versionamento definitivo e guardie CI solo a completamento. Build 81 stabile preservata.
+
+## Registro di avanzamento — seconda tranche, 1 dicembre 2026
+- Primo ciclo QA concluso con successo sul commit b121ea4bfca365467a113ea46b94cc778705b32f: https://github.com/michelebarberi-ai/smartbet-ai/actions/runs/46653803619. Le voci spuntate indicano implementazione verificata, non disponibilità sui bookmaker o certificazione statistica. Rivedere tutto sul commit finale.
+- Estensione personale: punteggi HT opzionali, retrocompatibilità JSON, verifica del periodo corretto e aggiornamento di salvataggi con solo FT; conservazione della scelta AI originale. Rifiuto di punteggi HT incoerenti e fixture duplicate; data italiana per le richieste, timeout. Test mirati aggiunti.
+- Diagnostica temporale locale per mercato e campionato: almeno 100 training e 50 test, 14/7 giornate distinte; addestramento esclusivamente con esiti noti prima della prima stima del test; confronto Brier originale, calibrato (intercetta regolarizzata) e riferimento storico. Nessuna calibrazione ufficiale automatica. Test mirati aggiunti. Verifica finale ancora necessaria.
+- Audit Neon (sola lettura): 6 previsioni SmartBet e 1 Diego, tutte pending; ultime ricezioni 8/11 e 6/11 rispettivamente, zero iscrizioni digest, zero consegne e zero job remoti. La coda centrale non è automatica: consenso locale, token mobile, invio manuale nel pannello autenticato. Non è confermato un guasto; verificare configurazione dispositivo e capacità del server. Nessun dato di produzione modificato.
+- Audit Render (sola lettura): goalvdline-learning-api Free, feature/api Free, smartbet-ai Starter (endpoint del FootballApiService), smartbet-b45-flutter-staging 1c-2g. Entrambi i piani a pagamento attivi; fatturazione e dipendenze del worker staging da verificare prima di qualsiasi sospensione. Nessuna attivazione, cambio piano o sospensione.
+- Controlli 3°/4° motore: nessuna promozione ufficiale; validazione su dati reali ancora da dimostrare. 
+- Restano aperti: integrazione feed quote dei nuovi mercati e mapping reale, dati evento e modelli primo gol/minuto, eventuale calibrazione prospettica su campione reale, miglioramenti UX/archivi e prestazioni, verifica sincronizzazione/APNs sul dispositivo, dipendenze/costi Render e validazione effettiva dei motori shadow. La release resta protetta e non pubblicata.
+- Secondo ciclo QA: https://github.com/michelebarberi-ai/smartbet-ai/actions/runs/46661869502 (backend passato al controllo, Flutter in corso). Le modifiche successive richiedono un nuovo controllo.
