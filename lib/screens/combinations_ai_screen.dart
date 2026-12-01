@@ -4196,8 +4196,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           'Queste analisi non generano schedine, sistemi o statistiche '
           'ufficiali. Per primo/secondo tempo le percentuali sono '
           'scenari Poisson NON calibrati; non dimostrano affidabilità. '
-          'Per corner e tiri in porta il confronto non assegna '
-          'un mercato migliore senza storico verificato.',
+          'Per i mercati senza dati o modello specifico non viene '
+          'assegnato un mercato migliore.',
           style: TextStyle(color: Colors.white60, fontSize: 11),
         ),
         const SizedBox(height: 9),
