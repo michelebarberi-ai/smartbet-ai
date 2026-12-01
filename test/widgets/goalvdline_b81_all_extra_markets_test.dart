@@ -8,7 +8,7 @@ import 'package:smartbet_ai_new/screens/combinations_ai_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('B81: all four extra families expose an exclusive all-markets choice',
+  testWidgets('B81: all five extra families expose an exclusive all-markets choice',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     SharedPreferencesAsyncPlatform.instance =
@@ -29,8 +29,9 @@ void main() {
     final groups = <({String title, String key})>[
       (title: 'Risultato 1° tempo', key: 'b81-all-firstHalf'),
       (title: 'Risultato 2° tempo', key: 'b81-all-secondHalf'),
-      (title: 'Calci d’angolo', key: 'b81-all-totalCorners'),
-      (title: 'Tiri in porta', key: 'b81-all-totalShotsOnTarget'),
+      (title: 'Multigol speciali', key: 'b81-all-multigolSpecial'),
+      (title: 'Combo Tempi/Finale', key: 'b81-all-comboTempi'),
+      (title: 'Speciali Gol', key: 'b81-all-specialGoals'),
     ];
     for (final group in groups) {
       await tester.ensureVisible(find.text(group.title));
