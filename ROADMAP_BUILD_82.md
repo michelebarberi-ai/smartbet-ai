@@ -54,3 +54,11 @@ Stato: sviluppo, non release. Le voci sotto sono implementazioni da verificare i
 - Controlli 3°/4° motore: nessuna promozione ufficiale; validazione su dati reali ancora da dimostrare. 
 - Restano aperti: integrazione feed quote dei nuovi mercati e mapping reale, dati evento e modelli primo gol/minuto, eventuale calibrazione prospettica su campione reale, miglioramenti UX/archivi e prestazioni, verifica sincronizzazione/APNs sul dispositivo, dipendenze/costi Render e validazione effettiva dei motori shadow. La release resta protetta e non pubblicata.
 - Secondo ciclo QA: https://github.com/michelebarberi-ai/smartbet-ai/actions/runs/46661869502 (backend passato al controllo, Flutter in corso). Le modifiche successive richiedono un nuovo controllo.
+
+## Terza tranche — 1 dicembre 2026
+- QA secondo blocco: completato con successo sul commit c239385bdfab4b660e4cd83bc5a26ef9527e78ac, https://github.com/michelebarberi-ai/smartbet-ai/actions/runs/46662289898. Revisione personale HT/FT e diagnostica temporale implementate e testate; dati reali sufficienti per convalidare modelli non ancora dimostrati.
+- Impostazioni digest: comando esplicito per riprovare registrazione o confermare revoca remota; non avvia registrazione all'apertura; distinguere registrazione da consegna effettiva. Test widget aggiunti. Verifica push su iPhone bloccato resta necessaria.
+- Impostazioni privacy: visualizzazione numero bozze centrali non scadute e invio manuale con consenso e conferma separata (massimo 20 previsioni/5 fixture), credenziale mobile dal Portachiavi, nessun invio automatico. Non include storico sperimentale o schedine personali. Test widget di consenso e annullamento aggiunto.
+- Causa possibile della scarsa raccolta centrale: le bozze scadono due minuti prima del kickoff per preservare la validità prospettica; non rimuovere questa protezione. Indicazione esplicita nella UI.
+- Nessun invio reale, cambiamento di configurazione server, servizio a pagamento o modifica alla release 81 effettuati.
+- Terzo ciclo QA da verificare. Rimangono aperti feed reali nuovi mercati, eventi e primo gol/minuto, campioni reali, copertura/performance, ulteriore UX, verifica dispositivi e fatturazione. Non autorizzare la pubblicazione.
