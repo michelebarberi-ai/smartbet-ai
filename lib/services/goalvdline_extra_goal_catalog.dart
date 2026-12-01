@@ -155,7 +155,7 @@ class GoalVdLineExtraGoalCatalog {
     if (!_valid(homeHt) || !_valid(awayHt) ||
         !_valid(homeFt) || !_valid(awayFt) ||
         homeFt! < homeHt! || awayFt! < awayHt!) return null;
-    final h = homeHt!, a = awayHt!, f = homeFt!, g = awayFt!;
+    final h = homeHt, a = awayHt, f = homeFt, g = awayFt;
     if (multigol.contains(market)) {
       final parts = market.split(' ');
       final bounds = parts.last.split('-').map(int.parse).toList();
