@@ -5,6 +5,7 @@ import '../widgets/add_to_personal_coupon_button.dart';
 import '../widgets/goalvdline_market_opportunity_panel.dart';
 import '../widgets/goalvdline_extra_markets_panel.dart';
 import '../services/goalvdline_extra_markets_service.dart';
+import '../services/goalvdline_extra_goal_catalog.dart';
 import '../services/goalvdline_market_opportunity_service.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -320,8 +321,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   static const Map<String, GoalVdLineExtraMarketFamily> _extraFamilyGroups = {
     'Risultato 1° tempo': GoalVdLineExtraMarketFamily.firstHalf,
     'Risultato 2° tempo': GoalVdLineExtraMarketFamily.secondHalf,
-    'Calci d’angolo': GoalVdLineExtraMarketFamily.totalCorners,
-    'Tiri in porta': GoalVdLineExtraMarketFamily.totalShotsOnTarget,
+    'Multigol speciali': GoalVdLineExtraMarketFamily.multigolSpecial,
+    'Combo Tempi/Finale': GoalVdLineExtraMarketFamily.comboTempi,
+    'Speciali Gol': GoalVdLineExtraMarketFamily.specialGoals,
   };
 
   String _allExtraMarketFamilyLabel(GoalVdLineExtraMarketFamily family) {
@@ -350,10 +352,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         GoalVdLineExtraMarketsService.firstHalfMarkets,
     'Risultato 2° tempo':
         GoalVdLineExtraMarketsService.secondHalfMarkets,
-    'Calci d’angolo':
-        GoalVdLineExtraMarketsService.cornerMarkets,
-    'Tiri in porta':
-        GoalVdLineExtraMarketsService.shotsOnTargetMarkets,
+    'Multigol speciali': GoalVdLineExtraGoalCatalog.multigol,
+    'Combo Tempi/Finale': GoalVdLineExtraGoalCatalog.comboTempi,
+    'Speciali Gol': GoalVdLineExtraGoalCatalog.specialGoals,
   };
 
   @override
@@ -2294,10 +2295,10 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         : <String>[_selectedMarket];
     final isHalf = chosenMarkets.first.startsWith('1T ') ||
         chosenMarkets.first.startsWith('2T ');
-    final countFamily = family ??
-        (chosenMarkets.first.startsWith('CORNER ')
-            ? GoalVdLineExtraMarketFamily.totalCorners
-            : GoalVdLineExtraMarketFamily.totalShotsOnTarget);
+    // Hidden families cannot be selected through a stale UI state.
+    if (!GoalVdLineExtraMarketsService.visibleFamilies.any((f) =>
+        GoalVdLineExtraMarketsService.marketFamilies[f]!
+            .contains(chosenMarkets.first))) return;
     const extraService = GoalVdLineExtraMarketsService();
 
     setState(() {
@@ -2320,37 +2321,25 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             'Nessuna partita futura compatibile con i filtri selezionati.');
         return;
       }
-      final count = isHalf
-          ? math.min(matches.length, math.min(24, math.max(10, _topCount * 2)))
-          : math.min(matches.length, _topCount);
+      // Keep the previous bounded API budget. More coverage requires a
+      // separate cached/pre-filtered scan, not unbounded requests.
+      final count = math.min(
+          matches.length, math.min(24, math.max(10, _topCount * 2)));
       setState(() => _total = count);
       final observations = <_SpecialMarketObservation>[];
-
-      // Corner and shots: no historical sample is supplied here, so the
-      // evidence service deliberately returns N/D for every line.
-      // No ordering by fake confidence or odds is permitted.
-      final countEstimates = isHalf
-          ? const <GoalVdLineExtraMarketEstimate>[]
-          : extraService.countMarketEvidence(family: countFamily)
-              .where((value) => chosenMarkets.contains(value.market))
-              .toList(growable: false);
 
       for (final match in matches.take(count)) {
         if (!mounted) return;
         try {
-          List<GoalVdLineExtraMarketEstimate> estimates;
-          if (isHalf) {
-            final analysis = await SmartCore.analyze(match);
-            estimates = extraService.halfTimeScenarios(analysis)
-                .where((value) => chosenMarkets.contains(value.market))
-                .toList();
-            if (comparesAll) {
-              // Illustrative model scenarios, NOT validated reliability.
-              estimates.sort((a, b) => (b.probabilityPercent ?? -1)
-                  .compareTo(a.probabilityPercent ?? -1));
-            }
-          } else {
-            estimates = countEstimates;
+          final analysis = await SmartCore.analyze(match);
+          final estimates = isHalf
+              ? extraService.halfTimeScenarios(analysis)
+                  .where((value) => chosenMarkets.contains(value.market))
+                  .toList()
+              : extraService.goalScenarios(analysis, chosenMarkets);
+          if (comparesAll) {
+            estimates.sort((a, b) => (b.probabilityPercent ?? -1)
+                .compareTo(a.probabilityPercent ?? -1));
           }
           if (estimates.isNotEmpty) {
             observations.add(_SpecialMarketObservation(
@@ -2367,10 +2356,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       }
       // Sort only scenarios that actually have comparable numeric estimates.
       // If all entries are N/D, retain fixture order and show no leader.
-      if (isHalf) {
-        observations.sort((a, b) => (b.probabilityPercent ?? -1)
-            .compareTo(a.probabilityPercent ?? -1));
-      }
+      observations.sort((a, b) => (b.probabilityPercent ?? -1)
+          .compareTo(a.probabilityPercent ?? -1));
       if (!mounted) return;
       setState(() => _specialMarketObservations
         ..clear()
@@ -3986,8 +3973,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     final extraFamilies = [
       ...GoalVdLineExtraMarketsService.firstHalfMarkets,
       ...GoalVdLineExtraMarketsService.secondHalfMarkets,
-      ...GoalVdLineExtraMarketsService.cornerMarkets,
-      ...GoalVdLineExtraMarketsService.shotsOnTargetMarkets,
+      ...GoalVdLineExtraGoalCatalog.multigol,
+      ...GoalVdLineExtraGoalCatalog.comboTempi,
+      ...GoalVdLineExtraGoalCatalog.specialGoals,
     ];
     final selectedCount = extraFamilies
         .where(_selectedMarkets.contains)
@@ -4021,7 +4009,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 ? 'Tutti i mercati · solo osservazione'
                 : selectedCount > 0
                     ? '$selectedCount mercato selezionato · solo osservazione'
-                    : '1°/2° tempo · Corner · Tiri in porta',
+                    : '1°/2° tempo · Multigol · Combo · Speciali Gol',
             style: const TextStyle(color: Colors.white54, fontSize: 10),
           ),
           children: [
@@ -4038,16 +4026,22 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               markets: _marketGroups['Risultato 2° tempo']!,
             ),
             _marketGroupTile(
-              title: 'Calci d’angolo',
-              subtitle: 'Totale Over/Under · storico in raccolta',
-              icon: Icons.flag_outlined,
-              markets: _marketGroups['Calci d’angolo']!,
+              title: 'Multigol speciali',
+              subtitle: '1T / 2T / Casa / Ospite · scenari non calibrati',
+              icon: Icons.sports_soccer,
+              markets: _marketGroups['Multigol speciali']!,
             ),
             _marketGroupTile(
-              title: 'Tiri in porta',
-              subtitle: 'Totale Over/Under partita · storico in raccolta',
-              icon: Icons.gps_fixed_outlined,
-              markets: _marketGroups['Tiri in porta']!,
+              title: 'Combo Tempi/Finale',
+              subtitle: 'Parziale/Finale · DC · Over/Under',
+              icon: Icons.layers_outlined,
+              markets: _marketGroups['Combo Tempi/Finale']!,
+            ),
+            _marketGroupTile(
+              title: 'Speciali Gol',
+              subtitle: 'Rete inviolata · Primo gol · Fasce temporali',
+              icon: Icons.flag_outlined,
+              markets: _marketGroups['Speciali Gol']!,
             ),
             const Padding(
               padding: EdgeInsets.fromLTRB(4, 6, 4, 2),
