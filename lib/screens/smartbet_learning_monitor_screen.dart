@@ -5,6 +5,7 @@ import '../widgets/smartbet_simulation_learning_panel.dart';
 import '../widgets/smartbet_league_market_reliability_panel.dart';
 
 import '../services/smartbet_analysis_history_store.dart';
+import '../services/goalvdline_fourth_brain_validation_service.dart';
 import '../services/smartbet_market_intelligence_audit_service.dart';
 import '../services/smartbet_paired_calibration_service.dart';
 import '../services/smartbet_cross_market_audit_service.dart';
@@ -414,6 +415,9 @@ class _SmartBetLearningMonitorScreenState
 
   @override
   Widget build(BuildContext context) {
+    final metaAudit = const GoalVdLineFourthBrainValidationService().evaluate(
+      history: _records, asOf: DateTime.now().toUtc(),
+    );
     final completed = _records
         .where(
           (r) =>
@@ -573,6 +577,36 @@ class _SmartBetLearningMonitorScreenState
 
                 const SmartBetSimulationMonitorPanel(),
                 const SmartBetSimulationLearningPanel(),
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Meta AI — verifica comparativa SHADOW',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 6),
+                        const Text('Confronto sugli stessi mercati e partite '
+                            'con esiti verificati. Ogni partita pesa una sola volta.'),
+                        Text('Confronti: ${metaAudit.completeTriplets} · '
+                            'Partite distinte: ${metaAudit.distinctFixtures} · '
+                            'Giornate: ${metaAudit.distinctMatchDays}'),
+                        Text('SmartBet Brier: ${_number(metaAudit.smartBetBrier)}'),
+                        Text('Diego Brier: ${_number(metaAudit.diegoBrier)}'),
+                        Text('Meta Brier: ${_number(metaAudit.metaBrier)}'),
+                        Text('Esclusi: ${metaAudit.rejected} · '
+                            'Conflitti: ${metaAudit.conflicts}'),
+                        Text(metaAudit.researchSample
+                            ? 'Copertura minima raggiunta; non è una prova '
+                                'di superiorità futura.'
+                            : 'Campione di partite distinte insufficiente.'),
+                        const Text('Solo diagnostica. Nessuna modifica '
+                            'alle probabilità ufficiali o alle schedine.'),
+                      ],
+                    ),
+                  ),
+                ),
                 const Divider(height: 32),
                 const Divider(height: 32),
                 _marketIntelligenceSection(),
