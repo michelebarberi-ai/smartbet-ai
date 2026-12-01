@@ -20,6 +20,7 @@ class GoalVdLineExtraObservation {
   final DateTime recordedAt;
   final DateTime? resolvedAt;
   final bool? correct;
+  final GoalVdLineVerifiedExtraOutcome? verified;
 
   static const modelVersion = 'B82_POISSON_45_55_V1';
 
@@ -28,7 +29,7 @@ class GoalVdLineExtraObservation {
     required this.league, required this.country,
     required this.market, required this.probability,
     required this.kickoff, required this.recordedAt,
-    this.resolvedAt, this.correct,
+    this.resolvedAt, this.correct, this.verified,
   });
 
   String get key => '$modelVersion|$fixtureId|$market';
@@ -37,9 +38,13 @@ class GoalVdLineExtraObservation {
       GoalVdLineExtraMarketsService.isExtraMarket(market) &&
       probability.isFinite && probability >= 0 && probability <= 1 &&
       recordedAt.isBefore(kickoff) &&
-      ((correct == null && resolvedAt == null) ||
-        (correct != null && resolvedAt != null &&
-            !resolvedAt!.isBefore(kickoff.add(const Duration(hours: 4)))));
+      ((correct == null && resolvedAt == null && verified == null) ||
+        (correct != null && resolvedAt != null && verified != null &&
+            !resolvedAt!.isBefore(kickoff.add(const Duration(hours: 4))) &&
+            const GoalVdLineExtraMarketResultService().evaluate(
+              market: market, verified: verified!,
+            ) == (correct! ? GoalVdLineExtraSettlement.correct
+                : GoalVdLineExtraSettlement.wrong)));
 
   static List<GoalVdLineExtraObservation> capture(
     MatchModel match, List<GoalVdLineExtraMarketEstimate> estimates,
@@ -64,12 +69,13 @@ class GoalVdLineExtraObservation {
     ];
   }
 
-  GoalVdLineExtraObservation resolve(bool hit, DateTime at) =>
+  GoalVdLineExtraObservation resolve(bool hit, DateTime at,
+      GoalVdLineVerifiedExtraOutcome outcome) =>
       GoalVdLineExtraObservation(
         fixtureId: fixtureId, leagueId: leagueId, league: league,
         country: country, market: market, probability: probability,
         kickoff: kickoff, recordedAt: recordedAt,
-        correct: hit, resolvedAt: at.toUtc(),
+        correct: hit, resolvedAt: at.toUtc(), verified: outcome,
       );
 
   Map<String, Object?> toJson() => {
@@ -78,11 +84,17 @@ class GoalVdLineExtraObservation {
     'p': probability, 'kickoff': kickoff.toIso8601String(),
     'recordedAt': recordedAt.toIso8601String(),
     'resolvedAt': resolvedAt?.toIso8601String(), 'correct': correct,
+    if (verified != null) 'verified': {
+      'hht': verified!.homeAtHalfTime, 'aht': verified!.awayAtHalfTime,
+      'hft': verified!.homeAtFullTime, 'aft': verified!.awayAtFullTime,
+      'corners': verified!.totalCorners, 'shots': verified!.totalShotsOnTarget,
+    },
   };
 
   static GoalVdLineExtraObservation? fromJson(Object? value) {
     try {
       if (value is! Map || value['version'] != modelVersion) return null;
+      final v = value['verified'];
       final r = GoalVdLineExtraObservation(
         fixtureId: value['fixture'] as int,
         leagueId: value['leagueId'] as int,
@@ -95,6 +107,11 @@ class GoalVdLineExtraObservation {
         resolvedAt: value['resolvedAt'] == null ? null :
             DateTime.parse(value['resolvedAt'] as String).toUtc(),
         correct: value['correct'] as bool?,
+        verified: v is Map ? GoalVdLineVerifiedExtraOutcome(
+          homeAtHalfTime: v['hht'] as int?, awayAtHalfTime: v['aht'] as int?,
+          homeAtFullTime: v['hft'] as int?, awayAtFullTime: v['aft'] as int?,
+          totalCorners: v['corners'] as int?, totalShotsOnTarget: v['shots'] as int?,
+        ) : null,
       );
       return r.valid ? r : null;
     } catch (_) {
@@ -208,12 +225,14 @@ class GoalVdLineExtraObservationStore {
     final clock = (now ?? DateTime.now()).toUtc();
     final records = await read();
     final dates = <DateTime, Set<int>>{};
+    final kickoffs = <int, DateTime>{};
     for (final r in records) {
       if (r.correct != null ||
           clock.difference(r.kickoff) < const Duration(hours: 4)) continue;
       final day = GoalVdLineRomeDayWindow.dates(
         now: r.kickoff, windowDays: 1).first;
       (dates[day] ??= <int>{}).add(r.fixtureId);
+      kickoffs[r.fixtureId] = r.kickoff;
     }
     final fetch = fetchByDate ?? FootballApiService().getMatchesByDate;
     final outcomes = <int, GoalVdLineVerifiedExtraOutcome>{};
@@ -236,6 +255,8 @@ class GoalVdLineExtraObservationStore {
           outcomes.remove(id);
           continue;
         }
+        final kickoff = DateTime.tryParse(raw['fixture']['date']?.toString() ?? '')?.toUtc();
+        if (kickoff == null || kickoff != kickoffs[id]) continue;
         final outcome = resolver.fromApiFixture(Map<String, dynamic>.from(raw));
         if (outcome != null) outcomes[id] = outcome;
       }
@@ -257,7 +278,11 @@ class GoalVdLineExtraObservationStore {
           updated.add(r);
           continue;
         }
-        updated.add(r.resolve(result == GoalVdLineExtraSettlement.correct, clock));
+        if (r.kickoff != kickoffs[r.fixtureId]) {
+          updated.add(r);
+          continue;
+        }
+        updated.add(r.resolve(result == GoalVdLineExtraSettlement.correct, clock, outcome));
         changed++;
       }
       if (changed > 0) await _save(prefs, updated);
