@@ -1,3 +1,4 @@
+import 'goalvdline_rome_day_window.dart';
 import 'smartbet_analysis_history_store.dart';
 import 'smartbet_analysis_market_settlement.dart';
 
@@ -6,6 +7,7 @@ import 'smartbet_analysis_market_settlement.dart';
 /// A lower Brier is not proof of future superiority or permission for live use.
 class GoalVdLineFourthBrainValidationReport {
   final int completeTriplets;
+  final int distinctFixtures;
   final int distinctMatchDays;
   final int rejected;
   final int conflicts;
@@ -15,6 +17,7 @@ class GoalVdLineFourthBrainValidationReport {
 
   const GoalVdLineFourthBrainValidationReport({
     required this.completeTriplets,
+    required this.distinctFixtures,
     required this.distinctMatchDays,
     required this.rejected,
     required this.conflicts,
@@ -23,9 +26,9 @@ class GoalVdLineFourthBrainValidationReport {
     required this.metaBrier,
   });
 
-  bool get exploratorySample => completeTriplets >= 30 &&
+  bool get exploratorySample => distinctFixtures >= 30 &&
       distinctMatchDays >= 10;
-  bool get researchSample => completeTriplets >= 100 &&
+  bool get researchSample => distinctFixtures >= 100 &&
       distinctMatchDays >= 14;
 
   /// Positive = Meta AI Brier is below BOTH parents on the paired sample.
@@ -106,11 +109,12 @@ class GoalVdLineFourthBrainValidationService {
       group[record.engine] = record;
     }
 
-    var count = 0;
-    var smartSum = 0.0;
-    var diegoSum = 0.0;
-    var metaSum = 0.0;
-    final days = <String>{};
+    // Markets of the same fixture are correlated. Count distinct fixtures
+    // and average losses within each fixture before averaging over fixtures.
+    final fixtureLosses = <int, List<List<double>>>{};
+    final fixtureIdentity = <int, String>{};
+    final inconsistentFixtures = <int>{};
+    final fixtureDays = <int, DateTime>{};
     for (final group in grouped.values) {
       final smart = group[SmartBetAnalysisEngine.smartBet];
       final diego = group[SmartBetAnalysisEngine.diego];
@@ -132,21 +136,40 @@ class GoalVdLineFourthBrainValidationService {
         final delta = r.probability! - actual;
         return delta * delta;
       }
-      count++;
-      smartSum += brier(smart);
-      diegoSum += brier(diego);
-      metaSum += brier(meta);
-      days.add(smart.matchDate.toUtc().toIso8601String().substring(0, 10));
+      final id = smart.fixtureId;
+      final identity = '${smart.matchDate.toUtc().toIso8601String()}|'
+          '${smart.country.trim()}|${smart.league.trim()}|'
+          '${smart.actualHomeGoals}|${smart.actualAwayGoals}';
+      final previous = fixtureIdentity.putIfAbsent(id, () => identity);
+      if (previous != identity) inconsistentFixtures.add(id);
+      (fixtureLosses[id] ??= []).add([brier(smart), brier(diego), brier(meta)]);
+      fixtureDays[id] = GoalVdLineRomeDayWindow.dates(
+        now: smart.matchDate, windowDays: 1).first;
     }
 
+    for (final id in inconsistentFixtures) {
+      fixtureLosses.remove(id);
+      fixtureDays.remove(id);
+    }
+    final distinctFixtures = fixtureLosses.length;
+    final totals = List<double>.filled(3, 0);
+    var count = 0;
+    for (final losses in fixtureLosses.values) {
+      count += losses.length;
+      for (var engine = 0; engine < totals.length; engine++) {
+        totals[engine] += losses.fold<double>(0,
+          (sum, row) => sum + row[engine]) / losses.length;
+      }
+    }
     return GoalVdLineFourthBrainValidationReport(
       completeTriplets: count,
-      distinctMatchDays: days.length,
+      distinctFixtures: distinctFixtures,
+      distinctMatchDays: fixtureDays.values.toSet().length,
       rejected: rejected,
-      conflicts: conflicts.length,
-      smartBetBrier: count == 0 ? null : smartSum / count,
-      diegoBrier: count == 0 ? null : diegoSum / count,
-      metaBrier: count == 0 ? null : metaSum / count,
+      conflicts: conflicts.length + inconsistentFixtures.length,
+      smartBetBrier: distinctFixtures == 0 ? null : totals[0] / distinctFixtures,
+      diegoBrier: distinctFixtures == 0 ? null : totals[1] / distinctFixtures,
+      metaBrier: distinctFixtures == 0 ? null : totals[2] / distinctFixtures,
     );
   }
 }

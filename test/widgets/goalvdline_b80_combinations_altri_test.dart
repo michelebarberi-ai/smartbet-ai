@@ -32,8 +32,11 @@ void main() {
 
     expect(find.text('Risultato 1° tempo'), findsOneWidget);
     expect(find.text('Risultato 2° tempo'), findsOneWidget);
-    expect(find.text('Calci d’angolo'), findsOneWidget);
-    expect(find.text('Tiri in porta'), findsOneWidget);
+    expect(find.text('Multigol speciali'), findsOneWidget);
+    expect(find.text('Combo Tempi/Finale'), findsOneWidget);
+    expect(find.text('Speciali Gol'), findsOneWidget);
+    expect(find.text('Calci d’angolo'), findsNothing);
+    expect(find.text('Tiri in porta'), findsNothing);
 
     await tester.ensureVisible(find.text('Risultato 1° tempo'));
     await tester.tap(find.text('Risultato 1° tempo'));
@@ -47,25 +50,25 @@ void main() {
     expect(find.textContaining('mercato selezionato · solo osservazione'),
         findsOneWidget);
 
-    await tester.ensureVisible(find.text('Calci d’angolo'));
-    await tester.tap(find.text('Calci d’angolo'));
+    await tester.ensureVisible(find.text('Multigol speciali'));
+    await tester.tap(find.text('Multigol speciali'));
     await tester.pumpAndSettle();
-    expect(find.text('CORNER OVER 8.5'), findsOneWidget);
-    await tester.ensureVisible(find.text('CORNER OVER 8.5'));
-    await tester.tap(find.text('CORNER OVER 8.5'));
+    expect(find.text('MULTIGOL 1T 1-2'), findsOneWidget);
+    await tester.ensureVisible(find.text('MULTIGOL 1T 1-2'));
+    await tester.tap(find.text('MULTIGOL 1T 1-2'));
     await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(
-      find.widgetWithText(ChoiceChip, 'CORNER OVER 8.5')).selected, isTrue);
+      find.widgetWithText(ChoiceChip, 'MULTIGOL 1T 1-2')).selected, isTrue);
 
-    await tester.ensureVisible(find.text('Tiri in porta'));
-    await tester.tap(find.text('Tiri in porta'));
+    await tester.ensureVisible(find.text('Combo Tempi/Finale'));
+    await tester.tap(find.text('Combo Tempi/Finale'));
     await tester.pumpAndSettle();
-    expect(find.text('TIRI PORTA UNDER 6.5'), findsOneWidget);
-    await tester.ensureVisible(find.text('TIRI PORTA UNDER 6.5'));
-    await tester.tap(find.text('TIRI PORTA UNDER 6.5'));
+    expect(find.text('HTFT X/1'), findsOneWidget);
+    await tester.ensureVisible(find.text('HTFT X/1'));
+    await tester.tap(find.text('HTFT X/1'));
     await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(
-      find.widgetWithText(ChoiceChip, 'TIRI PORTA UNDER 6.5')).selected,
+      find.widgetWithText(ChoiceChip, 'HTFT X/1')).selected,
         isTrue);
 
     await tester.ensureVisible(find.text('Risultato partita'));

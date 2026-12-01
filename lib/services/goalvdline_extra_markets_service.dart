@@ -1,12 +1,16 @@
 import 'dart:math' as math;
 
 import '../models/analysis_result.dart';
+import 'goalvdline_extra_goal_catalog.dart';
 
 enum GoalVdLineExtraMarketFamily {
   firstHalf,
   secondHalf,
   totalCorners,
   totalShotsOnTarget,
+  multigolSpecial,
+  comboTempi,
+  specialGoals,
 }
 
 class GoalVdLineExtraMarketEstimate {
@@ -75,7 +79,19 @@ class GoalVdLineExtraMarketsService {
     GoalVdLineExtraMarketFamily.secondHalf: secondHalfMarkets,
     GoalVdLineExtraMarketFamily.totalCorners: cornerMarkets,
     GoalVdLineExtraMarketFamily.totalShotsOnTarget: shotsOnTargetMarkets,
+    GoalVdLineExtraMarketFamily.multigolSpecial: GoalVdLineExtraGoalCatalog.multigol,
+    GoalVdLineExtraMarketFamily.comboTempi: GoalVdLineExtraGoalCatalog.comboTempi,
+    GoalVdLineExtraMarketFamily.specialGoals: GoalVdLineExtraGoalCatalog.specialGoals,
   };
+
+  // B82: retain hidden count-market catalogue and parser compatibility.
+  static const visibleFamilies = <GoalVdLineExtraMarketFamily>[
+    GoalVdLineExtraMarketFamily.firstHalf,
+    GoalVdLineExtraMarketFamily.secondHalf,
+    GoalVdLineExtraMarketFamily.multigolSpecial,
+    GoalVdLineExtraMarketFamily.comboTempi,
+    GoalVdLineExtraMarketFamily.specialGoals,
+  ];
 
   static bool isExtraMarket(String market) => marketFamilies.values
       .any((family) => family.contains(market.trim().toUpperCase()));
@@ -116,6 +132,29 @@ class GoalVdLineExtraMarketsService {
           probabilityPercent: second[index],
           experimental: true,
           evidence: 'simulazione secondo tempo: quota gol ipotizzata 55%',
+        ),
+    ];
+  }
+
+  /// Score-derived scenario families. First-goal/timing markets deliberately
+  /// stay N/D without verified event timeline data and a dedicated model.
+  List<GoalVdLineExtraMarketEstimate> goalScenarios(
+    AnalysisResult analysis, List<String> markets,
+  ) {
+    final values = GoalVdLineExtraGoalCatalog.scenarios(
+      home: analysis.expectedHomeGoals,
+      away: analysis.expectedAwayGoals,
+      markets: markets,
+    );
+    return [
+      for (final m in markets)
+        GoalVdLineExtraMarketEstimate(
+          market: m,
+          probabilityPercent: values[m],
+          experimental: true,
+          evidence: values[m] == null
+              ? 'Dati verificati o modello specifico non disponibili'
+              : 'Scenario Poisson 45/55 non calibrato; nessuna quota verificata',
         ),
     ];
   }

@@ -5,6 +5,9 @@ import '../widgets/add_to_personal_coupon_button.dart';
 import '../widgets/goalvdline_market_opportunity_panel.dart';
 import '../widgets/goalvdline_extra_markets_panel.dart';
 import '../services/goalvdline_extra_markets_service.dart';
+import '../services/goalvdline_extra_goal_catalog.dart';
+import '../services/goalvdline_extra_observation_store.dart';
+import 'goalvdline_extra_history_screen.dart';
 import '../services/goalvdline_market_opportunity_service.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -274,6 +277,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   // B79: informational scenarios ONLY. Never included in _results,
   // system slips, sharing, saved personal coupons or AI accuracy metrics.
   final List<_SpecialMarketObservation> _specialMarketObservations = [];
+  bool _extraQuoteLookupRunning = false;
   bool get _isSpecialSelected =>
       _allExtraMarketFamily != null ||
       _selectedMarkets.any(GoalVdLineExtraMarketsService.isExtraMarket);
@@ -320,8 +324,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   static const Map<String, GoalVdLineExtraMarketFamily> _extraFamilyGroups = {
     'Risultato 1° tempo': GoalVdLineExtraMarketFamily.firstHalf,
     'Risultato 2° tempo': GoalVdLineExtraMarketFamily.secondHalf,
-    'Calci d’angolo': GoalVdLineExtraMarketFamily.totalCorners,
-    'Tiri in porta': GoalVdLineExtraMarketFamily.totalShotsOnTarget,
+    'Multigol speciali': GoalVdLineExtraMarketFamily.multigolSpecial,
+    'Combo Tempi/Finale': GoalVdLineExtraMarketFamily.comboTempi,
+    'Speciali Gol': GoalVdLineExtraMarketFamily.specialGoals,
   };
 
   String _allExtraMarketFamilyLabel(GoalVdLineExtraMarketFamily family) {
@@ -350,10 +355,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         GoalVdLineExtraMarketsService.firstHalfMarkets,
     'Risultato 2° tempo':
         GoalVdLineExtraMarketsService.secondHalfMarkets,
-    'Calci d’angolo':
-        GoalVdLineExtraMarketsService.cornerMarkets,
-    'Tiri in porta':
-        GoalVdLineExtraMarketsService.shotsOnTargetMarkets,
+    'Multigol speciali': GoalVdLineExtraGoalCatalog.multigol,
+    'Combo Tempi/Finale': GoalVdLineExtraGoalCatalog.comboTempi,
+    'Speciali Gol': GoalVdLineExtraGoalCatalog.specialGoals,
   };
 
   @override
@@ -2294,10 +2298,10 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         : <String>[_selectedMarket];
     final isHalf = chosenMarkets.first.startsWith('1T ') ||
         chosenMarkets.first.startsWith('2T ');
-    final countFamily = family ??
-        (chosenMarkets.first.startsWith('CORNER ')
-            ? GoalVdLineExtraMarketFamily.totalCorners
-            : GoalVdLineExtraMarketFamily.totalShotsOnTarget);
+    // Hidden families cannot be selected through a stale UI state.
+    if (!GoalVdLineExtraMarketsService.visibleFamilies.any((f) =>
+        GoalVdLineExtraMarketsService.marketFamilies[f]!
+            .contains(chosenMarkets.first))) return;
     const extraService = GoalVdLineExtraMarketsService();
 
     setState(() {
@@ -2320,39 +2324,45 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             'Nessuna partita futura compatibile con i filtri selezionati.');
         return;
       }
-      final count = isHalf
-          ? math.min(matches.length, math.min(24, math.max(10, _topCount * 2)))
-          : math.min(matches.length, _topCount);
+      // Keep the previous bounded API budget. More coverage requires a
+      // separate cached/pre-filtered scan, not unbounded requests.
+      final count = math.min(
+          matches.length, math.min(24, math.max(10, _topCount * 2)));
       setState(() => _total = count);
       final observations = <_SpecialMarketObservation>[];
-
-      // Corner and shots: no historical sample is supplied here, so the
-      // evidence service deliberately returns N/D for every line.
-      // No ordering by fake confidence or odds is permitted.
-      final countEstimates = isHalf
-          ? const <GoalVdLineExtraMarketEstimate>[]
-          : extraService.countMarketEvidence(family: countFamily)
-              .where((value) => chosenMarkets.contains(value.market))
-              .toList(growable: false);
+      final archive = <GoalVdLineExtraObservation>[];
 
       for (final match in matches.take(count)) {
         if (!mounted) return;
         try {
-          List<GoalVdLineExtraMarketEstimate> estimates;
-          if (isHalf) {
-            final analysis = await SmartCore.analyze(match);
-            estimates = extraService.halfTimeScenarios(analysis)
-                .where((value) => chosenMarkets.contains(value.market))
-                .toList();
-            if (comparesAll) {
-              // Illustrative model scenarios, NOT validated reliability.
-              estimates.sort((a, b) => (b.probabilityPercent ?? -1)
-                  .compareTo(a.probabilityPercent ?? -1));
-            }
+          final eventOnly = chosenMarkets.every((market) =>
+              market.startsWith('PRIMO GOL ') ||
+              market.startsWith('MINUTO PRIMO GOL '));
+          final List<GoalVdLineExtraMarketEstimate> estimates;
+          if (eventOnly) {
+            // No statistical model for these events: do not spend API quota.
+            estimates = [
+              for (final market in chosenMarkets)
+                GoalVdLineExtraMarketEstimate(market: market,
+                    probabilityPercent: null, experimental: true,
+                    evidence: 'Modello e dati evento non disponibili'),
+            ];
           } else {
-            estimates = countEstimates;
+            final analysis = await SmartCore.analyze(match);
+            estimates = isHalf
+                ? extraService.halfTimeScenarios(analysis)
+                    .where((value) => chosenMarkets.contains(value.market))
+                    .toList()
+                : extraService.goalScenarios(analysis, chosenMarkets);
+          }
+          if (comparesAll) {
+            estimates.sort((a, b) => (b.probabilityPercent ?? -1)
+                .compareTo(a.probabilityPercent ?? -1));
           }
           if (estimates.isNotEmpty) {
+            archive.addAll(GoalVdLineExtraObservation.capture(
+              match, estimates, recordedAt: DateTime.now(),
+            ));
             observations.add(_SpecialMarketObservation(
               match: match,
               estimates: estimates,
@@ -2365,12 +2375,23 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         }
         if (mounted) setState(() => _processed++);
       }
+      // Save every numeric pre-kickoff observation, not just displayed picks.
+      // A failure is disclosed without losing the statistical comparison.
+      try {
+        if (archive.isNotEmpty) {
+          await GoalVdLineExtraObservationStore.instance.append(archive);
+        }
+      } catch (error) {
+        debugPrint('B82 observational archive unavailable: $error');
+        if (mounted) {
+          setState(() => _errorMessage =
+              'Analisi disponibile; archivio sperimentale non salvato.');
+        }
+      }
       // Sort only scenarios that actually have comparable numeric estimates.
       // If all entries are N/D, retain fixture order and show no leader.
-      if (isHalf) {
-        observations.sort((a, b) => (b.probabilityPercent ?? -1)
-            .compareTo(a.probabilityPercent ?? -1));
-      }
+      observations.sort((a, b) => (b.probabilityPercent ?? -1)
+          .compareTo(a.probabilityPercent ?? -1));
       if (!mounted) return;
       setState(() => _specialMarketObservations
         ..clear()
@@ -3986,8 +4007,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     final extraFamilies = [
       ...GoalVdLineExtraMarketsService.firstHalfMarkets,
       ...GoalVdLineExtraMarketsService.secondHalfMarkets,
-      ...GoalVdLineExtraMarketsService.cornerMarkets,
-      ...GoalVdLineExtraMarketsService.shotsOnTargetMarkets,
+      ...GoalVdLineExtraGoalCatalog.multigol,
+      ...GoalVdLineExtraGoalCatalog.comboTempi,
+      ...GoalVdLineExtraGoalCatalog.specialGoals,
     ];
     final selectedCount = extraFamilies
         .where(_selectedMarkets.contains)
@@ -4021,7 +4043,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 ? 'Tutti i mercati · solo osservazione'
                 : selectedCount > 0
                     ? '$selectedCount mercato selezionato · solo osservazione'
-                    : '1°/2° tempo · Corner · Tiri in porta',
+                    : '1°/2° tempo · Multigol · Combo · Speciali Gol',
             style: const TextStyle(color: Colors.white54, fontSize: 10),
           ),
           children: [
@@ -4038,16 +4060,32 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               markets: _marketGroups['Risultato 2° tempo']!,
             ),
             _marketGroupTile(
-              title: 'Calci d’angolo',
-              subtitle: 'Totale Over/Under · storico in raccolta',
-              icon: Icons.flag_outlined,
-              markets: _marketGroups['Calci d’angolo']!,
+              title: 'Multigol speciali',
+              subtitle: '1T / 2T / Casa / Ospite · scenari non calibrati',
+              icon: Icons.sports_soccer,
+              markets: _marketGroups['Multigol speciali']!,
             ),
             _marketGroupTile(
-              title: 'Tiri in porta',
-              subtitle: 'Totale Over/Under partita · storico in raccolta',
-              icon: Icons.gps_fixed_outlined,
-              markets: _marketGroups['Tiri in porta']!,
+              title: 'Combo Tempi/Finale',
+              subtitle: 'Parziale/Finale · DC · Over/Under',
+              icon: Icons.layers_outlined,
+              markets: _marketGroups['Combo Tempi/Finale']!,
+            ),
+            _marketGroupTile(
+              title: 'Speciali Gol',
+              subtitle: 'Rete inviolata · Primo gol · Fasce temporali',
+              icon: Icons.flag_outlined,
+              markets: _marketGroups['Speciali Gol']!,
+            ),
+            OutlinedButton.icon(
+              key: const Key('b82-extra-history'),
+              onPressed: _loading ? null : () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const GoalVdLineExtraHistoryScreen(),
+                ),
+              ),
+              icon: const Icon(Icons.analytics_outlined, size: 18),
+              label: const Text('Storico mercati sperimentali'),
             ),
             const Padding(
               padding: EdgeInsets.fromLTRB(4, 6, 4, 2),
@@ -4177,6 +4215,87 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     );
   }
 
+  Future<void> _showExtraQuoteEvidence(_SpecialMarketObservation item) async {
+    if (_extraQuoteLookupRunning || _loading || _checkingOdds) return;
+    final kickoff = DateTime.tryParse(item.match.date);
+    if (kickoff == null || !DateTime.now().isBefore(kickoff)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Partita non più pre-match o data non verificabile.'),
+      ));
+      return;
+    }
+    setState(() => _extraQuoteLookupRunning = true);
+    final service = OddsService();
+    try {
+      final result = await service.getFixtureMarketOdds(
+        fixtureId: item.match.fixtureId,
+        italianBookmakerOnly: _italyScheduleOnly,
+      );
+      if (!mounted || !_specialMarketObservations.contains(item) ||
+          !_isSpecialSelected) return;
+      final markets = item.estimates.map((e) => e.market).toSet();
+      final now = DateTime.now();
+      final evidence = result?.extraQuoteEvidence.where((q) =>
+          q.fixtureId == item.match.fixtureId && markets.contains(q.market) &&
+          q.isCurrent(now, kickoff)).toList() ?? [];
+      final diagnosis = service.diagnosticFor(
+        fixtureId: item.match.fixtureId, italianBookmakerOnly: _italyScheduleOnly,
+      );
+      final unavailable = diagnosis?.status == OddsLookupStatus.quotaOrRateLimit ||
+          diagnosis?.status == OddsLookupStatus.providerCooldownActive;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Quote del feed · sola consultazione'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${item.match.homeTeam} - ${item.match.awayTeam}'),
+                  const SizedBox(height: 8),
+                  const Text('Solo corrispondenze esplicite, aggiornate '
+                      'nell’ultima ora. Non confermano disponibilità sul sito '
+                      'italiano né validità della stima AI.'),
+                  if (evidence.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(unavailable
+                          ? 'Limite richieste del provider: verifica non completata.'
+                          : 'Nessuna quota recente verificabile per i mercati selezionati.'),
+                    ),
+                  for (final quote in evidence.take(60))
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(quote.market),
+                      subtitle: Text('${quote.bookmaker} · '
+                          '${quote.updatedAt.toUtc().toIso8601String()} UTC'),
+                      trailing: Text(quote.odd.toStringAsFixed(2)),
+                    ),
+                  if (evidence.length > 60)
+                    Text('Mostrate 60 di ${evidence.length} righe.'),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context),
+              child: const Text('Chiudi')),
+          ],
+        ),
+      );
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Verifica del feed non riuscita.'),
+      ));
+    } finally {
+      service.dispose();
+      if (mounted) setState(() => _extraQuoteLookupRunning = false);
+    }
+  }
+
   Widget _specialObservationResults() {
     if (_loading || !_isSpecialSelected ||
         _specialMarketObservations.isEmpty) {
@@ -4200,10 +4319,10 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         const SizedBox(height: 6),
         const Text(
           'Queste analisi non generano schedine, sistemi o statistiche '
-          'ufficiali. Per primo/secondo tempo le percentuali sono '
+          'ufficiali. Le percentuali disponibili sono '
           'scenari Poisson NON calibrati; non dimostrano affidabilità. '
-          'Per corner e tiri in porta il confronto non assegna '
-          'un mercato migliore senza storico verificato.',
+          'Per i mercati senza dati o modello specifico non viene '
+          'assegnato un mercato migliore.',
           style: TextStyle(color: Colors.white60, fontSize: 11),
         ),
         const SizedBox(height: 9),
@@ -4269,6 +4388,13 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       style: const TextStyle(
                         color: Colors.white60, fontSize: 10)),
                 ],
+                TextButton.icon(
+                  onPressed: _extraQuoteLookupRunning ? null
+                      : () => _showExtraQuoteEvidence(item),
+                  icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                  label: Text(_extraQuoteLookupRunning
+                      ? 'Verifica in corso…' : 'Consulta quote del feed'),
+                ),
                 if (item.comparesAll) ...[
                   const SizedBox(height: 7),
                   Theme(
@@ -4287,7 +4413,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                         ),
                       ),
                       subtitle: const Text(
-                        'Stime indicative o N/D · nessuna quota verificata',
+                        'Stime indicative o N/D · prezzi in consultazione separata',
                         style: TextStyle(
                           color: Colors.white54, fontSize: 10),
                       ),
@@ -5631,7 +5757,15 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 : (value) {
                     setState(() {
                       _xPremiumEnabled = value;
-                      if (value) _multiMarketRankingEnabled = false;
+                      if (value) {
+                        _multiMarketRankingEnabled = false;
+                        _allExtraMarketFamily = null;
+                        _selectedMarkets.removeWhere(
+                            GoalVdLineExtraMarketsService.isExtraMarket);
+                        _selectedMarket = _selectedMarkets.isEmpty
+                            ? '' : _selectedMarkets.last;
+                        _specialMarketObservations.clear();
+                      }
                       _multiMarketResults.clear();
                       _xPremiumResults.clear();
                       _results.clear();
@@ -5693,6 +5827,14 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           if (!_xPremiumEnabled && !_multiMarketRankingEnabled) ...[
             const SizedBox(height: 20),
 
+            if (_isSpecialSelected)
+              const Text(
+                'Ricerca esplorativa: fino a 24 partite per scansione, '
+                'confronto limitato al campione analizzato. '
+                'I filtri delle previsioni ufficiali non si applicano.',
+                style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
+              )
+            else ...[
             const Text(
               'SMARTSCORE MINIMO',
               style: TextStyle(
@@ -5725,6 +5867,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             const SizedBox(height: 8),
             _marketProbabilitySelector(),
 
+            ],
             const SizedBox(height: 20),
 
             const Text(

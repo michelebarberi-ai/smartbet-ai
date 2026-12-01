@@ -204,4 +204,149 @@ void main() {
     expect(original.league, 'Jupiler Pro League');
   });
 
+
+  test('B82: verified halftime and regulation scores survive edits and storage', () {
+    final score = PersonalVerifiedScore(
+      homeGoals: 2, awayGoals: 1, verifiedAt: cutoff,
+      homeAtHalfTime: 0, awayAtHalfTime: 1,
+    );
+    final original = pick(market: 'UNDER 4.5').withVerifiedScore(score);
+    final edited = original.withChosenMarket('2T 1');
+    final restored = PersonalSelection.fromJson(edited.toJson());
+    expect(restored.market, 'UNDER 4.5');
+    expect(restored.currentMarket, '2T 1');
+    expect(restored.verifiedHomeAtHalfTime, 0);
+    expect(restored.verifiedAwayAtHalfTime, 1);
+    expect(svc.review(restored, []).status, PersonalPickReviewStatus.correct);
+    expect(svc.review(restored.withChosenMarket('1T 1'), []).status,
+        PersonalPickReviewStatus.wrong);
+    expect(svc.review(restored.withChosenMarket('1T 2'), []).status,
+        PersonalPickReviewStatus.correct);
+  });
+
+  test('B82: legacy final-only score cannot settle a period selection', () {
+    final score = PersonalVerifiedScore(
+      homeGoals: 2, awayGoals: 1, verifiedAt: cutoff,
+    );
+    final selection = pick(market: '1T 1').withVerifiedScore(score);
+    expect(svc.review(selection, []).status, PersonalPickReviewStatus.unsupported);
+  });
+
+  test('B82: final-only personal score is enriched by confirmed halftime', () async {
+    final kickoff = cutoff.subtract(const Duration(hours: 8));
+    final selection = pick(market: '2T 1', kickoff: kickoff).withVerifiedScore(
+      PersonalVerifiedScore(homeGoals: 2, awayGoals: 1, verifiedAt: cutoff),
+    );
+    final result = await svc.fetchFinished(
+      now: cutoff, history: [], selections: [selection],
+      fetchByDate: (_) async => [
+        {
+          'fixture': {'id': 100, 'date': kickoff.toIso8601String(),
+            'status': {'short': 'FT'}},
+          'score': {
+            'halftime': {'home': 0, 'away': 1},
+            'fulltime': {'home': 2, 'away': 1},
+          },
+          'goals': {'home': 2, 'away': 1},
+        },
+      ],
+    );
+    expect(result.scores['100']?.homeAtHalfTime, 0);
+    expect(result.scores['100']?.awayAtHalfTime, 1);
+    expect(svc.review(selection.withVerifiedScore(result.scores['100']!), []).status,
+        PersonalPickReviewStatus.correct);
+  });
+
+  test('B82: inconsistent or duplicated fixture data is not guessed', () async {
+    final kickoff = cutoff.subtract(const Duration(hours: 8));
+    final row = {
+      'fixture': {'id': 100, 'date': kickoff.toIso8601String(),
+        'status': {'short': 'FT'}},
+      'score': {
+        'halftime': {'home': 3, 'away': 0},
+        'fulltime': {'home': 2, 'away': 1},
+      },
+    };
+    final result = await svc.fetchFinished(
+      now: cutoff, history: [], selections: [pick(kickoff: kickoff)],
+      fetchByDate: (_) async => [row],
+    );
+    expect(result.scores['100']?.homeAtHalfTime, isNull);
+    final duplicate = await svc.fetchFinished(
+      now: cutoff, history: [], selections: [pick(kickoff: kickoff)],
+      fetchByDate: (_) async => [row, row],
+    );
+    expect(duplicate.scores, isEmpty);
+  });
+
+  test('B82: explicit personal review fetches goal timeline once and preserves evidence', () async {
+    final kickoff = cutoff.subtract(const Duration(hours: 8));
+    final selection = pick(market: 'PRIMO GOL FT CASA', kickoff: kickoff);
+    final day = <String, dynamic>{
+      'fixture': {'id': 100, 'date': kickoff.toIso8601String(),
+        'status': {'short': 'FT'}},
+      'teams': {'home': {'id': 10}, 'away': {'id': 20}},
+      'score': {
+        'halftime': {'home': 1, 'away': 0},
+        'fulltime': {'home': 1, 'away': 1},
+      },
+    };
+    final detail = <String, dynamic>{
+      ...day,
+      'events': [
+        {'type': 'Goal', 'detail': 'Penalty',
+          'team': {'id': 10}, 'time': {'elapsed': 20, 'extra': null}},
+        {'type': 'Goal', 'detail': 'Normal Goal',
+          'team': {'id': 20}, 'time': {'elapsed': 75, 'extra': null}},
+      ],
+    };
+    var calls = 0;
+    final report = await svc.fetchFinished(
+      now: cutoff, history: [],
+      selections: [selection, selection.withChosenMarket('PRIMO GOL 2T OSPITE')],
+      fetchByDate: (_) async => [day],
+      fetchDetails: (ids) async {
+        calls++;
+        expect(ids, [100]);
+        return [detail];
+      },
+    );
+    expect(calls, 1);
+    final stored = PersonalSelection.fromJson(
+        selection.withVerifiedScore(report.scores['100']!).toJson());
+    expect(stored.verifiedGoalTimelineJson, isNotNull);
+    expect(stored.verifiedGoalTimelineJson, contains('penalty'));
+    expect(svc.review(stored, []).status, PersonalPickReviewStatus.correct);
+    expect(svc.review(stored.withChosenMarket('PRIMO GOL 2T OSPITE'), []).status,
+        PersonalPickReviewStatus.correct);
+    expect(svc.review(stored.withChosenMarket('MINUTO PRIMO GOL CASA 0-15'), []).status,
+        PersonalPickReviewStatus.wrong);
+    var repeatCalls = 0;
+    await svc.fetchFinished(now: cutoff, history: [], selections: [stored],
+      fetchByDate: (_) async { repeatCalls++; return []; },
+      fetchDetails: (_) async { repeatCalls++; return []; });
+    expect(repeatCalls, 0);
+  });
+
+  test('B82: unverified event detail leaves personal first goal unsupported', () async {
+    final kickoff = cutoff.subtract(const Duration(hours: 8));
+    final selection = pick(market: 'PRIMO GOL FT CASA', kickoff: kickoff);
+    final day = <String, dynamic>{
+      'fixture': {'id': 100, 'date': kickoff.toIso8601String(),
+        'status': {'short': 'FT'}},
+      'teams': {'home': {'id': 10}, 'away': {'id': 20}},
+      'score': {
+        'halftime': {'home': 1, 'away': 0},
+        'fulltime': {'home': 1, 'away': 1},
+      },
+    };
+    final report = await svc.fetchFinished(
+      now: cutoff, history: [], selections: [selection],
+      fetchByDate: (_) async => [day],
+      fetchDetails: (_) async => [{...day, 'events': []}],
+    );
+    final stored = selection.withVerifiedScore(report.scores['100']!);
+    expect(stored.verifiedGoalTimelineJson, isNull);
+    expect(svc.review(stored, []).status, PersonalPickReviewStatus.unsupported);
+  });
 }

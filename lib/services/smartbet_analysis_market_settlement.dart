@@ -1,3 +1,5 @@
+import 'goalvdline_extra_markets_service.dart';
+
 enum SmartBetAnalysisSettlement { correct, wrong, unsupported }
 
 class SmartBetAnalysisMarketSettlement {
@@ -13,6 +15,10 @@ class SmartBetAnalysisMarketSettlement {
     }
 
     final normalized = _normalize(market);
+    // Period/extra markets use a dedicated verified-outcome evaluator.
+    if (GoalVdLineExtraMarketsService.isExtraMarket(normalized)) {
+      return SmartBetAnalysisSettlement.unsupported;
+    }
 
     if (normalized.isEmpty ||
         normalized == 'N/D' ||

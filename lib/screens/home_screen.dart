@@ -5,6 +5,8 @@ import '../services/dashboard_store.dart';
 import '../services/smartbet_analysis_comparison_store.dart';
 import '../services/smartbet_analysis_history_store.dart';
 import '../services/smartbet_analysis_result_resolver.dart';
+import '../services/football_api_service.dart';
+import '../services/goalvdline_extra_observation_store.dart';
 import '../services/smartbet_scorer_learning_service.dart';
 import '../services/smartbet_learning_coordinator.dart';
 import '../services/goalvdline_ui_edition.dart';
@@ -81,7 +83,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final SmartBetAnalysisComparisonStore _comparisonStore =
       SmartBetAnalysisComparisonStore.instance;
 
-  late final SmartBetAnalysisResultResolver _analysisResolver;
 
   late final SmartBetLearningCoordinator _learningCoordinator;
 
@@ -91,7 +92,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
 
-    _analysisResolver = SmartBetAnalysisResultResolver(store: _analysisHistory);
 
     _learningCoordinator = SmartBetLearningCoordinator(
       historyStore: _analysisHistory,
@@ -135,7 +135,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _analysisHistory.initialize(),
       _comparisonStore.initialize(),
     ]);
-    final summary = await _analysisResolver.resolvePending();
+    // Share each calendar-day request between the existing history and
+    // the isolated experimental archive during one foreground refresh.
+    final cache = <String, Future<List<dynamic>>>{};
+    final api = FootballApiService();
+    Future<List<dynamic>> fetchDay(DateTime day) {
+      final key = '${day.year}-${day.month}-${day.day}';
+      return cache.putIfAbsent(key, () => api.getMatchesByDate(day)
+          .timeout(const Duration(seconds: 20)));
+    }
+    final summary = await SmartBetAnalysisResultResolver(
+      store: _analysisHistory, fetchByDate: fetchDay,
+    ).resolvePending();
+    try {
+      await GoalVdLineExtraObservationStore.instance.resolvePending(
+        fetchByDate: fetchDay,
+      );
+    } catch (error) {
+      debugPrint('B82 extra market history refresh unavailable: $error');
+    }
     await _learningCoordinator.refresh();
     return summary;
   }

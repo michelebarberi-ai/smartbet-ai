@@ -4,7 +4,7 @@ import 'package:smartbet_ai_new/models/analysis_result.dart';
 import 'package:smartbet_ai_new/widgets/goalvdline_extra_markets_panel.dart';
 
 void main() {
-  testWidgets('B79: Altri groups four read-only market families',
+  testWidgets('B79: Altri shows the period families and hides count markets',
       (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Scaffold(
@@ -19,8 +19,8 @@ void main() {
 
     expect(find.text('Primo tempo · 1 / X / 2'), findsOneWidget);
     expect(find.text('Secondo tempo · 1 / X / 2'), findsOneWidget);
-    expect(find.text('Corner · totale partita'), findsOneWidget);
-    expect(find.text('Tiri in porta · totale partita'), findsOneWidget);
+    expect(find.text('Corner · totale partita'), findsNothing);
+    expect(find.text('Tiri in porta · totale partita'), findsNothing);
     expect(find.textContaining('non selezionarli per le schedine'),
         findsOneWidget);
 
@@ -54,10 +54,8 @@ void main() {
     expect(find.textContaining('45%'), findsOneWidget);
     expect(find.textContaining('Non calibrato'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Tiri in porta · totale partita'));
-    await tester.tap(find.text('Tiri in porta · totale partita'));
-    await tester.pumpAndSettle();
-    expect(find.text('TIRI PORTA OVER 4.5'), findsOneWidget);
-    expect(find.text('TIRI PORTA UNDER 9.5'), findsOneWidget);
+    expect(find.textContaining('Multigol speciali'), findsOneWidget);
+    expect(find.text('TIRI PORTA OVER 4.5'), findsNothing);
+    expect(find.text('TIRI PORTA UNDER 9.5'), findsNothing);
   });
 }

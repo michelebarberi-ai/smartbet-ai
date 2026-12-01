@@ -23,16 +23,6 @@ class GoalVdLineExtraMarketsPanel extends StatelessWidget {
     final half = analysis == null
         ? const <GoalVdLineExtraMarketEstimate>[]
         : service.halfTimeScenarios(analysis!);
-    final corners = service.countMarketEvidence(
-      family: GoalVdLineExtraMarketFamily.totalCorners,
-      sample: cornersSample,
-    );
-    final shots = service.countMarketEvidence(
-      family: GoalVdLineExtraMarketFamily.totalShotsOnTarget,
-      sample: shotsSample,
-    );
-
-
     Widget group({
       required Key key,
       required String title,
@@ -145,7 +135,7 @@ class GoalVdLineExtraMarketsPanel extends StatelessWidget {
             ),
           ),
           subtitle: const Text(
-            '1° e 2° tempo · Corner · Tiri in porta',
+            '1° e 2° tempo · Scenari sperimentali',
             style: TextStyle(color: Colors.white54, fontSize: 10),
           ),
           children: [
@@ -170,19 +160,14 @@ class GoalVdLineExtraMarketsPanel extends StatelessWidget {
               note: 'Scenario Poisson: quota gol del secondo tempo ipotizzata '
                   'al 55%. Non calibrato.',
             ),
-            group(
-              key: const Key('b79-altri-corner'),
-              title: 'Corner · totale partita',
-              rows: corners,
-              note: 'Over/Under corner: servono almeno 100 incontri '
-                  'conclusi e 14 giornate con dati verificati.',
-            ),
-            group(
-              key: const Key('b79-altri-tiri-porta'),
-              title: 'Tiri in porta · totale partita',
-              rows: shots,
-              note: 'Solo tiri in porta complessivi, non statistiche '
-                  'dei singoli giocatori o scommesse Sostituto+.',
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Multigol speciali, Combo Tempi/Finale e Speciali Gol '
+                'sono consultabili in Combinazioni AI → Altri. '
+                'Corner e tiri in porta sono temporaneamente nascosti.',
+                style: TextStyle(color: Colors.white60, fontSize: 10),
+              ),
             ),
             const Text(
               'Nessuna quota viene inventata o dedotta da altri mercati. '

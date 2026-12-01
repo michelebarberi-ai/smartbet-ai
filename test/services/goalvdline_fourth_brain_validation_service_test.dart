@@ -61,6 +61,7 @@ void main() {
       history: triplet(), asOf: now,
     );
     expect(report.completeTriplets, 1);
+    expect(report.distinctFixtures, 1);
     expect(report.distinctMatchDays, 1);
     expect(report.smartBetBrier, closeTo(0.0625, 1e-10));
     expect(report.diegoBrier, closeTo(0.16, 1e-10));
@@ -140,5 +141,52 @@ void main() {
 
     final small = validation.evaluate(history: rows.take(12 * 3), asOf: now);
     expect(small.researchSample, isFalse);
+  });
+
+  test('B82: multiple markets cannot inflate the distinct fixture gate', () {
+    final rows = <SmartBetAnalysisRecord>[];
+    for (var i = 0; i < 40; i++) {
+      final day = DateTime.utc(2026, 10, 1 + i % 20, 12);
+      for (final market in ['GOAL', 'OVER 2.5', '1']) {
+        for (final engine in [SmartBetAnalysisEngine.smartBet,
+            SmartBetAnalysisEngine.diego, SmartBetAnalysisEngine.metaAi]) {
+          rows.add(record(engine, fixture: 8000 + i, date: day, market: market));
+        }
+      }
+    }
+    final report = validation.evaluate(history: rows, asOf: now);
+    expect(report.completeTriplets, 120);
+    expect(report.distinctFixtures, 40);
+    expect(report.distinctMatchDays, 20);
+    expect(report.exploratorySample, isTrue);
+    expect(report.researchSample, isFalse);
+  });
+
+  test('B82: each distinct fixture has equal weight in paired Brier', () {
+    final rows = <SmartBetAnalysisRecord>[];
+    for (final engine in [SmartBetAnalysisEngine.smartBet,
+        SmartBetAnalysisEngine.diego, SmartBetAnalysisEngine.metaAi]) {
+      rows.add(record(engine, fixture: 1, market: 'GOAL', probability: 1));
+      rows.add(record(engine, fixture: 1, market: 'OVER 2.5', probability: 1));
+      rows.add(record(engine, fixture: 2, market: 'GOAL', probability: 0));
+    }
+    final report = validation.evaluate(history: rows, asOf: now);
+    expect(report.completeTriplets, 3);
+    expect(report.distinctFixtures, 2);
+    expect(report.metaBrier, closeTo(0.5, 1e-10));
+    expect(report.smartBetBrier, closeTo(0.5, 1e-10));
+  });
+
+  test('B82: conflicting scores across markets invalidate the fixture', () {
+    final rows = triplet();
+    for (final engine in [SmartBetAnalysisEngine.smartBet,
+        SmartBetAnalysisEngine.diego, SmartBetAnalysisEngine.metaAi]) {
+      rows.add(record(engine, fixture: 1101, market: 'OVER 2.5', correct: false));
+    }
+    final report = validation.evaluate(history: rows, asOf: now);
+    expect(report.completeTriplets, 0);
+    expect(report.distinctFixtures, 0);
+    expect(report.conflicts, 1);
+    expect(report.metaBrier, isNull);
   });
 }
