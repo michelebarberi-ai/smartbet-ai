@@ -5,7 +5,8 @@ class _ObservedGoal {
   final int teamId;
   final int minute;
   final int extra;
-  const _ObservedGoal(this.teamId, this.minute, this.extra);
+  final String detail;
+  const _ObservedGoal(this.teamId, this.minute, this.extra, this.detail);
   bool get firstHalf => minute <= 45;
 }
 
@@ -81,7 +82,7 @@ class GoalVdLineVerifiedGoalTimeline {
           (extra > 0 && minute != 45 && minute != 90)) return null;
       // Same clock value is ambiguous: don't guess ordering or duplicates.
       if (!seen.add('$minute:$extra')) return null;
-      goals.add(_ObservedGoal(id, minute, extra));
+      goals.add(_ObservedGoal(id, minute, extra, detail));
     }
     int count(int team, {bool firstHalf = false}) => goals
         .where((g) => g.teamId == team && (!firstHalf || g.firstHalf)).length;
@@ -117,7 +118,7 @@ class GoalVdLineVerifiedGoalTimeline {
       },
       'events': [
         for (final g in _goals)
-          {'type': 'Goal', 'detail': 'Normal Goal',
+          {'type': 'Goal', 'detail': g.detail,
             'team': {'id': g.teamId},
             'time': {'elapsed': g.minute, 'extra': g.extra}},
       ],
