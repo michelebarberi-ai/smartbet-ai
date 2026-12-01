@@ -123,4 +123,48 @@ void main() {
     expect(evidence.brier, closeTo((0.16 + 0.36) / 2, 1e-10));
     expect(evidence.enoughForResearch, isFalse);
   });
+
+  test('B82: bounded refresh rotates through older pending dates after restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = GoalVdLineExtraObservationStore();
+    await store.append([
+      for (var i = 0; i < 10; i++)
+        GoalVdLineExtraObservation(
+          fixtureId: i + 1, leagueId: 135, league: 'Serie A', country: 'Italia',
+          market: '1T X', probability: 0.5,
+          kickoff: kickoff.subtract(Duration(days: i)),
+          recordedAt: kickoff.subtract(Duration(days: i, hours: 2)),
+        ),
+    ]);
+    final requested = <DateTime>[];
+    Future<List<dynamic>> fetch(DateTime day) async {
+      requested.add(day);
+      return [];
+    }
+    final now = kickoff.add(const Duration(hours: 8));
+    await store.resolvePending(now: now, fetchByDate: fetch);
+    expect(requested.length, 7);
+    await GoalVdLineExtraObservationStore().resolvePending(
+        now: now, fetchByDate: fetch);
+    expect(requested.length, 14);
+    expect(requested.toSet().length, 10);
+    expect((await store.read()).length, 10);
+  });
+
+  test('B82: overlapping archive refreshes share requests', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = GoalVdLineExtraObservationStore();
+    await store.append([record('1T X', 0.5)]);
+    var calls = 0;
+    Future<List<dynamic>> fetch(DateTime day) async {
+      calls++;
+      return [];
+    }
+    final now = kickoff.add(const Duration(hours: 8));
+    await Future.wait([
+      store.resolvePending(now: now, fetchByDate: fetch),
+      store.resolvePending(now: now, fetchByDate: fetch),
+    ]);
+    expect(calls, 1);
+  });
 }
