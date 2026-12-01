@@ -277,6 +277,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   // B79: informational scenarios ONLY. Never included in _results,
   // system slips, sharing, saved personal coupons or AI accuracy metrics.
   final List<_SpecialMarketObservation> _specialMarketObservations = [];
+  bool _extraQuoteLookupRunning = false;
   bool get _isSpecialSelected =>
       _allExtraMarketFamily != null ||
       _selectedMarkets.any(GoalVdLineExtraMarketsService.isExtraMarket);
@@ -4214,6 +4215,87 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     );
   }
 
+  Future<void> _showExtraQuoteEvidence(_SpecialMarketObservation item) async {
+    if (_extraQuoteLookupRunning || _loading || _checkingOdds) return;
+    final kickoff = DateTime.tryParse(item.match.date);
+    if (kickoff == null || !DateTime.now().isBefore(kickoff)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Partita non più pre-match o data non verificabile.'),
+      ));
+      return;
+    }
+    setState(() => _extraQuoteLookupRunning = true);
+    final service = OddsService();
+    try {
+      final result = await service.getFixtureMarketOdds(
+        fixtureId: item.match.fixtureId,
+        italianBookmakerOnly: _italyScheduleOnly,
+      );
+      if (!mounted || !_specialMarketObservations.contains(item) ||
+          !_isSpecialSelected) return;
+      final markets = item.estimates.map((e) => e.market).toSet();
+      final now = DateTime.now();
+      final evidence = result?.extraQuoteEvidence.where((q) =>
+          q.fixtureId == item.match.fixtureId && markets.contains(q.market) &&
+          q.isCurrent(now, kickoff)).toList() ?? [];
+      final diagnosis = service.diagnosticFor(
+        fixtureId: item.match.fixtureId, italianBookmakerOnly: _italyScheduleOnly,
+      );
+      final unavailable = diagnosis?.status == OddsLookupStatus.quotaOrRateLimit ||
+          diagnosis?.status == OddsLookupStatus.providerCooldownActive;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Quote del feed · sola consultazione'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${item.match.homeTeam} - ${item.match.awayTeam}'),
+                  const SizedBox(height: 8),
+                  const Text('Solo corrispondenze esplicite, aggiornate '
+                      'nell’ultima ora. Non confermano disponibilità sul sito '
+                      'italiano né validità della stima AI.'),
+                  if (evidence.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(unavailable
+                          ? 'Limite richieste del provider: verifica non completata.'
+                          : 'Nessuna quota recente verificabile per i mercati selezionati.'),
+                    ),
+                  for (final quote in evidence.take(60))
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(quote.market),
+                      subtitle: Text('${quote.bookmaker} · '
+                          '${quote.updatedAt.toUtc().toIso8601String()} UTC'),
+                      trailing: Text(quote.odd.toStringAsFixed(2)),
+                    ),
+                  if (evidence.length > 60)
+                    Text('Mostrate 60 di ${evidence.length} righe.'),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context),
+              child: const Text('Chiudi')),
+          ],
+        ),
+      );
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Verifica del feed non riuscita.'),
+      ));
+    } finally {
+      service.dispose();
+      if (mounted) setState(() => _extraQuoteLookupRunning = false);
+    }
+  }
+
   Widget _specialObservationResults() {
     if (_loading || !_isSpecialSelected ||
         _specialMarketObservations.isEmpty) {
@@ -4306,6 +4388,13 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       style: const TextStyle(
                         color: Colors.white60, fontSize: 10)),
                 ],
+                TextButton.icon(
+                  onPressed: _extraQuoteLookupRunning ? null
+                      : () => _showExtraQuoteEvidence(item),
+                  icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                  label: Text(_extraQuoteLookupRunning
+                      ? 'Verifica in corso…' : 'Consulta quote del feed'),
+                ),
                 if (item.comparesAll) ...[
                   const SizedBox(height: 7),
                   Theme(
@@ -4324,7 +4413,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                         ),
                       ),
                       subtitle: const Text(
-                        'Stime indicative o N/D · nessuna quota verificata',
+                        'Stime indicative o N/D · prezzi in consultazione separata',
                         style: TextStyle(
                           color: Colors.white54, fontSize: 10),
                       ),

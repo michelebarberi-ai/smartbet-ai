@@ -84,3 +84,10 @@ Stato: sviluppo, non release. Le voci sotto sono implementazioni da verificare i
 - Learning Monitor mostra la diagnostica Meta AI confrontata con SmartBet e Diego su previsioni prospettiche abbinate e risolte. Terzo motore continua nella diagnostica simulazioni già esistente; nessun cambiamento ai pesi live o alla selezione ufficiale.
 - Nuovi test: 120 terne di soli 40 match non raggiungono il minimo; peso uniforme per match; esiti discordanti tra mercati esclusi. Nessun campione reale locale verificato. Non è autorizzata la promozione dei motori.
 - Restano da completare integrazione quote nuove famiglie, eventuale modello evento supportato da dati e sua validazione prospettica, copertura e prestazioni, verifiche dispositivo/produzione, rilascio. Non introdurre ulteriori funzioni fuori roadmap.
+
+## Settima tranche — consultazione quote aggiuntive
+- QA Meta AI, run 46726373536: backend e Flutter superati al controllo; iOS ancora in corso.
+- Evidenza quote separata dal bestByOutcome ufficiale. Usa lo stesso OddsService, cache e cooldown provider; nessuna scansione automatica nuova. Pulsante per consultare i prezzi di una sola partita, separati dalle stime. Richiede fixture ID, kickoff, timestamp esplicito, prezzo finito >1, aggiornamento entro 60 minuti e identità esatta del mercato; mantiene filtro marchi italiani se selezionato. Nessuna classifica dei prezzi né uso nel generatore.
+- Alias conservativi per 1T/2T, HT/FT semplice, intervalli espliciti 1T/2T/casa/ospite, rete inviolata. Sono mapping candidati testati con fixture sintetiche: copertura e nomi effettivi del feed da confermare, non disponibili come garanzia bookmaker. Combo complesse e primo gol/minuto restano senza mapping verificato. Nessuna quota stimata.
+- Test di identità, freschezza, prezzi non finiti, duplicati discordanti e filtro bookmaker aggiunti. Nuovo QA necessario.
+- Da completare: rilevazione campioni reali provider, eventuali alias ulteriori solo su evidenza, modello evento supportato da dati e validazione, prove dispositivi e rilascio. Crea Schedina invariata; nessun servizio modificato.
