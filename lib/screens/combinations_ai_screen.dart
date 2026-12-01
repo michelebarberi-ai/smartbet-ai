@@ -7,6 +7,7 @@ import '../widgets/goalvdline_extra_markets_panel.dart';
 import '../services/goalvdline_extra_markets_service.dart';
 import '../services/goalvdline_extra_goal_catalog.dart';
 import '../services/goalvdline_extra_observation_store.dart';
+import 'goalvdline_extra_history_screen.dart';
 import '../services/goalvdline_market_opportunity_service.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -4060,6 +4061,16 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               subtitle: 'Rete inviolata · Primo gol · Fasce temporali',
               icon: Icons.flag_outlined,
               markets: _marketGroups['Speciali Gol']!,
+            ),
+            OutlinedButton.icon(
+              key: const Key('b82-extra-history'),
+              onPressed: _loading ? null : () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const GoalVdLineExtraHistoryScreen(),
+                ),
+              ),
+              icon: const Icon(Icons.analytics_outlined, size: 18),
+              label: const Text('Storico mercati sperimentali'),
             ),
             const Padding(
               padding: EdgeInsets.fromLTRB(4, 6, 4, 2),
