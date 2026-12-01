@@ -321,9 +321,11 @@ void main() {
         PersonalPickReviewStatus.correct);
     expect(svc.review(stored.withChosenMarket('MINUTO PRIMO GOL CASA 0-15'), []).status,
         PersonalPickReviewStatus.wrong);
+    var repeatCalls = 0;
     await svc.fetchFinished(now: cutoff, history: [], selections: [stored],
-      fetchByDate: (_) async => fail('Verified timeline should not be fetched again'),
-      fetchDetails: (_) async => fail('Verified timeline should not be fetched again'));
+      fetchByDate: (_) async { repeatCalls++; return []; },
+      fetchDetails: (_) async { repeatCalls++; return []; });
+    expect(repeatCalls, 0);
   });
 
   test('B82: unverified event detail leaves personal first goal unsupported', () async {
