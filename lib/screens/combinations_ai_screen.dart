@@ -6,6 +6,7 @@ import '../widgets/goalvdline_market_opportunity_panel.dart';
 import '../widgets/goalvdline_extra_markets_panel.dart';
 import '../services/goalvdline_extra_markets_service.dart';
 import '../services/goalvdline_extra_goal_catalog.dart';
+import '../services/goalvdline_extra_observation_store.dart';
 import '../services/goalvdline_market_opportunity_service.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -2327,6 +2328,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           matches.length, math.min(24, math.max(10, _topCount * 2)));
       setState(() => _total = count);
       final observations = <_SpecialMarketObservation>[];
+      final archive = <GoalVdLineExtraObservation>[];
 
       for (final match in matches.take(count)) {
         if (!mounted) return;
@@ -2342,6 +2344,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 .compareTo(a.probabilityPercent ?? -1));
           }
           if (estimates.isNotEmpty) {
+            archive.addAll(GoalVdLineExtraObservation.capture(
+              match, estimates, recordedAt: DateTime.now(),
+            ));
             observations.add(_SpecialMarketObservation(
               match: match,
               estimates: estimates,
@@ -2353,6 +2358,19 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           _errors++;
         }
         if (mounted) setState(() => _processed++);
+      }
+      // Save every numeric pre-kickoff observation, not just displayed picks.
+      // A failure is disclosed without losing the statistical comparison.
+      try {
+        if (archive.isNotEmpty) {
+          await GoalVdLineExtraObservationStore.instance.append(archive);
+        }
+      } catch (error) {
+        debugPrint('B82 observational archive unavailable: $error');
+        if (mounted) {
+          setState(() => _errorMessage =
+              'Analisi disponibile; archivio sperimentale non salvato.');
+        }
       }
       // Sort only scenarios that actually have comparable numeric estimates.
       // If all entries are N/D, retain fixture order and show no leader.
