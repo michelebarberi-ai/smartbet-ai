@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'football_api_service.dart';
 import 'goalvdline_extra_market_result_service.dart';
 import 'goalvdline_extra_markets_service.dart';
 import 'goalvdline_rome_day_window.dart';
+import 'goalvdline_verified_goal_timeline.dart';
 import 'personal_coupon_store.dart';
 import 'smartbet_analysis_history_store.dart';
 import 'smartbet_analysis_market_settlement.dart';
@@ -113,6 +116,7 @@ class PersonalCouponReviewService {
         homeGoals: home, awayGoals: away, verifiedAt: verifiedAt,
         homeAtHalfTime: selection.verifiedHomeAtHalfTime,
         awayAtHalfTime: selection.verifiedAwayAtHalfTime,
+        goalTimelineJson: selection.verifiedGoalTimelineJson,
       );
     }
 
@@ -149,6 +153,15 @@ class PersonalCouponReviewService {
     final score = verifiedScore(selection, records);
     if (score == null) {
       return const PersonalPickReview(PersonalPickReviewStatus.pending, null);
+    }
+    if (GoalVdLineVerifiedGoalTimeline.requiresTimeline(selection.currentMarket)) {
+      final kickoff = selection.kickoffAt ?? _historyKickoff(selection.fixtureId, records);
+      final timeline = _storedTimeline(score, selection.fixtureId, kickoff);
+      final hit = timeline?.evaluate(selection.currentMarket);
+      return PersonalPickReview(hit == null
+          ? PersonalPickReviewStatus.unsupported
+          : hit ? PersonalPickReviewStatus.correct : PersonalPickReviewStatus.wrong,
+        score);
     }
     if (GoalVdLineExtraMarketsService.isExtraMarket(selection.currentMarket)) {
       final extra = const GoalVdLineExtraMarketResultService().evaluate(
@@ -290,6 +303,7 @@ class PersonalCouponReviewService {
     required Iterable<PersonalSelection> selections,
     required Iterable<SmartBetAnalysisRecord> history,
     Future<List<dynamic>> Function(DateTime date)? fetchByDate,
+    Future<List<dynamic>> Function(List<int> fixtureIds)? fetchDetails,
     DateTime? now,
     int maxDays = 5,
   }) async {
@@ -297,18 +311,22 @@ class PersonalCouponReviewService {
     final fetch = fetchByDate ?? FootballApiService().getMatchesByDate;
     final historic = history.toList(growable: false);
     final eligible = <String, PersonalSelection>{};
+    final timelineNeeded = <String>{};
     var missingKickoff = 0;
 
     for (final selection in selections) {
       final score = verifiedScore(selection, historic);
-      if (score != null &&
-          (!GoalVdLineExtraMarketsService.isExtraMarket(selection.currentMarket) ||
-           (score.homeAtHalfTime != null && score.awayAtHalfTime != null))) {
-        continue;
-      }
       final kickoff = selection.kickoffAt ?? _historyKickoff(
         selection.fixtureId, historic,
       );
+      final needsTimeline = GoalVdLineVerifiedGoalTimeline.requiresTimeline(selection.currentMarket);
+      if (score != null &&
+          (needsTimeline
+              ? _storedTimeline(score, selection.fixtureId, kickoff) != null
+              : (!GoalVdLineExtraMarketsService.isExtraMarket(selection.currentMarket) ||
+                 (score.homeAtHalfTime != null && score.awayAtHalfTime != null)))) {
+        continue;
+      }
       if (kickoff == null) {
         missingKickoff++;
         continue;
@@ -317,6 +335,7 @@ class PersonalCouponReviewService {
         continue;
       }
       eligible[selection.fixtureId] = selection;
+      if (needsTimeline) timelineNeeded.add(selection.fixtureId);
     }
 
     final byDate = <String, Set<String>>{};
@@ -372,15 +391,89 @@ class PersonalCouponReviewService {
           notFinal++;
           continue;
         }
-        resolved[fixtureId] = score;
+        resolved[fixtureId] = timelineNeeded.contains(fixtureId)
+            ? _attachTimeline(score, Map<String, dynamic>.from(item), fixtureId, kickoff)
+            : score;
       }
       notFinal += expected.difference(seen).length;
+    }
+    // Only explicit refresh and only event markets with a confirmed score.
+    // Reuse inline events where available; at most one extra batch (20 IDs).
+    final detailFetch = fetchDetails ??
+        (fetchByDate == null ? FootballApiService().getFixtureDetailsByIds : null);
+    final detailIds = resolved.keys
+        .where((id) => timelineNeeded.contains(id) && resolved[id]!.goalTimelineJson == null)
+        .map(int.tryParse).whereType<int>().where((id) => id > 0).take(20).toList();
+    if (detailFetch != null && detailIds.isNotEmpty) {
+      try {
+        final rows = await detailFetch(detailIds).timeout(const Duration(seconds: 20));
+        final expected = detailIds.map((id) => id.toString()).toSet();
+        final details = <String, Map<String, dynamic>>{};
+        final duplicated = <String>{};
+        for (final row in rows) {
+          if (row is! Map || row['fixture'] is! Map) continue;
+          final id = row['fixture']['id']?.toString() ?? '';
+          if (!expected.contains(id)) continue;
+          if (details.containsKey(id)) duplicated.add(id);
+          details[id] = Map<String, dynamic>.from(row);
+        }
+        for (final entry in details.entries) {
+          if (duplicated.contains(entry.key)) continue;
+          final selection = eligible[entry.key]!;
+          final kickoff = selection.kickoffAt ?? _historyKickoff(entry.key, historic);
+          resolved[entry.key] = _attachTimeline(
+            resolved[entry.key]!, entry.value, entry.key, kickoff,
+          );
+        }
+      } catch (_) {
+        errors++;
+      }
     }
     return PersonalCouponRefreshReport(
       scores: resolved, daysQueried: days, apiErrors: errors,
       fixturesEligible: eligible.length,
       fixturesNotFinal: notFinal,
       missingKickoff: missingKickoff,
+    );
+  }
+
+  GoalVdLineVerifiedGoalTimeline? _storedTimeline(
+    PersonalVerifiedScore score, String fixtureId, DateTime? kickoff,
+  ) {
+    final id = int.tryParse(fixtureId);
+    final raw = score.goalTimelineJson;
+    if (id == null || kickoff == null || raw == null) return null;
+    try {
+      final payload = jsonDecode(raw);
+      if (payload is! Map<String, dynamic>) return null;
+      final timeline = GoalVdLineVerifiedGoalTimeline.fromFixture(
+        payload, expectedFixtureId: id, expectedKickoff: kickoff,
+      );
+      return timeline?.matchesScore(
+        homeFt: score.homeGoals, awayFt: score.awayGoals,
+        homeHt: score.homeAtHalfTime, awayHt: score.awayAtHalfTime,
+      ) == true ? timeline : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  PersonalVerifiedScore _attachTimeline(
+    PersonalVerifiedScore score, Map<String, dynamic> payload,
+    String fixtureId, DateTime? kickoff,
+  ) {
+    final id = int.tryParse(fixtureId);
+    if (id == null || kickoff == null) return score;
+    final timeline = GoalVdLineVerifiedGoalTimeline.fromFixture(
+      payload, expectedFixtureId: id, expectedKickoff: kickoff,
+    );
+    if (timeline == null || !timeline.matchesScore(
+        homeFt: score.homeGoals, awayFt: score.awayGoals,
+        homeHt: score.homeAtHalfTime, awayHt: score.awayAtHalfTime)) return score;
+    return PersonalVerifiedScore(
+      homeGoals: score.homeGoals, awayGoals: score.awayGoals,
+      homeAtHalfTime: score.homeAtHalfTime, awayAtHalfTime: score.awayAtHalfTime,
+      verifiedAt: score.verifiedAt, goalTimelineJson: jsonEncode(timeline.toSnapshot()),
     );
   }
 
