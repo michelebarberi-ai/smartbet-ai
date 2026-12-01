@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/goalvdline_extra_observation_store.dart';
+import '../services/goalvdline_extra_temporal_validation.dart';
 
 /// Descriptive local evidence only. No ranking or market recommendations.
 class GoalVdLineExtraHistoryScreen extends StatefulWidget {
@@ -72,6 +73,10 @@ class _GoalVdLineExtraHistoryScreenState
             (_market == null || r.market == _market) &&
             (_leagueId == null || r.leagueId == _leagueId)).toList();
         final evidence = GoalVdLineExtraEvidence.fromRecords(selected);
+        final validation = _market != null && _leagueId != null
+            ? const GoalVdLineExtraTemporalValidation().evaluate(
+                selected, market: _market!, leagueId: _leagueId!,
+              ) : null;
         final segments = <String, List<GoalVdLineExtraObservation>>{};
         for (final r in selected) {
           (segments[r.market] ??= []).add(r);
@@ -154,6 +159,37 @@ class _GoalVdLineExtraHistoryScreenState
                 ),
               ),
             ),
+            if (validation != null)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Validazione temporale',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                      Text(validation.status),
+                      Text('Training: ${validation.trainingCount} · '
+                          'Test: ${validation.testCount}'),
+                      Text('Giornate: ${validation.trainingDays} / '
+                          '${validation.testDays}'),
+                      if (validation.rawBrier != null) ...[
+                        Text('Brier originale: ${validation.rawBrier!.toStringAsFixed(4)}'),
+                        Text('Brier calibrato (solo test): ${validation.calibratedBrier!.toStringAsFixed(4)}'),
+                        Text('Brier riferimento: ${validation.baselineBrier!.toStringAsFixed(4)}'),
+                        const Text('Valori inferiori indicano minore errore. '
+                            'Il confronto non attiva la calibrazione.'),
+                      ],
+                    ],
+                  ),
+                ),
+              )
+            else
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text('Per la validazione temporale seleziona un singolo '
+                    'mercato e un campionato.'),
+              ),
             const SizedBox(height: 10),
             for (final name in names)
               Builder(builder: (context) {
