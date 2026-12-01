@@ -165,6 +165,9 @@ class GoalVdLineExtraObservationStore {
   static final instance = GoalVdLineExtraObservationStore();
   static const storageKey = 'goalvdline_extra_observations_v82';
   static const maximumRecords = 25000;
+  static const _cursorKey = 'goalvdline_extra_resolution_cursor_v82';
+  static const _daysPerRefresh = 7;
+  Future<int>? _resolutionInFlight;
   Future<void> _tail = Future<void>.value();
 
   Future<T> _serial<T>(Future<T> Function() work) {
@@ -221,6 +224,20 @@ class GoalVdLineExtraObservationStore {
   Future<int> resolvePending({
     DateTime? now,
     Future<List<dynamic>> Function(DateTime)? fetchByDate,
+  }) {
+    // Home refresh and manual history refresh share the same in-flight work.
+    final active = _resolutionInFlight;
+    if (active != null) return active;
+    final run = _resolvePending(now: now, fetchByDate: fetchByDate);
+    _resolutionInFlight = run;
+    return run.whenComplete(() {
+      if (identical(_resolutionInFlight, run)) _resolutionInFlight = null;
+    });
+  }
+
+  Future<int> _resolvePending({
+    DateTime? now,
+    Future<List<dynamic>> Function(DateTime)? fetchByDate,
   }) async {
     final clock = (now ?? DateTime.now()).toUtc();
     final records = await read();
@@ -236,10 +253,19 @@ class GoalVdLineExtraObservationStore {
     }
     final fetch = fetchByDate ?? FootballApiService().getMatchesByDate;
     final outcomes = <int, GoalVdLineVerifiedExtraOutcome>{};
-    final sorted = dates.keys.toList()..sort((a, b) => b.compareTo(a));
+    final sorted = dates.keys.toList()..sort();
+    if (sorted.isEmpty) return 0;
+    final prefs = await SharedPreferences.getInstance();
+    final cursor = DateTime.tryParse(prefs.getString(_cursorKey) ?? '');
+    final nextIndex = cursor == null
+        ? 0 : sorted.indexWhere((day) => day.isAfter(cursor));
+    final start = nextIndex < 0 ? 0 : nextIndex;
+    final selectedDays = [
+      ...sorted.skip(start), ...sorted.take(start),
+    ].take(_daysPerRefresh).toList(growable: false);
     const resolver = GoalVdLineExtraMarketResultService();
     // Bound a refresh; no request for days without due observations.
-    for (final day in sorted.take(7)) {
+    for (final day in selectedDays) {
       List<dynamic> fixtures;
       try {
         fixtures = await fetch(day).timeout(const Duration(seconds: 20));
@@ -286,6 +312,9 @@ class GoalVdLineExtraObservationStore {
         changed++;
       }
       if (changed > 0) await _save(prefs, updated);
+      // Advance after attempted dates even when the provider has no results.
+      // Keep old pending records; a future round will try them again.
+      await prefs.setString(_cursorKey, selectedDays.last.toIso8601String());
       return changed;
     });
   }
