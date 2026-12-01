@@ -41,7 +41,10 @@ class GoalVdLineExtraMarketResultService {
       final awayHt = verified.awayAtHalfTime;
       final homeFt = verified.homeAtFullTime;
       final awayFt = verified.awayAtFullTime;
-      if (homeHt == null || awayHt == null || homeHt < 0 || awayHt < 0) {
+      if (homeHt == null || awayHt == null || homeHt < 0 || awayHt < 0 ||
+          homeHt > 100 || awayHt > 100 ||
+          (homeFt != null && homeFt < homeHt) ||
+          (awayFt != null && awayFt < awayHt)) {
         return GoalVdLineExtraSettlement.unsupported;
       }
       var home = homeHt;
