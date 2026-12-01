@@ -6,7 +6,9 @@ import '../services/goalvdline_palinsesto_digest_registration.dart';
 /// Configuration for the future server-sent daily *fixture* digest.
 /// Never schedules a coupon or claims that APNs is activated by a local save.
 class GoalVdLinePalinsestoDigestSettingsCard extends StatefulWidget {
-  const GoalVdLinePalinsestoDigestSettingsCard({super.key});
+  const GoalVdLinePalinsestoDigestSettingsCard({super.key, this.registrationFactory});
+
+  final GoalVdLinePalinsestoDigestRegistration Function()? registrationFactory;
 
   @override
   State<GoalVdLinePalinsestoDigestSettingsCard> createState() =>
@@ -42,6 +44,7 @@ class _GoalVdLinePalinsestoDigestSettingsCardState
     if (_loading || _saving) return;
     setState(() => _saving = true);
     final wasRequested = _preferences.requested;
+    final hadRemoteFailure = _remoteMessage != null && !_remoteConfirmed;
     final success = await _store.save(value);
     if (!mounted) return;
     if (!success) {
@@ -55,8 +58,9 @@ class _GoalVdLinePalinsestoDigestSettingsCardState
 
     // No remote action without a user opt-in or explicit cancellation.
     GoalVdLinePalinsestoRegistrationResult? remote;
-    if (value.requested || wasRequested) {
-      final registration = GoalVdLinePalinsestoDigestRegistration();
+    if (value.requested || wasRequested || hadRemoteFailure) {
+      final registration = widget.registrationFactory?.call() ??
+          GoalVdLinePalinsestoDigestRegistration();
       try {
         remote = value.requested
             ? await registration.subscribe(hour: value.hour, minute: value.minute)
@@ -75,6 +79,33 @@ class _GoalVdLinePalinsestoDigestSettingsCardState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(remote.message)),
       );
+    }
+  }
+
+  // Explicit retry: never starts a remote registration merely on opening settings.
+  Future<void> _retryRegistration() async {
+    if (_loading || _saving) return;
+    setState(() => _saving = true);
+    final registration = widget.registrationFactory?.call() ??
+        GoalVdLinePalinsestoDigestRegistration();
+    try {
+      final result = _preferences.requested
+          ? await registration.subscribe(
+              hour: _preferences.hour, minute: _preferences.minute)
+          : await registration.unsubscribe();
+      if (!mounted) return;
+      setState(() {
+        _remoteConfirmed = result.pushActive;
+        _remoteMessage = result.message;
+      });
+    } catch (_) {
+      if (mounted) setState(() {
+        _remoteConfirmed = false;
+        _remoteMessage = 'Operazione remota non confermata. Riprova.';
+      });
+    } finally {
+      registration.dispose();
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -139,7 +170,7 @@ class _GoalVdLinePalinsestoDigestSettingsCardState
             ),
             Text(
               _remoteConfirmed
-                  ? 'Registrazione remota confermata: riepilogo mattutino attivo.'
+                  ? 'Registrazione remota confermata. Consegna della notifica da verificare.'
                   : (_remoteMessage ??
                     'Configurazione in preparazione: il salvataggio su iPhone '
                     'non attiva ancora la notifica push. Occorre completare '
@@ -152,6 +183,15 @@ class _GoalVdLinePalinsestoDigestSettingsCardState
                     : Colors.amberAccent,
               ),
             ),
+            if (!_loading)
+              OutlinedButton.icon(
+                key: const Key('b82-digest-retry'),
+                onPressed: _saving ? null : _retryRegistration,
+                icon: const Icon(Icons.refresh),
+                label: Text(_preferences.requested
+                    ? 'Verifica / riprova registrazione'
+                    : 'Conferma disattivazione sul server'),
+              ),
             if (_saving || _loading) const LinearProgressIndicator(),
           ],
         ),
