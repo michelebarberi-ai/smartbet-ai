@@ -1,0 +1,171 @@
+import 'package:flutter/material.dart';
+
+import '../services/goalvdline_extra_observation_store.dart';
+
+/// Descriptive local evidence only. No ranking or market recommendations.
+class GoalVdLineExtraHistoryScreen extends StatefulWidget {
+  const GoalVdLineExtraHistoryScreen({super.key});
+
+  @override
+  State<GoalVdLineExtraHistoryScreen> createState() =>
+      _GoalVdLineExtraHistoryScreenState();
+}
+
+class _GoalVdLineExtraHistoryScreenState
+    extends State<GoalVdLineExtraHistoryScreen> {
+  late Future<List<GoalVdLineExtraObservation>> _records;
+  bool _checking = false;
+  String? _message;
+  String? _market;
+  int? _leagueId;
+
+  @override
+  void initState() {
+    super.initState();
+    _records = GoalVdLineExtraObservationStore.instance.read();
+  }
+
+  Future<void> _refresh() async {
+    if (_checking) return;
+    setState(() {
+      _checking = true;
+      _message = null;
+    });
+    try {
+      final count = await GoalVdLineExtraObservationStore.instance.resolvePending();
+      if (!mounted) return;
+      setState(() {
+        _records = GoalVdLineExtraObservationStore.instance.read();
+        _message = '$count osservazioni verificate. Gli esiti non disponibili '
+            'restano in attesa.';
+      });
+    } catch (_) {
+      if (mounted) setState(() => _message =
+          'Verifica non completata. I dati locali restano intatti.');
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  String _percent(double? value) => value == null
+      ? 'N/D' : '${(value * 100).toStringAsFixed(1)}%';
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Storico mercati sperimentali')),
+    body: FutureBuilder<List<GoalVdLineExtraObservation>>(
+      future: _records,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(child: Text(
+            'Archivio non leggibile. Nessun dato è stato cancellato.'));
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final all = snapshot.data!;
+        final markets = all.map((r) => r.market).toSet().toList()..sort();
+        final leagues = <int, String>{
+          for (final r in all) r.leagueId: '${r.country} · ${r.league}',
+        };
+        final selected = all.where((r) =>
+            (_market == null || r.market == _market) &&
+            (_leagueId == null || r.leagueId == _leagueId)).toList();
+        final evidence = GoalVdLineExtraEvidence.fromRecords(selected);
+        final segments = <String, List<GoalVdLineExtraObservation>>{};
+        for (final r in selected) {
+          (segments[r.market] ??= []).add(r);
+        }
+        final names = segments.keys.toList()..sort();
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Text(
+              'Archivio locale delle stime registrate prima della partita. '
+              'Le metriche sono descrittive: non certificano la previsione '
+              'e non vengono usate per modificare le schedine ufficiali.',
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _checking ? null : _refresh,
+              icon: _checking
+                  ? const SizedBox(width: 16, height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.refresh),
+              label: Text(_checking ? 'Verifica in corso' : 'Aggiorna esiti'),
+            ),
+            if (_message != null) Text(_message!),
+            const SizedBox(height: 12),
+            if (all.isEmpty)
+              const Text('Non ci sono ancora stime registrate dalla Build 82.'),
+            if (all.isNotEmpty) ...[
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _market,
+                decoration: const InputDecoration(labelText: 'Mercato'),
+                items: [
+                  const DropdownMenuItem<String>(
+                      value: null, child: Text('Tutti i mercati')),
+                  for (final market in markets)
+                    DropdownMenuItem(value: market, child: Text(market)),
+                ],
+                onChanged: (value) => setState(() => _market = value),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                isExpanded: true,
+                initialValue: _leagueId,
+                decoration: const InputDecoration(labelText: 'Campionato'),
+                items: [
+                  const DropdownMenuItem<int>(
+                      value: null, child: Text('Tutti i campionati')),
+                  for (final league in leagues.entries)
+                    DropdownMenuItem(value: league.key,
+                        child: Text(league.value, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (value) => setState(() => _leagueId = value),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Registrate: ${evidence.observations}'),
+                    Text('Verificate: ${evidence.resolved} · '
+                        'in attesa: ${evidence.observations - evidence.resolved}'),
+                    Text('Partite distinte: ${evidence.fixtures} · '
+                        'giornate: ${evidence.days}'),
+                    Text('Esiti corretti: ${_percent(evidence.accuracy)}'),
+                    Text('Probabilità media: ${_percent(evidence.meanProbability)}'),
+                    Text('Brier: ${evidence.brier?.toStringAsFixed(4) ?? 'N/D'}'),
+                    const SizedBox(height: 8),
+                    Text(evidence.enoughForResearch
+                        ? 'Copertura utile per ricerca; validazione prospettica ancora necessaria.'
+                        : 'Campione insufficiente per valutare la calibrazione.',
+                      style: const TextStyle(color: Colors.orangeAccent)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            for (final name in names)
+              Builder(builder: (context) {
+                final summary = GoalVdLineExtraEvidence.fromRecords(segments[name]!);
+                return ListTile(
+                  title: Text(name),
+                  subtitle: Text(
+                    '${summary.resolved}/${summary.observations} verificate · '
+                    '${summary.fixtures} partite · Brier '
+                    '${summary.brier?.toStringAsFixed(3) ?? 'N/D'}'),
+                  trailing: Text(_percent(summary.accuracy)),
+                );
+              }),
+          ],
+        );
+      },
+    ),
+  );
+}
