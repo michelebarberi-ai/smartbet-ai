@@ -18,10 +18,12 @@ class GoalVdLineVerifiedGoalTimeline {
   final int fixtureId;
   final int homeId;
   final int awayId;
+  final DateTime kickoff;
   final List<_ObservedGoal> _goals;
 
   GoalVdLineVerifiedGoalTimeline._(
-      this.fixtureId, this.homeId, this.awayId, List<_ObservedGoal> goals)
+      this.fixtureId, this.homeId, this.awayId, this.kickoff,
+      List<_ObservedGoal> goals)
       : _goals = List.unmodifiable(goals);
 
   static GoalVdLineVerifiedGoalTimeline? fromFixture(
@@ -89,7 +91,48 @@ class GoalVdLineVerifiedGoalTimeline {
         count(a, firstHalf: true) != score.awayAtHalfTime) return null;
     goals.sort((x, y) => x.minute == y.minute
         ? x.extra.compareTo(y.extra) : x.minute.compareTo(y.minute));
-    return GoalVdLineVerifiedGoalTimeline._(expectedFixtureId, h, a, goals);
+    return GoalVdLineVerifiedGoalTimeline._(expectedFixtureId, h, a,
+        kickoff.toUtc(), goals);
+  }
+
+  static bool requiresTimeline(String market) {
+    final name = market.trim().toUpperCase();
+    return GoalVdLineExtraGoalCatalog.specialGoals.contains(name) &&
+        (name.startsWith('PRIMO GOL ') || name.startsWith('MINUTO PRIMO GOL '));
+  }
+
+  /// Minimal local evidence: only fixture, teams, clock and counted goals.
+  /// No player names or complete upstream payload. Re-parse on read.
+  Map<String, dynamic> toSnapshot() {
+    int count(int team, {bool firstHalf = false}) => _goals
+        .where((g) => g.teamId == team && (!firstHalf || g.firstHalf)).length;
+    return {
+      'fixture': {'id': fixtureId, 'date': kickoff.toIso8601String(),
+        'status': {'short': 'FT'}},
+      'teams': {'home': {'id': homeId}, 'away': {'id': awayId}},
+      'score': {
+        'halftime': {'home': count(homeId, firstHalf: true),
+          'away': count(awayId, firstHalf: true)},
+        'fulltime': {'home': count(homeId), 'away': count(awayId)},
+      },
+      'events': [
+        for (final g in _goals)
+          {'type': 'Goal', 'detail': 'Normal Goal',
+            'team': {'id': g.teamId},
+            'time': {'elapsed': g.minute, 'extra': g.extra}},
+      ],
+    };
+  }
+
+  bool matchesScore({
+    required int homeFt, required int awayFt,
+    required int? homeHt, required int? awayHt,
+  }) {
+    int count(int team, {bool firstHalf = false}) => _goals
+        .where((g) => g.teamId == team && (!firstHalf || g.firstHalf)).length;
+    return count(homeId) == homeFt && count(awayId) == awayFt &&
+        count(homeId, firstHalf: true) == homeHt &&
+        count(awayId, firstHalf: true) == awayHt;
   }
 
   /// null = unsupported; no probability or recommendation is returned.
