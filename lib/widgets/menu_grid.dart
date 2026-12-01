@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../screens/analysis_screen.dart';
-import '../screens/personal_coupons_screen.dart';
+import '../screens/saved_items_hub_screen.dart';
 import '../screens/combinations_ai_screen.dart';
 import '../screens/create_ai_coupon_screen.dart';
 import '../screens/live_analysis_screen.dart';
 import '../screens/prediction_screen.dart';
-import '../screens/review_coupon_screen.dart';
-import '../screens/saved_screen.dart';
 import '../screens/scorers_screen.dart';
 
 class MenuGrid extends StatelessWidget {
@@ -21,7 +19,7 @@ class MenuGrid extends StatelessWidget {
         title: 'Le mie\nSchedine',
         color: const Color(0xFF27E887),
         onTap: () => Navigator.push(context,
-          MaterialPageRoute(builder: (_) => const PersonalCouponsScreen())),
+          MaterialPageRoute(builder: (_) => const SavedItemsHubScreen())),
       ),
       _MenuItem(
         icon: Icons.live_tv,
@@ -86,28 +84,6 @@ class MenuGrid extends StatelessWidget {
           Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const PredictionScreen()),
-          );
-        },
-      ),
-      _MenuItem(
-        icon: Icons.fact_check_outlined,
-        title: 'Revisione\nSchedina GoalVdLine',
-        color: const Color(0xFF00C853),
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const ReviewCouponScreen()),
-          );
-        },
-      ),
-      _MenuItem(
-        icon: Icons.star,
-        title: 'Pronostici\nSalvati',
-        color: const Color(0xFF00C853),
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const SavedScreen()),
           );
         },
       ),
