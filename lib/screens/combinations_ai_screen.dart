@@ -292,6 +292,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   int _observationNumeric = 0;
   bool _observationCooldown = false;
   String? _observationScope;
+  List<MatchModel> _observationSnapshot = const [];
 
   String get _currentObservationScope {
     final competitions = _selectedCompetitionKeys.toList()..sort();
@@ -2329,8 +2330,11 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     const extraService = GoalVdLineExtraMarketsService();
     final scope = _currentObservationScope;
     final timer = Stopwatch()..start();
+    final continuing = offset > 0 && _observationScope == scope &&
+        _observationSnapshot.isNotEmpty;
 
     setState(() {
+      if (!continuing) _observationSnapshot = const [];
       _observationScope = scope;
       _observationEligible = 0;
       _observationOffset = 0;
@@ -2348,7 +2352,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       _systemResults.clear();
     });
     try {
-      final matches = _eligibleFixtures(await _loadMatchesForSelectedPeriod());
+      final matches = continuing
+          ? _observationSnapshot
+          : _eligibleFixtures(await _loadMatchesForSelectedPeriod());
       if (!mounted) return;
       if (matches.isEmpty) {
         setState(() => _errorMessage =
@@ -2359,18 +2365,21 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       final unique = <int, MatchModel>{
         for (final match in matches) match.fixtureId: match,
       }.values.toList();
-      final ordered = const SmartBetAutoFixtureSelectionService()
-          .diversifiedPreliminary<MatchModel>(
-            candidates: unique,
-            competitionKeyOf: CompetitionFilterSheet.keyFor,
-            limit: unique.length,
-          );
+      final ordered = continuing
+          ? _observationSnapshot
+          : const SmartBetAutoFixtureSelectionService()
+              .diversifiedPreliminary<MatchModel>(
+                candidates: unique,
+                competitionKeyOf: CompetitionFilterSheet.keyFor,
+                limit: unique.length,
+              );
       final start = offset >= 0 && offset < ordered.length ? offset : 0;
       final page = ordered.skip(start).take(_observationPageSize).toList();
       final eventOnly = chosenMarkets.every((market) =>
           market.startsWith('PRIMO GOL ') ||
           market.startsWith('MINUTO PRIMO GOL '));
       setState(() {
+        _observationSnapshot = ordered;
         _observationEligible = ordered.length;
         _observationOffset = start;
         _total = page.length;
@@ -2380,6 +2389,14 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
 
       for (final match in page) {
         if (!mounted) return;
+        // A previously eligible fixture may have kicked off between pages.
+        if (!_isUpcoming(match)) {
+          setState(() {
+            _processed++;
+            _errors++;
+          });
+          continue;
+        }
         if (!eventOnly && ApiRateLimiter.isCoolingDown) {
           setState(() => _observationCooldown = true);
           break;
@@ -6429,7 +6446,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               _observationEligible > 0) ...[
             const SizedBox(height: 12),
             Text(
-              'Partite eleggibili: $_observationEligible · '
+              'Partite eleggibili all’avvio: $_observationEligible · '
               'Esaminate nella pagina: $_processed/$_total · '
               'Con stime: $_observationNumeric · '
               'Risultati mostrati: ${_specialMarketObservations.length}',
