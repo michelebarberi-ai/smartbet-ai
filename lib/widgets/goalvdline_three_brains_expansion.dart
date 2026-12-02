@@ -158,10 +158,16 @@ class _GoalVdLineThreeBrainsExpansionState
     if (simMarkets.containsKey('AWAY SCORES')) simMarkets['OSPITE SEGNA'] = simMarkets.remove('AWAY SCORES')!;
     final allMarkets = {selected, ...smartMarkets.keys, ...diegoMarkets.keys, ...simMarkets.keys};
     final comparisonMarket = allMarkets.contains(_comparisonMarket) ? _comparisonMarket! : selected;
-    final currentMeta = diego == null ? null :
-        const GoalVdLineFourthBrainService().evaluateEngines(
-          match: diego.match, smartBet: smart, diego: diego,
+    final kickoff = diego == null ? null : DateTime.tryParse(diego.match.date);
+    final currentMeta = diego == null || kickoff == null ? null :
+        const GoalVdLineFourthBrainService().evaluate(
+          fixtureId: widget.fixtureId, country: diego.match.country,
+          league: diego.match.league, kickoffAt: kickoff,
           asOf: DateTime.now(), expanded: true,
+          smartBet: smartMarkets, diego: diegoMarkets,
+          simulator: GoalVdLineFourthBrainService.simulatorMarkets(simulation, expanded: true),
+          simulatorInputSource: simulation == null ? null :
+            simulation.sharesDiegoInputs ? 'diego' : 'smartBet',
           historicalRecords: SmartBetAnalysisHistoryStore.instance.records,
         );
     GoalVdLineFourthBrainForecast? meta;
