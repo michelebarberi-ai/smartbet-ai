@@ -154,6 +154,7 @@ class SmartBetAnalysisRegistrationService {
         diego: nativeDiego,
         source: source,
         recordedAt: recordedAt,
+        expanded: true,
       );
     } catch (error) {
       debugPrint('GoalVdLine meta AI shadow unavailable: $error');
