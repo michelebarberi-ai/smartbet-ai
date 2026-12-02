@@ -14,6 +14,7 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
   final DualEngineAnalysis? dual;
   final String selectedMarket;
   final int? selectedProbability;
+  final Widget? auditDetails;
 
   const GoalVdLineThreeBrainsExpansion({
     super.key,
@@ -22,6 +23,7 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
     required this.dual,
     required this.selectedMarket,
     this.selectedProbability,
+    this.auditDetails,
   });
 
   @override
@@ -33,7 +35,6 @@ class _GoalVdLineThreeBrainsExpansionState
     extends State<GoalVdLineThreeBrainsExpansion> {
   bool _expanded = false;
   String? _comparisonMarket;
-  int _selectedEngine = 1;
 
   String _pct(double value) =>
       '${(value * 100).toStringAsFixed(1).replaceAll('.', ',')}%';
@@ -41,36 +42,69 @@ class _GoalVdLineThreeBrainsExpansionState
   String _market(String value) => switch (value) {
         'HOME SCORES' => 'Casa segna',
         'AWAY SCORES' => 'Ospite segna',
+        'CASA SEGNA' => 'Casa segna',
+        'OSPITE SEGNA' => 'Ospite segna',
         _ => value,
       };
 
-  static const _ordinaryMarkets = <String>{
-    'OVER 0.5', 'UNDER 5.5', 'UNDER 4.5', 'UNDER 3.5',
-    'OVER 1.5', 'OVER 2.5', 'UNDER 2.5',
-    'HOME SCORES', 'AWAY SCORES', '1X', 'X2', '12',
-    '1', 'X', '2', 'GOAL', 'NO GOAL',
-    'MULTIGOL 1-3', 'MULTIGOL 1-4', 'MULTIGOL 2-4',
-  };
-
-  Widget _readout(String title, String market, String detail) =>
+  Widget _readout(String title, String detail, {Color color = Colors.white70}) =>
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(width: 86,
-              child: Text(title, style: const TextStyle(
-                color: Colors.white70, fontWeight: FontWeight.w600,
-                fontSize: 11))),
-            Expanded(child: Text(market,
-              style: const TextStyle(color: Colors.white, fontSize: 11))),
-            const SizedBox(width: 6),
-            Text(detail, style: const TextStyle(
-              color: Colors.greenAccent, fontWeight: FontWeight.w600,
-              fontSize: 11)),
-          ],
-        ),
+        child: Row(children: [
+          Expanded(child: Text(title, style: const TextStyle(
+            color: Colors.white70, fontSize: 12))),
+          const SizedBox(width: 8),
+          Text(detail, style: TextStyle(color: color,
+            fontWeight: FontWeight.w600, fontSize: 12)),
+        ]),
       );
+
+  Widget _note(String message, {Color color = Colors.white54}) =>
+      Padding(padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Text(message, style: TextStyle(color: color, fontSize: 11)));
+
+  Widget _engineCard({
+    required int engine, required String name, required Color color,
+    required String summary, required String detail,
+    required Map<String, double> markets, List<Widget> details = const [],
+  }) {
+    final ranked = markets.entries.toList()..sort((a,b) {
+      final order = b.value.compareTo(a.value);
+      return order != 0 ? order : a.key.compareTo(b.key);
+    });
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1F2937),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.30)),
+      ),
+      child: ExpansionTile(
+        key: Key('b84-engine-$engine'),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        collapsedIconColor: color,
+        iconColor: color,
+        title: Text(name, style: TextStyle(color: color,
+          fontWeight: FontWeight.bold, fontSize: 13)),
+        subtitle: Text(summary, style: const TextStyle(
+          color: Colors.white70, fontSize: 11)),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(detail, style: TextStyle(color: color, fontSize: 12,
+            fontWeight: FontWeight.bold)),
+          const SizedBox(width: 4),
+          Icon(Icons.unfold_more, size: 17, color: color),
+        ]),
+        children: [
+          ...details,
+          _note(ranked.isEmpty ? 'Nessuna stima disponibile per questo motore.'
+              : '${ranked.length} mercati · stime sportive'),
+          for (final entry in ranked)
+            _readout(_market(entry.key), _pct(entry.value), color: color),
+        ],
+      ),
+    );
+  }
 
   Widget _buildContents() {
     final smart = widget.smartBet;
@@ -95,12 +129,6 @@ class _GoalVdLineThreeBrainsExpansionState
             record.probability != null)
         .toList()
       ..sort((a, b) => b.probability!.compareTo(a.probability!));
-    // B70: a historical SHADOW record is not proof the current
-    // analysis has a second parent engine. No Diego, no current synthesis.
-    final metaRecords = diego == null
-        ? <SmartBetAnalysisRecord>[]
-        : historicMeta;
-
     // Compare the same canonical outcome across the four engines.
     // Recompute the fourth estimate from current parents, never reuse a
     // stored shadow record as a current forecast.
@@ -151,252 +179,102 @@ class _GoalVdLineThreeBrainsExpansionState
       for (final forecast in currentMeta?.forecasts ?? const <GoalVdLineFourthBrainForecast>[])
         forecast.market: forecast.probability,
     };
-    final engineMarkets = switch (_selectedEngine) {
-      1 => smartMarkets, 2 => diegoMarkets, 3 => simMarkets, _ => metaMarkets,
-    };
-    final rankedMarkets = engineMarkets.entries.toList()..sort((a,b) {
-      final p = b.value.compareTo(a.value);
-      return p != 0 ? p : a.key.compareTo(b.key);
-    });
-
-    final choices = simulation?.markets
-        .where((item) => _ordinaryMarkets.contains(item.market))
-        .take(8).toList() ?? const <GoalVdLineThirdBrainMarket>[];
-    final orChoices = simulation?.markets
-        .where((item) => item.market.contains(' O '))
-        .take(3).toList() ?? const <GoalVdLineThirdBrainMarket>[];
+    final bestSimulation = simulation == null || simulation.markets.isEmpty
+        ? null : simulation.markets.first;
+    final bestMeta = currentMeta == null || currentMeta.forecasts.isEmpty
+        ? null : currentMeta.forecasts.first;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 2, 12, 14),
+      padding: const EdgeInsets.fromLTRB(10, 2, 10, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _readout(
-            'SmartBet AI',
-            smartValid ? _market(widget.selectedMarket) : 'Non disponibile',
-            smartValid && smartProbability != null
-                ? '${smartProbability}%' : 'N/D',
+          _engineCard(
+            engine: 1, name: '1° SmartBet AI', color: Colors.greenAccent,
+            summary: smartValid ? 'Selezione ufficiale · ${_market(selected)}' : 'Dati insufficienti',
+            detail: smartValid && smartProbability != null ? '$smartProbability%' : 'N/D',
+            markets: smartMarkets,
+            details: [_note('Catalogo statistico di base: può differire dalla selezione ufficiale adattata.')],
           ),
-          _readout(
-            'Diego AI',
-            diego == null ? 'Non disponibile'
-                : (diegoMarket == 'N/D'
-                    ? 'Analisi statistica disponibile'
-                    : _market(diegoMarket)),
-            diegoProbability == null ? 'N/D' : _pct(diegoProbability),
+          _engineCard(
+            engine: 2, name: '2° Diego AI', color: Colors.cyanAccent,
+            summary: diego == null ? 'Analisi non disponibile' : 'Selezione · ${_market(diegoMarket)}',
+            detail: diegoProbability == null ? 'N/D' : _pct(diegoProbability),
+            markets: diegoMarkets,
           ),
-          _readout(
-            'Simulatore',
-            simulation == null
-                ? 'Dati sui gol attesi insufficienti'
-                : 'Poisson bivariata',
-            simulation == null || simulation.markets.isEmpty
-                ? 'N/D' : _pct(simulation.markets.first.probability),
+          _engineCard(
+            engine: 3, name: '3° Simulatore AI', color: Colors.deepPurpleAccent.shade100,
+            summary: bestSimulation == null ? 'Dati sui gol attesi insufficienti'
+                : 'Prima stima · ${_market(bestSimulation.market)}',
+            detail: bestSimulation == null ? 'N/D' : _pct(bestSimulation.probability),
+            markets: simMarkets,
+            details: [
+              if (simulation != null) ...[
+                _note('Poisson bivariata · gol attesi ${simulation.homeExpectedGoals.toStringAsFixed(2)} – ${simulation.awayExpectedGoals.toStringAsFixed(2)}'),
+                _note('Input condivisi con ${simulation.inputSource}; non indipendente.'),
+                _note('Risultati più probabili: ${simulation.likelyScores.map((x) => '${x.label} (${_pct(x.probability)})').join(' · ')}'),
+                _note('Sensibilità ±15% sui gol attesi, non intervallo di confidenza.'),
+                if (bestSimulation != null)
+                  _note('Scenario: ${_pct(bestSimulation.lowerScenario)} – ${_pct(bestSimulation.upperScenario)}'),
+              ] else
+                _note('Non inventiamo una simulazione quando mancano xG validi.'),
+            ],
           ),
-          const SizedBox(height: 5),
-          _readout(
-            '4° Meta AI',
-            diego == null
-                ? 'Non disponibile: Diego AI senza dati per questa analisi'
-                : metaMarkets.isEmpty
-                    ? 'Non valutabile: servono SmartBet e Diego sullo stesso mercato'
-                    : 'Sintesi corrente sperimentale',
-            metaMarkets.isEmpty ? 'N/D' : '${metaMarkets.length} mercati',
+          _engineCard(
+            engine: 4, name: '4° Meta AI', color: Colors.amberAccent,
+            summary: bestMeta == null ? 'Sintesi corrente non disponibile'
+                : 'Prima stima · ${_market(bestMeta.market)}',
+            detail: bestMeta == null ? 'N/D' : _pct(bestMeta.probability),
+            markets: metaMarkets,
+            details: [
+              _note('Sintesi ponderata: pesi MEI solo con storico sufficiente.'),
+              if (diego == null) _note('Diego AI senza dati per questa analisi.'),
+              if (diego == null && historicMeta.isNotEmpty)
+                _note('Lo storico non viene riutilizzato come previsione corrente.'),
+            ],
           ),
-          if (diego == null && historicMeta.isNotEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 4),
-              child: Text(
-                'Esiste uno storico SHADOW della partita, ma non viene '
-                'presentato come una nuova sintesi: Diego non è '
-                'disponibile nell’analisi corrente.',
-                style: TextStyle(color: Colors.amberAccent, fontSize: 10),
-              ),
-            ),
-          if (metaRecords.isNotEmpty) ...[
-            Text(
-              'Quarto cervello: somma ponderata delle probabilità '
-              'sportive dei motori, con pesi MEI soltanto se '
-              'esiste uno storico sufficiente. '
-              'Il simulatore condivide gli xG di un motore: '
-              'non è una terza conferma indipendente.',
-              style: const TextStyle(color: Colors.white70, fontSize: 10),
-            ),
-            const Text(
-              'Le stime sono in osservazione SHADOW: non sono '
-              'consigli di giocata e non modificano le schedine.',
-              style: TextStyle(color: Colors.amberAccent, fontSize: 10),
-            ),
-          ],
           const Divider(color: Colors.white12),
           const Text('Confronto 4 motori · stesso mercato',
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-          const SizedBox(height: 6),
           DropdownButton<String>(
             key: const Key('b83-four-engine-market'),
             isExpanded: true,
             value: comparisonMarket,
             dropdownColor: const Color(0xFF1F2937),
             style: const TextStyle(color: Colors.white, fontSize: 12),
-            items: [
-              for (final market in allMarkets)
-                DropdownMenuItem(value: market, child: Text(_market(market))),
-            ],
+            items: [for (final market in allMarkets)
+              DropdownMenuItem(value: market, child: Text(_market(market)))],
             onChanged: (value) => setState(() => _comparisonMarket = value),
           ),
-          _readout('1° SmartBet', _market(comparisonMarket),
-              smartSame == null ? 'N/D' : _pct(smartSame)),
-          _readout('2° Diego', _market(comparisonMarket),
-              diegoSame == null ? 'N/D' : _pct(diegoSame)),
-          _readout('3° Simulatore', _market(comparisonMarket),
-              simulatorSame == null ? 'N/D' : _pct(simulatorSame)),
-          _readout('4° Meta', _market(comparisonMarket),
-              meta == null ? 'N/D' : _pct(meta.probability)),
+          _readout('SmartBet · base', smartSame == null ? 'N/D' : _pct(smartSame)),
+          _readout('Diego', diegoSame == null ? 'N/D' : _pct(diegoSame)),
+          _readout('Simulatore', simulatorSame == null ? 'N/D' : _pct(simulatorSame)),
+          _readout('Meta', meta == null ? 'N/D' : _pct(meta.probability)),
           if (comparisonMarket == selected && smartProbability != null &&
               (smartSame == null || (smartSame * 100 - smartProbability).abs() > 0.5))
-            Text('Selezione ufficiale SmartBet: $smartProbability% · distinta dalla distribuzione statistica di base.',
-              style: const TextStyle(color: Colors.white54, fontSize: 10)),
-          if (meta != null) ...[
-            Text('Pesi: SmartBet ${_pct(meta.smartBetWeight)} · '
-                'Diego ${_pct(meta.diegoWeight)} · Simulatore ${_pct(meta.simulatorWeight)}',
-                style: const TextStyle(color: Colors.white70, fontSize: 10)),
-            Text('Scostamento SmartBet/Diego: ${meta.disagreementPoints.toStringAsFixed(1)} punti'
-                '${meta.status == GoalVdLineFourthBrainStatus.divergentShadow ? ' · DIVERGENZA' : ''}',
-                style: const TextStyle(color: Colors.amberAccent, fontSize: 10)),
-            Text(meta.evidenceQualified
-                ? 'Pesi storici esplorativi, non convalida live.'
-                : 'Pesi di base: storico qualificato non disponibile.',
-                style: const TextStyle(color: Colors.white54, fontSize: 10)),
-          ] else
-            const Text('Sintesi corrente non disponibile per questo mercato o per questa partita.',
-                style: TextStyle(color: Colors.white54, fontSize: 10)),
-          if (simulation != null)
-            Text('Simulatore: input condivisi con ${simulation.inputSource}; non indipendente.',
-                style: const TextStyle(color: Colors.amberAccent, fontSize: 10)),
-          const Text('3° e 4° motore: stime sperimentali, nessun effetto sulle selezioni ufficiali.',
-                style: TextStyle(color: Colors.amberAccent, fontSize: 10)),
-          if (simulation != null) ...[
-            const SizedBox(height: 9),
-            Text(
-              'Gol attesi: ${simulation.homeExpectedGoals.toStringAsFixed(2)} – '
-              '${simulation.awayExpectedGoals.toStringAsFixed(2)} '
-              '· dati: ${simulation.inputSource}'
-              '${simulation.dataConfidence != null
-                ? ' · qualità ${simulation.dataConfidence}/100'
-                : ''}',
-              style: const TextStyle(color: Colors.white70, fontSize: 10.5),
+            _note('Selezione ufficiale SmartBet: $smartProbability% · distinta dalla distribuzione di base.'),
+          if (meta != null)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Dettagli della sintesi Meta', style: TextStyle(fontSize: 12, color: Colors.white70)),
+              children: [
+                _note('Pesi: SmartBet ${_pct(meta.smartBetWeight)} · Diego ${_pct(meta.diegoWeight)} · Simulatore ${_pct(meta.simulatorWeight)}'),
+                _note('Scostamento SmartBet/Diego: ${meta.disagreementPoints.toStringAsFixed(1)} punti'
+                    '${meta.status == GoalVdLineFourthBrainStatus.divergentShadow ? ' · DIVERGENZA' : ''}', color: Colors.amberAccent),
+                _note(meta.evidenceQualified ? 'Pesi storici esplorativi.' : 'Pesi base: storico qualificato non disponibile.'),
+              ],
+            )
+          else _note('N/D: mercato non comune o dati mancanti.'),
+          if (widget.auditDetails != null)
+            ExpansionTile(
+              key: const Key('b84-audit-details'),
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Auditor e raffronto sportivo',
+                style: TextStyle(color: Colors.white70, fontSize: 12)),
+              children: [widget.auditDetails!],
             ),
-            if (simulation.sharesDiegoInputs)
-              const Padding(
-                padding: EdgeInsets.only(top: 3),
-                child: Text(
-                  'Il simulatore utilizza gli xG di Diego: metodo diverso, '
-                  'ma non una seconda conferma indipendente dei dati.',
-                  style: TextStyle(color: Colors.amberAccent, fontSize: 10),
-                ),
-              ),
-            const SizedBox(height: 10),
-            Text(
-              '1X2: 1 ${_pct(simulation.forMarket('1')!.probability)}'
-              ' · X ${_pct(simulation.forMarket('X')!.probability)}'
-              ' · 2 ${_pct(simulation.forMarket('2')!.probability)}',
-              style: const TextStyle(color: Colors.white70, fontSize: 10.5),
-            ),
-            Text(
-              'Over 2.5 ${_pct(simulation.forMarket('OVER 2.5')!.probability)}'
-              ' · Goal ${_pct(simulation.forMarket('GOAL')!.probability)}',
-              style: const TextStyle(color: Colors.white70, fontSize: 10.5),
-            ),
-            const SizedBox(height: 12),
-            const Text('MERCATI ORDINATI PER PROBABILITÀ SPORTIVA',
-              style: TextStyle(color: Colors.white70,
-                fontWeight: FontWeight.bold, fontSize: 10)),
-            const SizedBox(height: 7),
-            ...choices.map((item) => Padding(
-              key: Key('b63-sim-market-${widget.fixtureId}-${item.market}'),
-              padding: const EdgeInsets.only(bottom: 7),
-              child: Column(
-                children: [
-                  Row(children: [
-                    Expanded(child: Text(_market(item.market),
-                      style: const TextStyle(color: Colors.white, fontSize: 11))),
-                    Text(_pct(item.probability),
-                      style: const TextStyle(
-                        color: Colors.greenAccent,
-                        fontWeight: FontWeight.bold, fontSize: 11)),
-                  ]),
-                  const SizedBox(height: 3),
-                  ClipRRect(borderRadius: BorderRadius.circular(5),
-                    child: LinearProgressIndicator(
-                      value: item.probability.clamp(0.0, 1.0).toDouble(),
-                      minHeight: 4,
-                      backgroundColor: Colors.white12,
-                      color: const Color(0xFF43A56D),
-                    )),
-                ],
-              ),
-            )),
-            if (orChoices.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              const Text('MERCATI OPPURE (UNIONE DEGLI EVENTI)',
-                style: TextStyle(color: Colors.white60,
-                  fontSize: 10, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 5),
-              ...orChoices.map((item) => _readout(
-                '', _market(item.market), _pct(item.probability))),
-            ],
-            const SizedBox(height: 7),
-            Text('Risultati più probabili: ${simulation.likelyScores.map(
-              (x) => '${x.label} (${_pct(x.probability)})').join(' · ')}',
-              style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
-            const SizedBox(height: 8),
-            const Text(
-              'Sensibilità: gol attesi variati di ±15%. '
-              'Le percentuali sono teoriche e non calibrate. '
-              'Non si tratta di intervalli di confidenza.',
-              style: TextStyle(color: Colors.white54, fontSize: 10),
-            ),
-            if (choices.isNotEmpty)
-              Text('Prima stima: ${_market(choices.first.market)} '
-                '(${_pct(choices.first.probability)}; '
-                'scenari ${_pct(choices.first.lowerScenario)}–'
-                '${_pct(choices.first.upperScenario)}).',
-                style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
-          ] else
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text(
-                'Non inventiamo una simulazione quando mancano xG validi. '
-                'Il sistema conserva soltanto le analisi effettivamente disponibili.',
-                style: TextStyle(color: Colors.orangeAccent, fontSize: 10.5),
-              ),
-            ),
-          const Divider(color: Colors.white12),
-          const Text('Consulta i mercati per motore',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-          const SizedBox(height: 6),
-          Wrap(spacing: 5, runSpacing: 4, children: [
-            for (final engine in const {1: '1° SmartBet', 2: '2° Diego', 3: '3° Simulatore', 4: '4° Meta'}.entries)
-              ChoiceChip(
-                key: Key('b84-engine-${engine.key}'),
-                label: Text(engine.value),
-                selected: _selectedEngine == engine.key,
-                onSelected: (_) => setState(() => _selectedEngine = engine.key),
-              ),
-          ]),
-          if (rankedMarkets.isEmpty)
-            const Text('Nessuna stima disponibile per questo motore.',
-              style: TextStyle(color: Colors.white54, fontSize: 11)),
-          for (final entry in rankedMarkets)
-            _readout('', _market(entry.key), _pct(entry.value)),
-          const SizedBox(height: 9),
-          const Text(
-            'Le quote non entrano nei calcoli sportivi: servono solo alla fine '
-            'per verificare mercati disponibili e soglia >1,20. '
-            'Questa scheda non sostituisce la selezione ufficiale e '
-            'non modifica il cervello centrale.',
-            style: TextStyle(color: Colors.white54, fontSize: 10),
-          ),
+          _note('Simulatore e Meta: stime sperimentali, non calibrate. Nessun effetto sulle selezioni ufficiali.', color: Colors.amberAccent),
+          _note('Le quote non entrano nei calcoli sportivi.'),
         ],
       ),
     );
