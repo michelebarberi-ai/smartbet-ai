@@ -27,9 +27,9 @@ test('B70: unquoted sports forecasts always retain a motor AI panel', () => {
 });
 
 test('B70: no Diego means no claim of a new fourth-brain synthesis', () => {
-  assert.match(panel, /final metaRecords = diego == null\s*\?/);
-  assert.match(panel, /Non disponibile: Diego AI senza dati per questa analisi/);
-  assert.match(panel, /storico SHADOW della partita/);
+  assert.match(panel, /final currentMeta = diego == null \? null/);
+  assert.match(panel, /Diego AI senza dati per questa analisi/);
+  assert.match(panel, /Lo storico non viene riutilizzato come previsione corrente/);
 });
 
 test('B70: displayed unquoted predictions are not inserted into coupon', () => {
