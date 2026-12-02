@@ -23,6 +23,8 @@ class GoalVdLineExtraObservation {
   final GoalVdLineVerifiedExtraOutcome? verified;
 
   static const modelVersion = 'B82_POISSON_45_55_V1';
+  static const empiricalHalfVersion = 'B83_LEAGUE_HALF_SHRINKAGE_V1';
+  final String version;
 
   const GoalVdLineExtraObservation({
     required this.fixtureId, required this.leagueId,
@@ -30,11 +32,15 @@ class GoalVdLineExtraObservation {
     required this.market, required this.probability,
     required this.kickoff, required this.recordedAt,
     this.resolvedAt, this.correct, this.verified,
+    this.version = modelVersion,
   });
 
-  String get key => '$modelVersion|$fixtureId|$market';
+  String get key => '$version|$fixtureId|$market';
 
-  bool get valid => fixtureId > 0 &&
+  bool get valid => (version == modelVersion ||
+      (version == empiricalHalfVersion &&
+          (market.startsWith('1T ') || market.startsWith('2T ')))) &&
+      fixtureId > 0 &&
       GoalVdLineExtraMarketsService.isExtraMarket(market) &&
       probability.isFinite && probability >= 0 && probability <= 1 &&
       recordedAt.isBefore(kickoff) &&
@@ -48,7 +54,7 @@ class GoalVdLineExtraObservation {
 
   static List<GoalVdLineExtraObservation> capture(
     MatchModel match, List<GoalVdLineExtraMarketEstimate> estimates,
-    {required DateTime recordedAt}
+    {required DateTime recordedAt, String version = modelVersion}
   ) {
     final kickoff = DateTime.tryParse(match.date)?.toUtc();
     if (kickoff == null || !recordedAt.toUtc().isBefore(kickoff) ||
@@ -64,7 +70,7 @@ class GoalVdLineExtraObservation {
             league: match.league, country: match.country,
             market: estimate.market,
             probability: estimate.probabilityPercent! / 100,
-            kickoff: kickoff, recordedAt: recordedAt.toUtc(),
+            kickoff: kickoff, recordedAt: recordedAt.toUtc(), version: version,
           ),
     ];
   }
@@ -75,11 +81,11 @@ class GoalVdLineExtraObservation {
         fixtureId: fixtureId, leagueId: leagueId, league: league,
         country: country, market: market, probability: probability,
         kickoff: kickoff, recordedAt: recordedAt,
-        correct: hit, resolvedAt: at.toUtc(), verified: outcome,
+        correct: hit, resolvedAt: at.toUtc(), verified: outcome, version: version,
       );
 
   Map<String, Object?> toJson() => {
-    'version': modelVersion, 'fixture': fixtureId, 'leagueId': leagueId,
+    'version': version, 'fixture': fixtureId, 'leagueId': leagueId,
     'league': league, 'country': country, 'market': market,
     'p': probability, 'kickoff': kickoff.toIso8601String(),
     'recordedAt': recordedAt.toIso8601String(),
@@ -93,9 +99,11 @@ class GoalVdLineExtraObservation {
 
   static GoalVdLineExtraObservation? fromJson(Object? value) {
     try {
-      if (value is! Map || value['version'] != modelVersion) return null;
+      if (value is! Map ||
+          (value['version'] != modelVersion && value['version'] != empiricalHalfVersion)) return null;
       final v = value['verified'];
       final r = GoalVdLineExtraObservation(
+        version: value['version'] as String,
         fixtureId: value['fixture'] as int,
         leagueId: value['leagueId'] as int,
         league: value['league'] as String,
