@@ -5339,46 +5339,12 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
               ),
             ),
           ],
-          if (item.dualAnalysis != null) ...[
-            const SizedBox(height: 12),
-            DualEngineSummary(analysis: item.dualAnalysis!),
-          ] else ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFF111827),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'RAFFRONTO TRA LE DUE IA',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    _loading
-                        ? 'In preparazione: Diego AI viene elaborata dopo '
-                              'la selezione definitiva delle partite.'
-                        : 'Non disponibile: Diego AI non ha restituito '
-                              'un confronto per questa partita.',
-                    style: const TextStyle(color: Colors.white54, fontSize: 11),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
           const SizedBox(height: 12),
           GoalVdLineThreeBrainsExpansion(
             key: ValueKey('coupon-three-brains-${item.match.fixtureId}'),
+            auditDetails: item.dualAnalysis == null ? null : DualEngineSummary(
+              analysis: item.dualAnalysis!,
+            ),
             fixtureId: item.match.fixtureId,
             smartBet: item.analysis,
             dual: item.dualAnalysis,
