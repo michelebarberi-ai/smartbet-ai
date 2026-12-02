@@ -33,6 +33,7 @@ class _GoalVdLineThreeBrainsExpansionState
     extends State<GoalVdLineThreeBrainsExpansion> {
   bool _expanded = false;
   String? _comparisonMarket;
+  int _selectedEngine = 1;
 
   String _pct(double value) =>
       '${(value * 100).toStringAsFixed(1).replaceAll('.', ',')}%';
@@ -85,7 +86,7 @@ class _GoalVdLineThreeBrainsExpansionState
       smartBet: smart, diego: diego,
     );
     final diegoMarket = dual?.comparison.diegoMarket ?? 'N/D';
-    final diegoProbability = dual?.comparison.diegoProbability;
+    final diegoProbability = diego == null ? null : dual?.comparison.diegoProbability;
     final historicMeta = SmartBetAnalysisHistoryStore.instance
         .recordsForFixture(widget.fixtureId)
         .where((record) =>
@@ -112,11 +113,21 @@ class _GoalVdLineThreeBrainsExpansionState
     // Recompute the fourth estimate from current parents, never reuse a
     // stored shadow record as a current forecast.
     final selected = normalizeAnalysisMarket(widget.selectedMarket);
-    final comparisonMarket = _comparisonMarket ?? selected;
+    final smartMarkets = GoalVdLineFourthBrainService.smartBetMarkets(smart, expanded: true);
+    final diegoMarkets = diego == null ? <String, double>{} :
+        GoalVdLineFourthBrainService.diegoMarkets(diego, expanded: true);
+    final simMarkets = <String, double>{
+      for (final item in simulation?.markets ?? const <GoalVdLineThirdBrainMarket>[])
+        item.market: item.probability,
+    };
+    if (simMarkets.containsKey('HOME SCORES')) simMarkets['CASA SEGNA'] = simMarkets.remove('HOME SCORES')!;
+    if (simMarkets.containsKey('AWAY SCORES')) simMarkets['OSPITE SEGNA'] = simMarkets.remove('AWAY SCORES')!;
+    final allMarkets = {selected, ...smartMarkets.keys, ...diegoMarkets.keys, ...simMarkets.keys};
+    final comparisonMarket = allMarkets.contains(_comparisonMarket) ? _comparisonMarket! : selected;
     final currentMeta = diego == null ? null :
         const GoalVdLineFourthBrainService().evaluateEngines(
           match: diego.match, smartBet: smart, diego: diego,
-          asOf: DateTime.now(),
+          asOf: DateTime.now(), expanded: true,
           historicalRecords: SmartBetAnalysisHistoryStore.instance.records,
         );
     GoalVdLineFourthBrainForecast? meta;
@@ -127,10 +138,20 @@ class _GoalVdLineThreeBrainsExpansionState
         break;
       }
     }
-    final simulatorSame = simulation?.forMarket(comparisonMarket);
-    final smartSame = GoalVdLineFourthBrainService.smartBetMarkets(smart)[comparisonMarket];
-    final diegoSame = diego == null ? null :
-        GoalVdLineFourthBrainService.diegoMarkets(diego)[comparisonMarket];
+    final simulatorSame = simMarkets[comparisonMarket];
+    final smartSame = smartMarkets[comparisonMarket];
+    final diegoSame = diegoMarkets[comparisonMarket];
+    final metaMarkets = <String, double>{
+      for (final forecast in currentMeta?.forecasts ?? const <GoalVdLineFourthBrainForecast>[])
+        forecast.market: forecast.probability,
+    };
+    final engineMarkets = switch (_selectedEngine) {
+      1 => smartMarkets, 2 => diegoMarkets, 3 => simMarkets, _ => metaMarkets,
+    };
+    final rankedMarkets = engineMarkets.entries.toList()..sort((a,b) {
+      final p = b.value.compareTo(a.value);
+      return p != 0 ? p : a.key.compareTo(b.key);
+    });
 
     final choices = simulation?.markets
         .where((item) => _ordinaryMarkets.contains(item.market))
@@ -215,7 +236,7 @@ class _GoalVdLineThreeBrainsExpansionState
             dropdownColor: const Color(0xFF1F2937),
             style: const TextStyle(color: Colors.white, fontSize: 12),
             items: [
-              for (final market in {selected, ...GoalVdLineFourthBrainService.markets})
+              for (final market in allMarkets)
                 DropdownMenuItem(value: market, child: Text(_market(market))),
             ],
             onChanged: (value) => setState(() => _comparisonMarket = value),
@@ -225,9 +246,13 @@ class _GoalVdLineThreeBrainsExpansionState
           _readout('2° Diego', _market(comparisonMarket),
               diegoSame == null ? 'N/D' : _pct(diegoSame)),
           _readout('3° Simulatore', _market(comparisonMarket),
-              simulatorSame == null ? 'N/D' : _pct(simulatorSame.probability)),
+              simulatorSame == null ? 'N/D' : _pct(simulatorSame)),
           _readout('4° Meta', _market(comparisonMarket),
               meta == null ? 'N/D' : _pct(meta.probability)),
+          if (comparisonMarket == selected && smartProbability != null &&
+              (smartSame == null || (smartSame * 100 - smartProbability).abs() > 0.5))
+            Text('Selezione ufficiale SmartBet: $smartProbability% · distinta dalla distribuzione statistica di base.',
+              style: const TextStyle(color: Colors.white54, fontSize: 10)),
           if (meta != null) ...[
             Text('Pesi: SmartBet ${_pct(meta.smartBetWeight)} · '
                 'Diego ${_pct(meta.diegoWeight)} · Simulatore ${_pct(meta.simulatorWeight)}',
@@ -343,6 +368,24 @@ class _GoalVdLineThreeBrainsExpansionState
                 style: TextStyle(color: Colors.orangeAccent, fontSize: 10.5),
               ),
             ),
+          const Divider(color: Colors.white12),
+          const Text('Consulta i mercati per motore',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 5, runSpacing: 4, children: [
+            for (final engine in const {1: '1° SmartBet', 2: '2° Diego', 3: '3° Simulatore', 4: '4° Meta'}.entries)
+              ChoiceChip(
+                key: Key('b84-engine-${engine.key}'),
+                label: Text(engine.value),
+                selected: _selectedEngine == engine.key,
+                onSelected: (_) => setState(() => _selectedEngine = engine.key),
+              ),
+          ]),
+          if (rankedMarkets.isEmpty)
+            const Text('Nessuna stima disponibile per questo motore.',
+              style: TextStyle(color: Colors.white54, fontSize: 11)),
+          for (final entry in rankedMarkets)
+            _readout('', _market(entry.key), _pct(entry.value)),
           const SizedBox(height: 9),
           const Text(
             'Le quote non entrano nei tre calcoli: servono solo alla fine '
