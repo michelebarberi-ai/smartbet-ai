@@ -6,6 +6,7 @@ import '../widgets/goalvdline_market_opportunity_panel.dart';
 import '../widgets/goalvdline_extra_markets_panel.dart';
 import '../services/goalvdline_extra_markets_service.dart';
 import '../services/goalvdline_extra_goal_catalog.dart';
+import '../services/goalvdline_extra_market_groups.dart';
 import '../services/goalvdline_extra_observation_store.dart';
 import 'goalvdline_extra_history_screen.dart';
 import '../services/goalvdline_market_opportunity_service.dart';
@@ -180,13 +181,19 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   final Set<String> _selectedMarkets = <String>{'X'};
   String? _expandedMarketGroup;
   GoalVdLineExtraMarketFamily? _allExtraMarketFamily;
+  String? _allExtraGroupId;
+  String? _expandedExtraGroupId;
   bool get _multiMarketMode => _selectedMarkets.length > 1;
   String get _selectedMarketLabel {
     final family = _allExtraMarketFamily;
     if (family != null) {
+      final groups = GoalVdLineExtraMarketGroups.groups(family);
+      for (final group in groups) {
+        if (group.id == _allExtraGroupId) return '${group.title} · TUTTI I MERCATI';
+      }
       return '${_allExtraMarketFamilyLabel(family)} · TUTTI I MERCATI';
     }
-    return _selectedMarkets.join(' + ');
+    return _selectedMarkets.map(_marketDisplayName).join(' + ');
   }
   int _topCount = 5;
   int _minimumSmartScore = 0;
@@ -2294,8 +2301,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     }
 
     final chosenMarkets = comparesAll
-        ? GoalVdLineExtraMarketsService.marketFamilies[family]!
+        ? GoalVdLineExtraMarketGroups.marketsFor(family, groupId: _allExtraGroupId)
         : <String>[_selectedMarket];
+    if (chosenMarkets.isEmpty || !chosenMarkets.every(GoalVdLineExtraMarketGroups.isPossible)) return;
     final isHalf = chosenMarkets.first.startsWith('1T ') ||
         chosenMarkets.first.startsWith('2T ');
     // Hidden families cannot be selected through a stale UI state.
@@ -3632,6 +3640,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     if (isSpecial || _isSpecialSelected) {
       setState(() {
         _allExtraMarketFamily = null;
+        _allExtraGroupId = null;
         _xPremiumEnabled = false;
         _multiMarketRankingEnabled = false;
         if (selected) {
@@ -3692,10 +3701,13 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
 
   // The all-family choice is exclusive with single-market mode and
   // ordinary coupons. It represents ONE observational search, not 12 bets.
-  void _toggleAllExtraMarkets(GoalVdLineExtraMarketFamily family) {
+  void _toggleAllExtraMarkets(GoalVdLineExtraMarketFamily family, {String? groupId}) {
     if (_loading || _checkingOdds) return;
     setState(() {
-      _allExtraMarketFamily = _allExtraMarketFamily == family ? null : family;
+      if (GoalVdLineExtraMarketGroups.marketsFor(family, groupId: groupId).isEmpty) return;
+      final same = _allExtraMarketFamily == family && _allExtraGroupId == groupId;
+      _allExtraMarketFamily = same ? null : family;
+      _allExtraGroupId = same ? null : groupId;
       _selectedMarkets.clear();
       _selectedMarket = '';
       _xPremiumEnabled = false;
@@ -3743,8 +3755,62 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       case '2T 2':
         return '2° tempo: 2';
       default:
-        return market;
+        return GoalVdLineExtraMarketGroups.displayName(market);
     }
+  }
+
+  Widget _extraSubgroupTile(GoalVdLineExtraMarketFamily family,
+      GoalVdLineExtraMarketGroup group) {
+    final expanded = _expandedExtraGroupId == group.id;
+    final allSelected = _allExtraMarketFamily == family && _allExtraGroupId == group.id;
+    final selected = allSelected || group.markets.any(_selectedMarkets.contains);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF111827),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: selected ? const Color(0xFF00C853) : Colors.white12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            key: Key('b83-group-${group.id}'),
+            dense: true,
+            title: Text(group.title, style: const TextStyle(fontSize: 12)),
+            subtitle: Text('${group.markets.length} mercati${selected ? ' · selezionato' : ''}',
+                style: const TextStyle(fontSize: 10)),
+            trailing: Icon(expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down),
+            onTap: () => setState(() => _expandedExtraGroupId = expanded ? null : group.id),
+          ),
+          if (expanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    key: Key('b83-all-${group.id}'),
+                    label: const Text('Analizza tutti del gruppo'),
+                    selected: allSelected,
+                    onSelected: (_loading || _checkingOdds) ? null
+                        : (_) => _toggleAllExtraMarkets(family, groupId: group.id),
+                  ),
+                  for (final market in group.markets)
+                    ChoiceChip(
+                      key: Key('b83-market-$market'),
+                      label: Text(_marketDisplayName(market)),
+                      selected: _selectedMarkets.contains(market),
+                      onSelected: (_loading || _checkingOdds) ? null
+                          : (_) => _toggleMarketSelection(market),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _marketGroupTile({
@@ -3754,6 +3820,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     required List<String> markets,
   }) {
     final extraFamily = _extraFamilyGroups[title];
+    final subgroups = extraFamily == null ? const <GoalVdLineExtraMarketGroup>[]
+        : GoalVdLineExtraMarketGroups.groups(extraFamily);
     final expanded = _expandedMarketGroup == title;
     final selectedCount = markets
         .where((market) => _selectedMarkets.contains(market) ||
@@ -3778,6 +3846,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             onTap: () {
               setState(() {
                 _expandedMarketGroup = expanded ? null : title;
+                _expandedExtraGroupId = null;
               });
             },
             child: Padding(
@@ -3853,7 +3922,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     ChoiceChip(
                       key: Key('b81-all-${extraFamily.name}'),
                       label: const Text('Analizza tutti i mercati'),
-                      selected: _allExtraMarketFamily == extraFamily,
+                      selected: (_allExtraMarketFamily == extraFamily && _allExtraGroupId == null),
                       showCheckmark: false,
                       onSelected: (_loading || _checkingOdds)
                           ? null
@@ -3861,11 +3930,11 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       selectedColor: const Color(0xFF00C853),
                       backgroundColor: const Color(0xFF111827),
                       side: BorderSide(
-                        color: _allExtraMarketFamily == extraFamily
+                        color: (_allExtraMarketFamily == extraFamily && _allExtraGroupId == null)
                             ? const Color(0xFF00C853) : Colors.white24,
                       ),
                       labelStyle: TextStyle(
-                        color: _allExtraMarketFamily == extraFamily
+                        color: (_allExtraMarketFamily == extraFamily && _allExtraGroupId == null)
                             ? Colors.black87 : Colors.white70,
                         fontWeight: FontWeight.w600,
                         fontSize: 11,
@@ -3881,7 +3950,10 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     ),
                     const SizedBox(height: 10),
                   ],
-                  Wrap(
+                  if (subgroups.isNotEmpty && extraFamily != null)
+                    for (final group in subgroups)
+                      _extraSubgroupTile(extraFamily, group)
+                  else Wrap(
                     spacing: 7,
                     runSpacing: 7,
                     children: markets.map((market) {
@@ -4149,7 +4221,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 label: Text(_selectedMarketLabel),
                 onDeleted: _loading
                     ? null : () => _toggleAllExtraMarkets(
-                        _allExtraMarketFamily!),
+                        _allExtraMarketFamily!, groupId: _allExtraGroupId),
                 deleteIcon: const Icon(Icons.close, size: 15),
                 backgroundColor: const Color(0xFF173F32),
                 side: const BorderSide(color: Color(0xFF00C853)),
@@ -4269,7 +4341,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                   for (final quote in evidence.take(60))
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: Text(quote.market),
+                      title: Text(_marketDisplayName(quote.market)),
                       subtitle: Text('${quote.bookmaker} · '
                           '${quote.updatedAt.toUtc().toIso8601String()} UTC'),
                       trailing: Text(quote.odd.toStringAsFixed(2)),
@@ -4373,7 +4445,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(item.leading.market,
+                        child: Text(_marketDisplayName(item.leading.market),
                           style: const TextStyle(color: Color(0xFF9EE3CC))),
                       ),
                       Text(
@@ -4424,7 +4496,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                             child: Row(
                               children: [
                                 Expanded(child: Text(
-                                  estimate.market,
+                                  _marketDisplayName(estimate.market),
                                   style: const TextStyle(
                                     color: Colors.white70, fontSize: 11),
                                 )),
@@ -5760,6 +5832,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       if (value) {
                         _multiMarketRankingEnabled = false;
                         _allExtraMarketFamily = null;
+        _allExtraGroupId = null;
                         _selectedMarkets.removeWhere(
                             GoalVdLineExtraMarketsService.isExtraMarket);
                         _selectedMarket = _selectedMarkets.isEmpty

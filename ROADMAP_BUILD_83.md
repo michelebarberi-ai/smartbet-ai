@@ -1,6 +1,6 @@
 # GoalVdLine — Roadmap Build 83
 Data: 1 dicembre 2026.
-Base: release/b82-testflight, commit 1e494c6aff403240ba060a62ddf4d276212c3e58, versione 1.2.5+82, upload TestFlight riuscito nel run 46736728045. Conservare B82 e B81 come versioni di sicurezza. La B83 è in pianificazione: questa roadmap non implica implementazione né autorizzazione al rilascio.
+Base: release/b82-testflight, commit 1e494c6aff403240ba060a62ddf4d276212c3e58, versione 1.2.5+82, upload TestFlight riuscito nel run 46736728045. Conservare B82 e B81 come versioni di sicurezza. La B83 è in sviluppo: questa roadmap non implica implementazione né autorizzazione al rilascio.
 
 ## 1. Combinazioni AI — organizzazione Altri mercati
 - [ ] Sottogruppi a tendina, inizialmente chiusi, per categorie lunghe. Conservare ID canonici, storico e selezioni. 
@@ -51,3 +51,8 @@ Base: release/b82-testflight, commit 1e494c6aff403240ba060a62ddf4d276212c3e58, v
 - 01/12/2026, screenshot Crea Schedina: dopo scansione statistica e quote/selezione, controllo fattibilità 30/30 dichiarato completato mentre il pulsante resta Analisi in corso. L'utente percepisce un possibile blocco. Diagnosi della causa ancora da effettuare; migliorare avanzamento reale e reattività (punto 2a).
 - 01/12/2026, screenshot successivo ore 22:21: Crea Schedina EQUILIBRATO (15 eventi, soglia 65%, Palinsesto Italia attivo nelle impostazioni mostrate) ha restituito un sistema di 5 schedine coordinate. CORE: quota totale 111,72, probabilità media stimata 83,8%, Smart Score medio 73,6, combinata teorica 6,99%, rischio alto. Risultato generato, non prova di calibrazione o disponibilità sul sito italiano; nessuna verifica degli esiti. La schermata finale conferma che l'attesa non ha impedito il completamento in questa prova; misurare il ritardo dopo la fattibilità e preservare le varianti realmente presenti.
 - Stato: pianificazione. Nessun codice funzionale modificato in questo commit.
+
+## Prima tranche — gruppi mercati
+- Implementati sottogruppi chiusi, apertura esclusiva, selezione singola/gruppo/categoria con ambito esatto. Le etichette sono in italiano, gli ID canonici e l'archivio non cambiano.
+- Esclusione dei soli Under incompatibili con i punteggi HT/FT, tramite enumerazione completa dei punteggi consentiti dalla linea. Nessun cambiamento ai modelli o al generatore ufficiale.
+- Nuovi test unitari; regressione completa e analisi warning fatali prima del rilascio. Nessuna pubblicazione. Restano da verificare UI e test reali, poi avanzamento Crea Schedina, copertura e altri punti.

@@ -3,6 +3,7 @@ name: B76 Flutter validation
 on:
   push:
     branches: [release/b81-testflight, release/b82-testflight]
+    # B83 development validates via pull request; no TestFlight upload.
     paths:
       - 'lib/**'
       - 'test/**'
@@ -59,7 +60,7 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
       - name: Analyze the whole Flutter project (errors are fatal)
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        run: flutter analyze --no-fatal-infos
       - name: Run the entire Flutter test suite
         run: flutter test --no-pub --reporter compact
 
