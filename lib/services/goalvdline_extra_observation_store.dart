@@ -12,6 +12,8 @@ import 'goalvdline_rome_day_window.dart';
 class GoalVdLineExtraObservation {
   final int fixtureId;
   final int leagueId;
+  final int? homeTeamId;
+  final int? awayTeamId;
   final String league;
   final String country;
   final String market;
@@ -23,6 +25,9 @@ class GoalVdLineExtraObservation {
   final GoalVdLineVerifiedExtraOutcome? verified;
 
   static const modelVersion = 'B82_POISSON_45_55_V1';
+  static const empiricalHalfVersion = 'B83_LEAGUE_HALF_SHRINKAGE_V1';
+  static const teamHalfVersion = 'B83_TEAM_VENUE_HALF_V1';
+  final String version;
 
   const GoalVdLineExtraObservation({
     required this.fixtureId, required this.leagueId,
@@ -30,11 +35,16 @@ class GoalVdLineExtraObservation {
     required this.market, required this.probability,
     required this.kickoff, required this.recordedAt,
     this.resolvedAt, this.correct, this.verified,
+    this.version = modelVersion,
+    this.homeTeamId, this.awayTeamId,
   });
 
-  String get key => '$modelVersion|$fixtureId|$market';
+  String get key => '$version|$fixtureId|$market';
 
-  bool get valid => fixtureId > 0 &&
+  bool get valid => (version == modelVersion ||
+      ((version == empiricalHalfVersion || version == teamHalfVersion) &&
+          (market.startsWith('1T ') || market.startsWith('2T ')))) &&
+      fixtureId > 0 &&
       GoalVdLineExtraMarketsService.isExtraMarket(market) &&
       probability.isFinite && probability >= 0 && probability <= 1 &&
       recordedAt.isBefore(kickoff) &&
@@ -48,7 +58,7 @@ class GoalVdLineExtraObservation {
 
   static List<GoalVdLineExtraObservation> capture(
     MatchModel match, List<GoalVdLineExtraMarketEstimate> estimates,
-    {required DateTime recordedAt}
+    {required DateTime recordedAt, String version = modelVersion}
   ) {
     final kickoff = DateTime.tryParse(match.date)?.toUtc();
     if (kickoff == null || !recordedAt.toUtc().isBefore(kickoff) ||
@@ -62,9 +72,10 @@ class GoalVdLineExtraObservation {
           GoalVdLineExtraObservation(
             fixtureId: match.fixtureId, leagueId: match.leagueId,
             league: match.league, country: match.country,
+            homeTeamId: match.homeTeamId, awayTeamId: match.awayTeamId,
             market: estimate.market,
             probability: estimate.probabilityPercent! / 100,
-            kickoff: kickoff, recordedAt: recordedAt.toUtc(),
+            kickoff: kickoff, recordedAt: recordedAt.toUtc(), version: version,
           ),
     ];
   }
@@ -74,13 +85,16 @@ class GoalVdLineExtraObservation {
       GoalVdLineExtraObservation(
         fixtureId: fixtureId, leagueId: leagueId, league: league,
         country: country, market: market, probability: probability,
+        homeTeamId: homeTeamId, awayTeamId: awayTeamId,
         kickoff: kickoff, recordedAt: recordedAt,
-        correct: hit, resolvedAt: at.toUtc(), verified: outcome,
+        correct: hit, resolvedAt: at.toUtc(), verified: outcome, version: version,
       );
 
   Map<String, Object?> toJson() => {
-    'version': modelVersion, 'fixture': fixtureId, 'leagueId': leagueId,
+    'version': version, 'fixture': fixtureId, 'leagueId': leagueId,
     'league': league, 'country': country, 'market': market,
+    if (homeTeamId != null) 'homeTeamId': homeTeamId,
+    if (awayTeamId != null) 'awayTeamId': awayTeamId,
     'p': probability, 'kickoff': kickoff.toIso8601String(),
     'recordedAt': recordedAt.toIso8601String(),
     'resolvedAt': resolvedAt?.toIso8601String(), 'correct': correct,
@@ -93,10 +107,15 @@ class GoalVdLineExtraObservation {
 
   static GoalVdLineExtraObservation? fromJson(Object? value) {
     try {
-      if (value is! Map || value['version'] != modelVersion) return null;
+      if (value is! Map ||
+          (value['version'] != modelVersion && value['version'] != empiricalHalfVersion &&
+              value['version'] != teamHalfVersion)) return null;
       final v = value['verified'];
       final r = GoalVdLineExtraObservation(
+        version: value['version'] as String,
         fixtureId: value['fixture'] as int,
+        homeTeamId: value['homeTeamId'] as int?,
+        awayTeamId: value['awayTeamId'] as int?,
         leagueId: value['leagueId'] as int,
         league: value['league'] as String,
         country: value['country'] as String,

@@ -40,6 +40,10 @@ void main() {
     expect(find.text('Simulatore'), findsOneWidget);
     expect(find.text('Poisson bivariata'), findsOneWidget);
     expect(find.text('4° Meta AI'), findsOneWidget);
+    expect(find.text('Confronto 4 motori · stesso mercato'), findsOneWidget);
+    expect(find.byKey(const Key('b83-four-engine-market')), findsOneWidget);
+    expect(find.text('3° Simulatore'), findsOneWidget);
+    expect(find.text('4° Meta'), findsOneWidget);
     expect(
       find.text('Non disponibile: Diego AI senza dati per questa analisi'),
       findsOneWidget,

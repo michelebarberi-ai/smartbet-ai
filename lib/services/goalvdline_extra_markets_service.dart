@@ -99,12 +99,18 @@ class GoalVdLineExtraMarketsService {
   /// Sporting probabilities only. Neither odds nor a bet selection is used.
   /// Probabilities are scenario estimates and stay outside certified ranking.
   List<GoalVdLineExtraMarketEstimate> halfTimeScenarios(
-    AnalysisResult analysis,
-  ) {
+    AnalysisResult analysis, {
+    double firstHalfShare = 0.45,
+    double? awayFirstHalfShare,
+    String? empiricalEvidence,
+  }) {
     final home = analysis.expectedHomeGoals;
     final away = analysis.expectedAwayGoals;
+    final awayShare = awayFirstHalfShare ?? firstHalfShare;
     if (!home.isFinite || !away.isFinite || home <= 0 || away <= 0 ||
-        home > 12 || away > 12) {
+        home > 12 || away > 12 || !firstHalfShare.isFinite ||
+        firstHalfShare <= 0 || firstHalfShare >= 1 ||
+        !awayShare.isFinite || awayShare <= 0 || awayShare >= 1) {
       return [
         for (final market in [...firstHalfMarkets, ...secondHalfMarkets])
           GoalVdLineExtraMarketEstimate(
@@ -116,22 +122,22 @@ class GoalVdLineExtraMarketsService {
       ];
     }
 
-    final first = _periodOneXTwo(home * 0.45, away * 0.45);
-    final second = _periodOneXTwo(home * 0.55, away * 0.55);
+    final first = _periodOneXTwo(home * firstHalfShare, away * awayShare);
+    final second = _periodOneXTwo(home * (1 - firstHalfShare), away * (1 - awayShare));
     return [
       for (var index = 0; index < 3; index++)
         GoalVdLineExtraMarketEstimate(
           market: firstHalfMarkets[index],
           probabilityPercent: first[index],
           experimental: true,
-          evidence: 'simulazione primo tempo: quota gol ipotizzata 45%',
+          evidence: empiricalEvidence ?? 'simulazione primo tempo: quota gol ipotizzata 45%',
         ),
       for (var index = 0; index < 3; index++)
         GoalVdLineExtraMarketEstimate(
           market: secondHalfMarkets[index],
           probabilityPercent: second[index],
           experimental: true,
-          evidence: 'simulazione secondo tempo: quota gol ipotizzata 55%',
+          evidence: empiricalEvidence ?? 'simulazione secondo tempo: quota gol ipotizzata 55%',
         ),
     ];
   }

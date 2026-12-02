@@ -53,22 +53,31 @@ void main() {
     await tester.ensureVisible(find.text('Multigol speciali'));
     await tester.tap(find.text('Multigol speciali'));
     await tester.pumpAndSettle();
-    expect(find.text('MULTIGOL 1T 1-2'), findsOneWidget);
-    await tester.ensureVisible(find.text('MULTIGOL 1T 1-2'));
-    await tester.tap(find.text('MULTIGOL 1T 1-2'));
+    expect(find.byKey(const Key('b83-market-MULTIGOL 1T 1-2')), findsNothing);
+    final multiGroup = find.byKey(const Key('b83-group-multi-1t'));
+    await tester.ensureVisible(multiGroup);
+    await tester.tap(multiGroup);
+    await tester.pumpAndSettle();
+    expect(find.text('Multigol 1° tempo 1-2'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('b83-market-MULTIGOL 1T 1-2')));
+    await tester.tap(find.byKey(const Key('b83-market-MULTIGOL 1T 1-2')));
     await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(
-      find.widgetWithText(ChoiceChip, 'MULTIGOL 1T 1-2')).selected, isTrue);
+      find.byKey(const Key('b83-market-MULTIGOL 1T 1-2'))).selected, isTrue);
 
     await tester.ensureVisible(find.text('Combo Tempi/Finale'));
     await tester.tap(find.text('Combo Tempi/Finale'));
     await tester.pumpAndSettle();
-    expect(find.text('HTFT X/1'), findsOneWidget);
-    await tester.ensureVisible(find.text('HTFT X/1'));
-    await tester.tap(find.text('HTFT X/1'));
+    final htftGroup = find.byKey(const Key('b83-group-htft'));
+    await tester.ensureVisible(htftGroup);
+    await tester.tap(htftGroup);
+    await tester.pumpAndSettle();
+    expect(find.text('Parziale/Finale X/1'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('b83-market-HTFT X/1')));
+    await tester.tap(find.byKey(const Key('b83-market-HTFT X/1')));
     await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(
-      find.widgetWithText(ChoiceChip, 'HTFT X/1')).selected,
+      find.byKey(const Key('b83-market-HTFT X/1'))).selected,
         isTrue);
 
     await tester.ensureVisible(find.text('Risultato partita'));

@@ -2186,6 +2186,14 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
       // eseguita per creare le varianti.
       // Seconda verifica sul pool usato per CORE e alternative: eventuali
       // selezioni di recupero non possono aggirare la soglia impostata.
+      if (!mounted) return;
+      setState(() => _phase = 'portfolio');
+      await WidgetsBinding.instance.endOfFrame.timeout(
+        const Duration(milliseconds: 250),
+        onTimeout: () {},
+      );
+      if (!mounted) return;
+      final portfolioTimer = Stopwatch()..start();
       final safeFeasible = GoalVdLineCouponProbabilityPolicy.filter(
         feasible,
         probabilityOf: (pick) => pick.probability,
@@ -2193,8 +2201,10 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
       );
       final portfolio = _buildPortfolioShadow(safeFeasible);
       _logPortfolioShadow(portfolio);
+      debugPrint('B83 portfolio: ${portfolioTimer.elapsedMilliseconds} ms');
 
       if (portfolio.isEmpty) {
+        setState(() => _phase = 'diegoFallback');
         await _enrichSportsOnlyWithDiego();
         if (!mounted) return;
 
@@ -2237,8 +2247,16 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
       );
 
       final enrichedByFixture = <int, _CouponPick>{};
+      final diegoTimer = Stopwatch()..start();
+      if (!mounted) return;
+      setState(() {
+        _phase = 'diego';
+        _oddsProcessed = 0;
+        _oddsTotal = uniqueByFixture.length;
+      });
 
       for (final item in uniqueByFixture.values) {
+        if (!mounted) return;
         try {
           final dual = await _dualEngineService.attachDiego(
             match: item.match,
@@ -2258,7 +2276,10 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
 
           enrichedByFixture[item.match.fixtureId] = item;
         }
+        if (!mounted) return;
+        setState(() => _oddsProcessed++);
       }
+      debugPrint('B83 Diego: ${diegoTimer.elapsedMilliseconds} ms');
 
       final enrichedPortfolio = portfolio.map((coupon) {
         final picks = coupon.picks.map((item) {
@@ -2268,7 +2289,15 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
         return _PortfolioShadow(name: coupon.name, picks: picks);
       }).toList();
 
+      final historyTimer = Stopwatch()..start();
+      if (!mounted) return;
+      setState(() {
+        _phase = 'history';
+        _oddsProcessed = 0;
+        _oddsTotal = enrichedByFixture.length;
+      });
       for (final item in enrichedByFixture.values) {
+        if (!mounted) return;
         try {
           await SmartBetAnalysisRegistrationService().registerSelection(
             match: item.match,
@@ -2285,7 +2314,10 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
             '${item.match.fixtureId}|${item.market}: $e',
           );
         }
+        if (!mounted) return;
+        setState(() => _oddsProcessed++);
       }
+      debugPrint('B83 history: ${historyTimer.elapsedMilliseconds} ms');
 
       final firstPortfolio = enrichedPortfolio.first;
 
@@ -4309,10 +4341,17 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
         _phase == 'advanced' ||
         _phase == 'audit' ||
         _phase == 'odds' ||
-        _phase == 'recovery';
+        _phase == 'selection' ||
+        _phase == 'recovery' ||
+        _phase == 'diego' ||
+        _phase == 'history';
     final current = advancedPhase ? _oddsProcessed : _processed;
     final total = advancedPhase ? _oddsTotal : _total;
-    final value = total > 0
+    final indeterminate =
+        _phase == 'portfolio' ||
+        _phase == 'diegoFallback' ||
+        (_phase == 'audit' && total > 0 && current >= total);
+    final value = !indeterminate && total > 0
         ? (current / total).clamp(0.0, 1.0).toDouble()
         : null;
 
@@ -4339,12 +4378,27 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
           ? 'L’Auditor verifica solo le selezioni finali di GoalVdLine…'
           : remaining > 0
           ? '$current controllate • $remaining ancora da verificare.'
-          : 'Controllo di fattibilità completato.';
+          : 'Controlli eseguiti. Preparazione della fase successiva…';
     } else if (_phase == 'odds') {
       title =
           'Quote + selezione: $current / $total • ${_results.length} / $_count trovate';
       subtitle =
           'Le selezioni valide compaiono subito qui sotto mentre GoalVdLine continua.';
+    } else if (_phase == 'selection') {
+      title = 'Selezione mercati: $current / $total';
+      subtitle = 'Verifica delle candidate con le quote disponibili.';
+    } else if (_phase == 'portfolio') {
+      title = 'Costruzione del sistema';
+      subtitle = 'Preparazione delle schedine coordinate dal pool verificato.';
+    } else if (_phase == 'diego') {
+      title = 'Analisi Diego AI: $current / $total';
+      subtitle = 'Confronto sulle partite uniche del sistema.';
+    } else if (_phase == 'diegoFallback') {
+      title = 'Completamento analisi sportive';
+      subtitle = 'Confronto con Diego AI sui risultati disponibili.';
+    } else if (_phase == 'history') {
+      title = 'Registrazione analisi: $current / $total';
+      subtitle = 'Aggiornamento dello storico prima dei risultati.';
     } else if (_phase == 'recovery') {
       title =
           'Ricerca alternative: $current / $total • ${_results.length} / $_count trovate';

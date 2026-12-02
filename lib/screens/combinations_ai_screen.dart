@@ -6,7 +6,11 @@ import '../widgets/goalvdline_market_opportunity_panel.dart';
 import '../widgets/goalvdline_extra_markets_panel.dart';
 import '../services/goalvdline_extra_markets_service.dart';
 import '../services/goalvdline_extra_goal_catalog.dart';
+import '../services/goalvdline_extra_market_groups.dart';
 import '../services/goalvdline_extra_observation_store.dart';
+import '../services/goalvdline_half_time_research.dart';
+import '../services/goalvdline_team_half_research.dart';
+import '../services/api_rate_limiter.dart';
 import 'goalvdline_extra_history_screen.dart';
 import '../services/goalvdline_market_opportunity_service.dart';
 import 'package:share_plus/share_plus.dart';
@@ -65,11 +69,15 @@ class _SpecialMarketObservation {
   final MatchModel match;
   final List<GoalVdLineExtraMarketEstimate> estimates;
   final bool comparesAll;
+  final List<GoalVdLineExtraMarketEstimate> shadowEstimates;
+  final List<GoalVdLineExtraMarketEstimate> teamEstimates;
 
   const _SpecialMarketObservation({
     required this.match,
     required this.estimates,
     required this.comparesAll,
+    this.shadowEstimates = const [],
+    this.teamEstimates = const [],
   });
 
   GoalVdLineExtraMarketEstimate get leading => estimates.first;
@@ -180,13 +188,19 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   final Set<String> _selectedMarkets = <String>{'X'};
   String? _expandedMarketGroup;
   GoalVdLineExtraMarketFamily? _allExtraMarketFamily;
+  String? _allExtraGroupId;
+  String? _expandedExtraGroupId;
   bool get _multiMarketMode => _selectedMarkets.length > 1;
   String get _selectedMarketLabel {
     final family = _allExtraMarketFamily;
     if (family != null) {
+      final groups = GoalVdLineExtraMarketGroups.groups(family);
+      for (final group in groups) {
+        if (group.id == _allExtraGroupId) return '${group.title} · TUTTI I MERCATI';
+      }
       return '${_allExtraMarketFamilyLabel(family)} · TUTTI I MERCATI';
     }
-    return _selectedMarkets.join(' + ');
+    return _selectedMarkets.map(_marketDisplayName).join(' + ');
   }
   int _topCount = 5;
   int _minimumSmartScore = 0;
@@ -277,7 +291,35 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   // B79: informational scenarios ONLY. Never included in _results,
   // system slips, sharing, saved personal coupons or AI accuracy metrics.
   final List<_SpecialMarketObservation> _specialMarketObservations = [];
+  final List<_SpecialMarketObservation> _observationPageResults = [];
+  int _minimumObservationProbability = 0;
+
+  void _applyObservationFilter() {
+    _specialMarketObservations
+      ..clear()
+      ..addAll(_observationPageResults.where((item) {
+        final p = item.probabilityPercent;
+        return _minimumObservationProbability == 0 ||
+            (p != null && p.isFinite && p >= _minimumObservationProbability);
+      }).take(_topCount));
+  }
   bool _extraQuoteLookupRunning = false;
+  static const int _observationPageSize = 45;
+  int _observationEligible = 0;
+  int _observationOffset = 0;
+  int _observationNumeric = 0;
+  bool _observationCooldown = false;
+  String? _observationScope;
+  List<MatchModel> _observationSnapshot = const [];
+
+  String get _currentObservationScope {
+    final competitions = _selectedCompetitionKeys.toList()..sort();
+    return [
+      _period, _customPeriod, _italyScheduleOnly, competitions.join(','),
+      _selectedMarkets.join(','), _allExtraMarketFamily, _allExtraGroupId,
+      _topCount,
+    ].join('|');
+  }
   bool get _isSpecialSelected =>
       _allExtraMarketFamily != null ||
       _selectedMarkets.any(GoalVdLineExtraMarketsService.isExtraMarket);
@@ -2283,7 +2325,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
 
   /// Observation-only: a single market or every market in one chosen family.
   /// No prices, coupon creation, learning registration or official rankings.
-  Future<void> _findObservationalMarkets() async {
+  Future<void> _findObservationalMarkets({int offset = 0}) async {
     if (_loading) return;
     final family = _allExtraMarketFamily;
     final comparesAll = family != null;
@@ -2294,8 +2336,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     }
 
     final chosenMarkets = comparesAll
-        ? GoalVdLineExtraMarketsService.marketFamilies[family]!
+        ? GoalVdLineExtraMarketGroups.marketsFor(family, groupId: _allExtraGroupId)
         : <String>[_selectedMarket];
+    if (chosenMarkets.isEmpty || !chosenMarkets.every(GoalVdLineExtraMarketGroups.isPossible)) return;
     final isHalf = chosenMarkets.first.startsWith('1T ') ||
         chosenMarkets.first.startsWith('2T ');
     // Hidden families cannot be selected through a stale UI state.
@@ -2303,8 +2346,19 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         GoalVdLineExtraMarketsService.marketFamilies[f]!
             .contains(chosenMarkets.first))) return;
     const extraService = GoalVdLineExtraMarketsService();
+    final scope = _currentObservationScope;
+    final timer = Stopwatch()..start();
+    final continuing = offset > 0 && _observationScope == scope &&
+        _observationSnapshot.isNotEmpty;
 
     setState(() {
+      if (!continuing) _observationSnapshot = const [];
+      _observationScope = scope;
+      _observationEligible = 0;
+      _observationOffset = 0;
+      _observationNumeric = 0;
+      _observationCooldown = false;
+      _observationPageResults.clear();
       _loading = true;
       _checkingOdds = false;
       _processed = 0;
@@ -2317,28 +2371,77 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       _systemResults.clear();
     });
     try {
-      final matches = _eligibleFixtures(await _loadMatchesForSelectedPeriod());
+      final matches = continuing
+          ? _observationSnapshot
+          : _eligibleFixtures(await _loadMatchesForSelectedPeriod());
       if (!mounted) return;
       if (matches.isEmpty) {
         setState(() => _errorMessage =
             'Nessuna partita futura compatibile con i filtri selezionati.');
         return;
       }
-      // Keep the previous bounded API budget. More coverage requires a
-      // separate cached/pre-filtered scan, not unbounded requests.
-      final count = math.min(
-          matches.length, math.min(24, math.max(10, _topCount * 2)));
-      setState(() => _total = count);
+      // Bounded page across competitions, using the existing team form cache.
+      final unique = <int, MatchModel>{
+        for (final match in matches) match.fixtureId: match,
+      }.values.toList();
+      final ordered = continuing
+          ? _observationSnapshot
+          : const SmartBetAutoFixtureSelectionService()
+              .diversifiedPreliminary<MatchModel>(
+                candidates: unique,
+                competitionKeyOf: CompetitionFilterSheet.keyFor,
+                limit: unique.length,
+              );
+      final start = offset >= 0 && offset < ordered.length ? offset : 0;
+      final page = ordered.skip(start).take(_observationPageSize).toList();
+      final eventOnly = chosenMarkets.every((market) =>
+          market.startsWith('PRIMO GOL ') ||
+          market.startsWith('MINUTO PRIMO GOL '));
+      setState(() {
+        _observationSnapshot = ordered;
+        _observationEligible = ordered.length;
+        _observationOffset = start;
+        _total = page.length;
+      });
       final observations = <_SpecialMarketObservation>[];
       final archive = <GoalVdLineExtraObservation>[];
-
-      for (final match in matches.take(count)) {
-        if (!mounted) return;
+      List<GoalVdLineExtraObservation> researchHistory = const [];
+      if (isHalf) {
         try {
-          final eventOnly = chosenMarkets.every((market) =>
-              market.startsWith('PRIMO GOL ') ||
-              market.startsWith('MINUTO PRIMO GOL '));
+          researchHistory = await GoalVdLineExtraObservationStore.instance.read();
+        } catch (error) {
+          debugPrint('B83 half-time research history unavailable: $error');
+        }
+      }
+
+      final researchAsOf = DateTime.now();
+      final researchByLeague = <int, List<GoalVdLineExtraObservation>>{};
+      // Exclude the whole target page, also if a provider has rescheduled
+      // an old fixture ID. Shared league profiles cannot train on any target.
+      final targetIds = page.map((match) => match.fixtureId).toSet();
+      for (final record in researchHistory) {
+        if (targetIds.contains(record.fixtureId)) continue;
+        (researchByLeague[record.leagueId] ??= []).add(record);
+      }
+      final leagueProfiles = <int, GoalVdLineHalfTimeProfile?>{};
+      for (final match in page) {
+        if (!mounted) return;
+        // A previously eligible fixture may have kicked off between pages.
+        if (!_isUpcoming(match)) {
+          setState(() {
+            _processed++;
+            _errors++;
+          });
+          continue;
+        }
+        if (!eventOnly && ApiRateLimiter.isCoolingDown) {
+          setState(() => _observationCooldown = true);
+          break;
+        }
+        try {
           final List<GoalVdLineExtraMarketEstimate> estimates;
+          List<GoalVdLineExtraMarketEstimate> shadowEstimates = const [];
+          List<GoalVdLineExtraMarketEstimate> teamEstimates = const [];
           if (eventOnly) {
             // No statistical model for these events: do not spend API quota.
             estimates = [
@@ -2354,6 +2457,33 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     .where((value) => chosenMarkets.contains(value.market))
                     .toList()
                 : extraService.goalScenarios(analysis, chosenMarkets);
+            if (isHalf) {
+              final leagueHistory = researchByLeague[match.leagueId] ?? const <GoalVdLineExtraObservation>[];
+              // Every eligible target is still pre-match at researchAsOf;
+              // verified training outcomes predate that snapshot.
+              final profile = leagueProfiles.putIfAbsent(match.leagueId, () =>
+                  const GoalVdLineHalfTimeResearch().profile(
+                    leagueHistory, leagueId: match.leagueId,
+                    fixtureId: match.fixtureId, asOf: researchAsOf,
+                  ));
+              if (profile != null) {
+                shadowEstimates = extraService.halfTimeScenarios(
+                  analysis, firstHalfShare: profile.firstHalfShare,
+                  empiricalEvidence: profile.evidence,
+                ).where((value) => chosenMarkets.contains(value.market)).toList();
+              }
+              final team = const GoalVdLineTeamHalfResearch().profile(
+                leagueHistory, homeId: match.homeTeamId, awayId: match.awayTeamId,
+                fixtureId: match.fixtureId, leagueId: match.leagueId,
+                asOf: researchAsOf, prior: profile?.firstHalfShare ?? 0.45,
+              );
+              if (team != null) {
+                teamEstimates = extraService.halfTimeScenarios(
+                  analysis, firstHalfShare: team.homeShare,
+                  awayFirstHalfShare: team.awayShare, empiricalEvidence: team.evidence,
+                ).where((value) => chosenMarkets.contains(value.market)).toList();
+              }
+            }
           }
           if (comparesAll) {
             estimates.sort((a, b) => (b.probabilityPercent ?? -1)
@@ -2363,17 +2493,33 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             archive.addAll(GoalVdLineExtraObservation.capture(
               match, estimates, recordedAt: DateTime.now(),
             ));
+            archive.addAll(GoalVdLineExtraObservation.capture(
+              match, shadowEstimates, recordedAt: DateTime.now(),
+              version: GoalVdLineExtraObservation.empiricalHalfVersion,
+            ));
+            archive.addAll(GoalVdLineExtraObservation.capture(
+              match, teamEstimates, recordedAt: DateTime.now(),
+              version: GoalVdLineExtraObservation.teamHalfVersion,
+            ));
             observations.add(_SpecialMarketObservation(
               match: match,
               estimates: estimates,
               comparesAll: comparesAll,
+              shadowEstimates: shadowEstimates,
+              teamEstimates: teamEstimates,
             ));
           }
         } catch (error) {
           debugPrint('B81 observation skipped ${match.fixtureId}: $error');
           _errors++;
         }
-        if (mounted) setState(() => _processed++);
+        if (mounted) {
+          setState(() => _processed++);
+          if (!eventOnly && ApiRateLimiter.isCoolingDown) {
+            setState(() => _observationCooldown = true);
+            break;
+          }
+        }
       }
       // Save every numeric pre-kickoff observation, not just displayed picks.
       // A failure is disclosed without losing the statistical comparison.
@@ -2393,9 +2539,18 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       observations.sort((a, b) => (b.probabilityPercent ?? -1)
           .compareTo(a.probabilityPercent ?? -1));
       if (!mounted) return;
-      setState(() => _specialMarketObservations
-        ..clear()
-        ..addAll(observations.take(_topCount)));
+      setState(() {
+        _observationNumeric = observations
+            .where((item) => item.probabilityPercent != null).length;
+        _observationPageResults
+          ..clear()
+          ..addAll(observations);
+        _applyObservationFilter();
+      });
+      debugPrint('B83 observation: eligible=$_observationEligible '
+          'offset=$_observationOffset examined=$_processed '
+          'numeric=$_observationNumeric errors=$_errors '
+          'cooldown=$_observationCooldown ms=${timer.elapsedMilliseconds}');
     } catch (error) {
       if (mounted) {
         setState(() => _errorMessage =
@@ -3632,6 +3787,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     if (isSpecial || _isSpecialSelected) {
       setState(() {
         _allExtraMarketFamily = null;
+        _allExtraGroupId = null;
         _xPremiumEnabled = false;
         _multiMarketRankingEnabled = false;
         if (selected) {
@@ -3692,10 +3848,13 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
 
   // The all-family choice is exclusive with single-market mode and
   // ordinary coupons. It represents ONE observational search, not 12 bets.
-  void _toggleAllExtraMarkets(GoalVdLineExtraMarketFamily family) {
+  void _toggleAllExtraMarkets(GoalVdLineExtraMarketFamily family, {String? groupId}) {
     if (_loading || _checkingOdds) return;
     setState(() {
-      _allExtraMarketFamily = _allExtraMarketFamily == family ? null : family;
+      if (GoalVdLineExtraMarketGroups.marketsFor(family, groupId: groupId).isEmpty) return;
+      final same = _allExtraMarketFamily == family && _allExtraGroupId == groupId;
+      _allExtraMarketFamily = same ? null : family;
+      _allExtraGroupId = same ? null : groupId;
       _selectedMarkets.clear();
       _selectedMarket = '';
       _xPremiumEnabled = false;
@@ -3743,8 +3902,65 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       case '2T 2':
         return '2° tempo: 2';
       default:
-        return market;
+        return GoalVdLineExtraMarketGroups.displayName(market);
     }
+  }
+
+  Widget _extraSubgroupTile(GoalVdLineExtraMarketFamily family,
+      GoalVdLineExtraMarketGroup group) {
+    final expanded = _expandedExtraGroupId == group.id;
+    final allSelected = _allExtraMarketFamily == family && _allExtraGroupId == group.id;
+    final selected = allSelected || group.markets.any(_selectedMarkets.contains);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF111827),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: selected ? const Color(0xFF00C853) : Colors.white12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: ListTile(
+            key: Key('b83-group-${group.id}'),
+            dense: true,
+            title: Text(group.title, style: const TextStyle(fontSize: 12)),
+            subtitle: Text('${group.markets.length} mercati${selected ? ' · selezionato' : ''}',
+                style: const TextStyle(fontSize: 10)),
+            trailing: Icon(expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down),
+            onTap: () => setState(() => _expandedExtraGroupId = expanded ? null : group.id),
+            ),
+          ),
+          if (expanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    key: Key('b83-all-${group.id}'),
+                    label: const Text('Analizza tutti del gruppo'),
+                    selected: allSelected,
+                    onSelected: (_loading || _checkingOdds) ? null
+                        : (_) => _toggleAllExtraMarkets(family, groupId: group.id),
+                  ),
+                  for (final market in group.markets)
+                    ChoiceChip(
+                      key: Key('b83-market-$market'),
+                      label: Text(_marketDisplayName(market)),
+                      selected: _selectedMarkets.contains(market),
+                      onSelected: (_loading || _checkingOdds) ? null
+                          : (_) => _toggleMarketSelection(market),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _marketGroupTile({
@@ -3754,6 +3970,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     required List<String> markets,
   }) {
     final extraFamily = _extraFamilyGroups[title];
+    final subgroups = extraFamily == null ? const <GoalVdLineExtraMarketGroup>[]
+        : GoalVdLineExtraMarketGroups.groups(extraFamily);
     final expanded = _expandedMarketGroup == title;
     final selectedCount = markets
         .where((market) => _selectedMarkets.contains(market) ||
@@ -3778,6 +3996,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             onTap: () {
               setState(() {
                 _expandedMarketGroup = expanded ? null : title;
+                _expandedExtraGroupId = null;
               });
             },
             child: Padding(
@@ -3853,7 +4072,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     ChoiceChip(
                       key: Key('b81-all-${extraFamily.name}'),
                       label: const Text('Analizza tutti i mercati'),
-                      selected: _allExtraMarketFamily == extraFamily,
+                      selected: (_allExtraMarketFamily == extraFamily && _allExtraGroupId == null),
                       showCheckmark: false,
                       onSelected: (_loading || _checkingOdds)
                           ? null
@@ -3861,11 +4080,11 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       selectedColor: const Color(0xFF00C853),
                       backgroundColor: const Color(0xFF111827),
                       side: BorderSide(
-                        color: _allExtraMarketFamily == extraFamily
+                        color: (_allExtraMarketFamily == extraFamily && _allExtraGroupId == null)
                             ? const Color(0xFF00C853) : Colors.white24,
                       ),
                       labelStyle: TextStyle(
-                        color: _allExtraMarketFamily == extraFamily
+                        color: (_allExtraMarketFamily == extraFamily && _allExtraGroupId == null)
                             ? Colors.black87 : Colors.white70,
                         fontWeight: FontWeight.w600,
                         fontSize: 11,
@@ -3881,7 +4100,10 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     ),
                     const SizedBox(height: 10),
                   ],
-                  Wrap(
+                  if (subgroups.isNotEmpty && extraFamily != null)
+                    for (final group in subgroups)
+                      _extraSubgroupTile(extraFamily, group)
+                  else Wrap(
                     spacing: 7,
                     runSpacing: 7,
                     children: markets.map((market) {
@@ -4149,7 +4371,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 label: Text(_selectedMarketLabel),
                 onDeleted: _loading
                     ? null : () => _toggleAllExtraMarkets(
-                        _allExtraMarketFamily!),
+                        _allExtraMarketFamily!, groupId: _allExtraGroupId),
                 deleteIcon: const Icon(Icons.close, size: 15),
                 backgroundColor: const Color(0xFF173F32),
                 side: const BorderSide(color: Color(0xFF00C853)),
@@ -4269,7 +4491,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                   for (final quote in evidence.take(60))
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: Text(quote.market),
+                      title: Text(_marketDisplayName(quote.market)),
                       subtitle: Text('${quote.bookmaker} · '
                           '${quote.updatedAt.toUtc().toIso8601String()} UTC'),
                       trailing: Text(quote.odd.toStringAsFixed(2)),
@@ -4296,11 +4518,75 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     }
   }
 
+  int _compareObservationPresentation(
+    _SpecialMarketObservation a, _SpecialMarketObservation b,
+  ) {
+    final x = a.match;
+    final y = b.match;
+    final country = GoalVdLineCompetitionOrder.compareCountries(
+      GoalVdLineCompetitionOrder.displayCountry(x.country, x.league),
+      GoalVdLineCompetitionOrder.displayCountry(y.country, y.league),
+    );
+    if (country != 0) return country;
+    final league = GoalVdLineCompetitionOrder.compareLeagues(x.league, y.league);
+    if (league != 0) return league;
+    final time = GoalVdLineCompetitionOrder.compareTimes(x.date, y.date);
+    return time != 0 ? time : x.fixtureId.compareTo(y.fixtureId);
+  }
+
+  String _shadowHalfLabel(_SpecialMarketObservation item, String market) {
+    for (final estimate in item.shadowEstimates) {
+      if (estimate.market != market) continue;
+      final probability = estimate.probabilityPercent;
+      return probability == null ? 'Modello campionato: N/D'
+          : 'Modello campionato: ${probability.toStringAsFixed(1)}%*';
+    }
+    return 'Modello campionato: N/D (campione insufficiente)';
+  }
+
+  String _teamHalfLabel(_SpecialMarketObservation item, String market) {
+    for (final estimate in item.teamEstimates) {
+      if (estimate.market != market) continue;
+      final probability = estimate.probabilityPercent;
+      return probability == null ? 'Modello squadre: N/D'
+          : 'Modello squadre: ${probability.toStringAsFixed(1)}%*';
+    }
+    return 'Modello squadre: N/D (campione insufficiente)';
+  }
+
+  String _cachedObservationQuote(MatchModel match, String market) {
+    final now = DateTime.now();
+    final kickoff = DateTime.tryParse(match.date);
+    if (kickoff == null || !now.isBefore(kickoff)) return 'Quota N/D';
+    final cached = OddsService.peekCachedFixtureOdds(
+      fixtureId: match.fixtureId,
+      italianBookmakerOnly: _italyScheduleOnly,
+      now: now,
+    );
+    final evidence = cached?.extraQuoteEvidence.where((q) =>
+        q.fixtureId == match.fixtureId && q.market == market &&
+        q.isCurrent(now, kickoff));
+    if (evidence == null || evidence.isEmpty) return 'Quota N/D';
+    final quote = evidence.first;
+    final age = now.difference(quote.updatedAt).inMinutes;
+    return 'Quota ${quote.odd.toStringAsFixed(2)} · ${quote.bookmaker} · ${age} min fa';
+  }
+
+  String _observationKickoffLabel(MatchModel match) {
+    final date = DateTime.tryParse(match.date)?.toLocal();
+    if (date == null) return 'Orario N/D';
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${two(date.day)}/${two(date.month)} · ${two(date.hour)}:${two(date.minute)}';
+  }
+
   Widget _specialObservationResults() {
     if (_loading || !_isSpecialSelected ||
+        _observationScope != _currentObservationScope ||
         _specialMarketObservations.isEmpty) {
       return const SizedBox.shrink();
     }
+    final displayed = _specialMarketObservations.toList()
+      ..sort(_compareObservationPresentation);
     return Column(
       key: const Key('b79-special-market-observations'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4318,18 +4604,17 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Queste analisi non generano schedine, sistemi o statistiche '
-          'ufficiali. Le percentuali disponibili sono '
-          'scenari Poisson NON calibrati; non dimostrano affidabilità. '
-          'Per i mercati senza dati o modello specifico non viene '
-          'assegnato un mercato migliore.',
+          'Scenari Poisson NON calibrati, solo osservazione. '
+          'Quote del feed in cache, non confermate sul sito italiano. '
+          'N/D se mancano dati o prezzi recenti. '
+          'Ordine: area, campionato, orario; selezione per stima.',
           style: TextStyle(color: Colors.white60, fontSize: 11),
         ),
         const SizedBox(height: 9),
-        for (final item in _specialMarketObservations)
+        for (final item in displayed)
           Container(
             margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(9),
             decoration: BoxDecoration(
               color: const Color(0xFF1F2937),
               borderRadius: BorderRadius.circular(12),
@@ -4343,8 +4628,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  GoalVdLineCompetitionOrder.matchCompetitionLabel(
-                      item.match.country, item.match.league),
+                  '${GoalVdLineCompetitionOrder.matchCompetitionLabel(item.match.country, item.match.league)}'
+                  ' · ${_observationKickoffLabel(item.match)}',
                   style: const TextStyle(color: Colors.white54, fontSize: 10),
                 ),
                 const SizedBox(height: 8),
@@ -4352,7 +4637,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                   Text(
                     item.probabilityPercent == null
                         ? 'Confronto senza graduatoria: DATI N/D'
-                        : 'Scenario con stima più alta (NON calibrata)',
+                        : 'Stima più alta (non calibrata)',
                     key: const Key('b81-comparison-status'),
                     style: const TextStyle(
                       color: Colors.orangeAccent,
@@ -4363,9 +4648,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 const SizedBox(height: 4),
                 if (item.comparesAll && item.probabilityPercent == null)
                   const Text(
-                    'Nessun mercato indicato come migliore: '
-                    'tutte le opzioni sono DATI N/D. '
-                    'Apri il confronto per visualizzarle.',
+                    'Nessun mercato migliore: tutte le stime N/D.',
                     style: TextStyle(
                       color: Colors.white60, fontSize: 11),
                   )
@@ -4373,7 +4656,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(item.leading.market,
+                        child: Text(_marketDisplayName(item.leading.market),
                           style: const TextStyle(color: Color(0xFF9EE3CC))),
                       ),
                       Text(
@@ -4384,9 +4667,33 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       ),
                     ],
                   ),
-                  Text(item.leading.evidence,
+                  if (item.leading.market.startsWith('1T ') ||
+                      item.leading.market.startsWith('2T '))
+                    ...[
+                      Text(_shadowHalfLabel(item, item.leading.market),
+                        style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                      Text(_teamHalfLabel(item, item.leading.market),
+                        style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                    ],
+                  Text(_cachedObservationQuote(item.match, item.leading.market),
                       style: const TextStyle(
-                        color: Colors.white60, fontSize: 10)),
+                        color: Colors.white70, fontSize: 10)),
+                  if (!item.comparesAll)
+                    ExpansionTile(
+                      dense: true,
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('Dettagli della stima',
+                          style: TextStyle(fontSize: 11)),
+                      children: [
+                        if (item.shadowEstimates.isNotEmpty)
+                          Text(item.shadowEstimates.first.evidence),
+                        if (item.teamEstimates.isNotEmpty)
+                          Text(item.teamEstimates.first.evidence),
+                        Text(item.leading.evidence,
+                            style: const TextStyle(
+                              color: Colors.white60, fontSize: 10)),
+                      ],
+                    ),
                 ],
                 TextButton.icon(
                   onPressed: _extraQuoteLookupRunning ? null
@@ -4396,6 +4703,12 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       ? 'Verifica in corso…' : 'Consulta quote del feed'),
                 ),
                 if (item.comparesAll) ...[
+                  if (item.shadowEstimates.isNotEmpty)
+                    Text(item.shadowEstimates.first.evidence,
+                      style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                  if (item.teamEstimates.isNotEmpty)
+                    Text(item.teamEstimates.first.evidence,
+                      style: const TextStyle(color: Colors.white54, fontSize: 10)),
                   const SizedBox(height: 7),
                   Theme(
                     data: Theme.of(context).copyWith(
@@ -4412,21 +4725,34 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      subtitle: const Text(
-                        'Stime indicative o N/D · prezzi in consultazione separata',
-                        style: TextStyle(
-                          color: Colors.white54, fontSize: 10),
-                      ),
+                      dense: true,
                       children: [
                         for (final estimate in item.estimates)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 3),
                             child: Row(
                               children: [
-                                Expanded(child: Text(
-                                  estimate.market,
-                                  style: const TextStyle(
-                                    color: Colors.white70, fontSize: 11),
+                                Expanded(child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(_marketDisplayName(estimate.market),
+                                      style: const TextStyle(
+                                        color: Colors.white70, fontSize: 11)),
+                                    Text(_cachedObservationQuote(item.match, estimate.market),
+                                      style: const TextStyle(
+                                        color: Colors.white54, fontSize: 10)),
+                                    if (estimate.market.startsWith('1T ') ||
+                                        estimate.market.startsWith('2T '))
+                                      ...[
+                                        Text(_shadowHalfLabel(item, estimate.market),
+                                          style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                                        Text(_teamHalfLabel(item, estimate.market),
+                                          style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                                      ],
+                                    Text(estimate.evidence,
+                                      style: const TextStyle(
+                                        color: Colors.white54, fontSize: 10)),
+                                  ],
                                 )),
                                 Text(
                                   estimate.probabilityPercent == null
@@ -5760,6 +6086,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       if (value) {
                         _multiMarketRankingEnabled = false;
                         _allExtraMarketFamily = null;
+        _allExtraGroupId = null;
                         _selectedMarkets.removeWhere(
                             GoalVdLineExtraMarketsService.isExtraMarket);
                         _selectedMarket = _selectedMarkets.isEmpty
@@ -5827,14 +6154,36 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           if (!_xPremiumEnabled && !_multiMarketRankingEnabled) ...[
             const SizedBox(height: 20),
 
-            if (_isSpecialSelected)
+            if (_isSpecialSelected) ...[
               const Text(
-                'Ricerca esplorativa: fino a 24 partite per scansione, '
-                'confronto limitato al campione analizzato. '
+                'Ricerca esplorativa: fino a 45 partite per pagina, '
+                'distribuite fra campionati. Confronto limitato alla pagina. '
                 'I filtri delle previsioni ufficiali non si applicano.',
                 style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
-              )
-            else ...[
+              ),
+              const SizedBox(height: 12),
+              const Text('STIMA SPERIMENTALE MINIMA',
+                style: TextStyle(color: Colors.white70, fontSize: 12,
+                    fontWeight: FontWeight.bold)),
+              Wrap(spacing: 6, runSpacing: 4, children: [
+                for (final minimum in [0, 40, 50, 60, 70, 80])
+                  ChoiceChip(
+                    key: ValueKey('b83-observation-min-$minimum'),
+                    label: Text(minimum == 0 ? 'Tutte' : '≥ $minimum%'),
+                    selected: _minimumObservationProbability == minimum,
+                    onSelected: _loading ? null : (_) => setState(() {
+                      _minimumObservationProbability = minimum;
+                      if (_observationScope == _currentObservationScope) {
+                        _applyObservationFilter();
+                      }
+                    }),
+                  ),
+              ]),
+              const Text('Filtro sulla stima Poisson di riferimento. '
+                'N/D esclusi se attivo; i modelli in shadow restano confrontabili. '
+                'Non indica affidabilità verificata.',
+                style: TextStyle(color: Colors.white54, fontSize: 11)),
+            ] else ...[
             const Text(
               'SMARTSCORE MINIMO',
               style: TextStyle(
@@ -6295,6 +6644,44 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             ),
           ],
 
+          if (_isSpecialSelected && !_loading &&
+              _observationScope == _currentObservationScope &&
+              _observationEligible > 0) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Partite eleggibili all’avvio: $_observationEligible · '
+              'Esaminate nella pagina: $_processed/$_total · '
+              'Con stime: $_observationNumeric · '
+              'Risultati mostrati: ${_specialMarketObservations.length}',
+              style: const TextStyle(color: Colors.white70, fontSize: 11),
+            ),
+            if (_minimumObservationProbability > 0 &&
+                _specialMarketObservations.isEmpty)
+              Text('Nessuna stima della pagina raggiunge '
+                  '$_minimumObservationProbability%.',
+                style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+            if (_observationCooldown)
+              const Text(
+                'Scansione interrotta per limite del provider. '
+                'Ripetere dopo la pausa.',
+                style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
+              ),
+            if (_observationOffset > 0 ||
+                _observationOffset + _total < _observationEligible)
+              const Text(
+                'Copertura parziale: ogni pagina mostra i propri risultati, '
+                'non una classifica dell’intero calendario.',
+                style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
+              ),
+            if (!_observationCooldown &&
+                _observationOffset + _total < _observationEligible)
+              OutlinedButton(
+                onPressed: () => _findObservationalMarkets(
+                  offset: _observationOffset + _total,
+                ),
+                child: const Text('Analizza la pagina successiva'),
+              ),
+          ],
           _specialObservationResults(),
           const SizedBox(height: 14),
 
