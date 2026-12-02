@@ -2416,7 +2416,11 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
 
       final researchAsOf = DateTime.now();
       final researchByLeague = <int, List<GoalVdLineExtraObservation>>{};
+      // Exclude the whole target page, also if a provider has rescheduled
+      // an old fixture ID. Shared league profiles cannot train on any target.
+      final targetIds = page.map((match) => match.fixtureId).toSet();
       for (final record in researchHistory) {
+        if (targetIds.contains(record.fixtureId)) continue;
         (researchByLeague[record.leagueId] ??= []).add(record);
       }
       final leagueProfiles = <int, GoalVdLineHalfTimeProfile?>{};
