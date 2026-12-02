@@ -83,6 +83,26 @@ void main() {
     expect((await store.read()).single.timeline.fixtureId, 1);
   });
 
+  test('B84 historical league bootstrap is bounded and verifies scores and identity', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = GoalVdLineEventStudyStore();
+    Map<String, dynamic> named(int id) => detail(id)..['league'] = {
+      'id': 135, 'name': 'Serie A', 'country': 'Italy',
+    };
+    var seasonCalls = 0, detailCalls = 0;
+    final report = await store.collectLeagueHistory(leagueId: 135, season: 2026,
+      now: now,
+      fetchSeason: () async { seasonCalls++; return [for (var i = 1; i <= 25; i++) named(i)]; },
+      fetchDetails: (ids) async { detailCalls++;
+        expect(ids, hasLength(20));
+        return [for (final id in ids) named(id)];
+      });
+    expect(report.added, 20);
+    expect(seasonCalls, 1);
+    expect(detailCalls, 1);
+    expect(await store.read(), hasLength(20));
+  });
+
   test('B84 forecasts normalize each goal timing category and reject thin samples', () {
     final samples = [
       for (var i = 1; i <= 100; i++)
