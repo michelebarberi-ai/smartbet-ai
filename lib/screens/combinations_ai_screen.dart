@@ -9,6 +9,7 @@ import '../services/goalvdline_extra_goal_catalog.dart';
 import '../services/goalvdline_extra_market_groups.dart';
 import '../services/goalvdline_extra_observation_store.dart';
 import '../services/goalvdline_half_time_research.dart';
+import '../services/goalvdline_team_half_research.dart';
 import '../services/api_rate_limiter.dart';
 import 'goalvdline_extra_history_screen.dart';
 import '../services/goalvdline_market_opportunity_service.dart';
@@ -69,12 +70,14 @@ class _SpecialMarketObservation {
   final List<GoalVdLineExtraMarketEstimate> estimates;
   final bool comparesAll;
   final List<GoalVdLineExtraMarketEstimate> shadowEstimates;
+  final List<GoalVdLineExtraMarketEstimate> teamEstimates;
 
   const _SpecialMarketObservation({
     required this.match,
     required this.estimates,
     required this.comparesAll,
     this.shadowEstimates = const [],
+    this.teamEstimates = const [],
   });
 
   GoalVdLineExtraMarketEstimate get leading => estimates.first;
@@ -2415,6 +2418,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         try {
           final List<GoalVdLineExtraMarketEstimate> estimates;
           List<GoalVdLineExtraMarketEstimate> shadowEstimates = const [];
+          List<GoalVdLineExtraMarketEstimate> teamEstimates = const [];
           if (eventOnly) {
             // No statistical model for these events: do not spend API quota.
             estimates = [
@@ -2441,6 +2445,17 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                   empiricalEvidence: profile.evidence,
                 ).where((value) => chosenMarkets.contains(value.market)).toList();
               }
+              final team = const GoalVdLineTeamHalfResearch().profile(
+                researchHistory, homeId: match.homeTeamId, awayId: match.awayTeamId,
+                fixtureId: match.fixtureId, leagueId: match.leagueId,
+                asOf: DateTime.now(), prior: profile?.firstHalfShare ?? 0.45,
+              );
+              if (team != null) {
+                teamEstimates = extraService.halfTimeScenarios(
+                  analysis, firstHalfShare: team.homeShare,
+                  awayFirstHalfShare: team.awayShare, empiricalEvidence: team.evidence,
+                ).where((value) => chosenMarkets.contains(value.market)).toList();
+              }
             }
           }
           if (comparesAll) {
@@ -2455,11 +2470,16 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               match, shadowEstimates, recordedAt: DateTime.now(),
               version: GoalVdLineExtraObservation.empiricalHalfVersion,
             ));
+            archive.addAll(GoalVdLineExtraObservation.capture(
+              match, teamEstimates, recordedAt: DateTime.now(),
+              version: GoalVdLineExtraObservation.teamHalfVersion,
+            ));
             observations.add(_SpecialMarketObservation(
               match: match,
               estimates: estimates,
               comparesAll: comparesAll,
               shadowEstimates: shadowEstimates,
+              teamEstimates: teamEstimates,
             ));
           }
         } catch (error) {
@@ -4496,6 +4516,16 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     return 'Modello campionato: N/D (campione insufficiente)';
   }
 
+  String _teamHalfLabel(_SpecialMarketObservation item, String market) {
+    for (final estimate in item.teamEstimates) {
+      if (estimate.market != market) continue;
+      final probability = estimate.probabilityPercent;
+      return probability == null ? 'Modello squadre: N/D'
+          : 'Modello squadre: ${probability.toStringAsFixed(1)}%*';
+    }
+    return 'Modello squadre: N/D (campione insufficiente)';
+  }
+
   String _cachedObservationQuote(MatchModel match, String market) {
     final now = DateTime.now();
     final kickoff = DateTime.tryParse(match.date);
@@ -4610,8 +4640,12 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                   ),
                   if (item.leading.market.startsWith('1T ') ||
                       item.leading.market.startsWith('2T '))
-                    Text(_shadowHalfLabel(item, item.leading.market),
-                      style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                    ...[
+                      Text(_shadowHalfLabel(item, item.leading.market),
+                        style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                      Text(_teamHalfLabel(item, item.leading.market),
+                        style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                    ],
                   Text(_cachedObservationQuote(item.match, item.leading.market),
                       style: const TextStyle(
                         color: Colors.white70, fontSize: 10)),
@@ -4624,6 +4658,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       children: [
                         if (item.shadowEstimates.isNotEmpty)
                           Text(item.shadowEstimates.first.evidence),
+                        if (item.teamEstimates.isNotEmpty)
+                          Text(item.teamEstimates.first.evidence),
                         Text(item.leading.evidence,
                             style: const TextStyle(
                               color: Colors.white60, fontSize: 10)),
@@ -4640,6 +4676,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 if (item.comparesAll) ...[
                   if (item.shadowEstimates.isNotEmpty)
                     Text(item.shadowEstimates.first.evidence,
+                      style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                  if (item.teamEstimates.isNotEmpty)
+                    Text(item.teamEstimates.first.evidence,
                       style: const TextStyle(color: Colors.white54, fontSize: 10)),
                   const SizedBox(height: 7),
                   Theme(
@@ -4675,9 +4714,12 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                                         color: Colors.white54, fontSize: 10)),
                                     if (estimate.market.startsWith('1T ') ||
                                         estimate.market.startsWith('2T '))
-                                      Text(_shadowHalfLabel(item, estimate.market),
-                                        style: const TextStyle(
-                                          color: Colors.white70, fontSize: 10)),
+                                      ...[
+                                        Text(_shadowHalfLabel(item, estimate.market),
+                                          style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                                        Text(_teamHalfLabel(item, estimate.market),
+                                          style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                                      ],
                                     Text(estimate.evidence,
                                       style: const TextStyle(
                                         color: Colors.white54, fontSize: 10)),
