@@ -207,6 +207,7 @@ class GoalVdLineExtraObservationStore {
   static const maximumRecords = 25000;
   static const _cursorKey = 'goalvdline_extra_resolution_cursor_v82';
   static const _daysPerRefresh = 7;
+  static const _eventCursorKey = 'goalvdline_b84_event_resolution_cursor';
   Future<int>? _resolutionInFlight;
   Future<void> _tail = Future<void>.value();
 
@@ -265,12 +266,13 @@ class GoalVdLineExtraObservationStore {
     DateTime? now,
     Future<List<dynamic>> Function(DateTime)? fetchByDate,
     bool includeEventDetails = false,
+    Future<List<dynamic>> Function(List<int>)? fetchEventDetails,
   }) {
     // Home refresh and manual history refresh share the same in-flight work.
     final active = _resolutionInFlight;
     if (active != null) return active;
     final run = _resolvePending(now: now, fetchByDate: fetchByDate,
-      includeEventDetails: includeEventDetails);
+      includeEventDetails: includeEventDetails, fetchEventDetails: fetchEventDetails);
     _resolutionInFlight = run;
     return run.whenComplete(() {
       if (identical(_resolutionInFlight, run)) _resolutionInFlight = null;
@@ -281,11 +283,13 @@ class GoalVdLineExtraObservationStore {
     DateTime? now,
     Future<List<dynamic>> Function(DateTime)? fetchByDate,
     required bool includeEventDetails,
+    Future<List<dynamic>> Function(List<int>)? fetchEventDetails,
   }) async {
     final clock = (now ?? DateTime.now()).toUtc();
     final records = await read();
     final dates = <DateTime, Set<int>>{};
     final eventIds = <int>{};
+    final eventLeagues = <int, int>{};
     final kickoffs = <int, DateTime>{};
     for (final r in records) {
       if (r.correct != null ||
@@ -293,6 +297,7 @@ class GoalVdLineExtraObservationStore {
       if (r.version == GoalVdLineExtraObservation.eventVersion) {
         if (!includeEventDetails) continue;
         eventIds.add(r.fixtureId);
+        eventLeagues[r.fixtureId] = r.leagueId;
       }
       final day = GoalVdLineRomeDayWindow.dates(
         now: r.kickoff, windowDays: 1).first;
@@ -338,10 +343,15 @@ class GoalVdLineExtraObservationStore {
     }
     if (includeEventDetails && eventIds.isNotEmpty) {
       // Only explicit refresh requests event details, at most 20 fixtures.
-      final ids = eventIds.where(outcomes.containsKey).take(20).toList();
+      final due = eventIds.where(outcomes.containsKey).toList()..sort();
+      final eventCursor = prefs.getInt(_eventCursorKey);
+      final index = eventCursor == null ? 0 : due.indexWhere((id) => id > eventCursor);
+      final eventStart = index < 0 ? 0 : index;
+      final ids = [...due.skip(eventStart), ...due.take(eventStart)].take(20).toList();
       if (ids.isNotEmpty) {
         try {
-          final details = await FootballApiService().getFixtureDetailsByIds(ids)
+          final fetchEvents = fetchEventDetails ?? FootballApiService().getFixtureDetailsByIds;
+          final details = await fetchEvents(ids)
               .timeout(const Duration(seconds: 20));
           final seen = <int>{};
           for (final raw in details) {
@@ -349,6 +359,8 @@ class GoalVdLineExtraObservationStore {
             final id = raw['fixture']['id'];
             if (id is! int || !ids.contains(id)) continue;
             if (!seen.add(id)) { timelines.remove(id); continue; }
+            final league = raw['league'];
+            if (league is! Map || league['id'] != eventLeagues[id]) continue;
             final timeline = GoalVdLineVerifiedGoalTimeline.fromFixture(
               Map<String, dynamic>.from(raw), expectedFixtureId: id,
               expectedKickoff: kickoffs[id]!);
@@ -357,6 +369,7 @@ class GoalVdLineExtraObservationStore {
         } catch (_) {
           // Missing timeline stays pending, never settle from FT alone.
         }
+        await prefs.setInt(_eventCursorKey, ids.last);
       }
     }
     return _serial(() async {
