@@ -6,6 +6,7 @@ import '../widgets/smartbet_league_market_reliability_panel.dart';
 
 import '../services/smartbet_analysis_history_store.dart';
 import '../services/goalvdline_fourth_brain_validation_service.dart';
+import '../services/goalvdline_four_engine_study.dart';
 import '../services/smartbet_market_intelligence_audit_service.dart';
 import '../services/smartbet_paired_calibration_service.dart';
 import '../services/smartbet_cross_market_audit_service.dart';
@@ -30,6 +31,10 @@ class _SmartBetLearningMonitorScreenState
   final _store = SmartBetAnalysisHistoryStore.instance;
 
   List<SmartBetAnalysisRecord> _records = [];
+  List<GoalVdLineFourEngineSnapshot> _fourEngineSnapshots = [];
+  String? _fourEngineError;
+  String? _fourEngineLeague;
+  String? _fourEngineMarket;
   SmartBetWalkForwardReport? _report;
   SmartBetShadowOutcomeReport? _shadowReport;
   SmartBetLearningGateReport? _gateReport;
@@ -56,9 +61,20 @@ class _SmartBetLearningMonitorScreenState
     try {
       await _store.initialize();
       await SmartBetAnalysisComparisonStore.instance.initialize();
+      List<GoalVdLineFourEngineSnapshot> snapshots = [];
+      String? studyError;
+      try {
+        snapshots = await GoalVdLineFourEngineStudy.instance.read();
+      } catch (_) {
+        studyError = 'Archivio confronto non leggibile; dati conservati.';
+      }
       if (!mounted) return;
       setState(() {
         _records = _store.records;
+        _fourEngineSnapshots = snapshots;
+        _fourEngineError = studyError;
+        _fourEngineLeague = null;
+        _fourEngineMarket = null;
         _loading = false;
       });
     } catch (e) {
@@ -413,6 +429,67 @@ class _SmartBetLearningMonitorScreenState
   String _number(double? value) =>
       value == null ? 'N/D' : value.toStringAsFixed(4);
 
+  Widget _fourEngineStudy() {
+    final report = GoalVdLineFourEngineStudy.instance.evaluate(
+      snapshots: _fourEngineSnapshots, outcomes: _records, asOf: DateTime.now());
+    String leagueKey(GoalVdLineFourEngineSegment s) => '${s.country} · ${s.league}';
+    final leagues = report.map(leagueKey).toSet().toList()..sort();
+    final markets = report.map((s) => s.market).toSet().toList()..sort();
+    final filtered = report.where((s) =>
+      (_fourEngineLeague == null || leagueKey(s) == _fourEngineLeague) &&
+      (_fourEngineMarket == null || s.market == _fourEngineMarket)).toList();
+    const names = ['SmartBet base', 'Diego base', 'Simulatore', 'Meta AI'];
+    return Card(
+      child: ExpansionTile(
+        key: const Key('b84-four-engine-history'),
+        title: const Text('Confronto storico dei quattro motori'),
+        subtitle: Text('${_fourEngineSnapshots.length} confronti salvati · ${report.length} segmenti verificati'),
+        childrenPadding: const EdgeInsets.all(14),
+        children: [
+          const Text('Stessa partita, stesso mercato, stessa previsione pre-match. '
+              'Il Simulatore condivide gli input; Brier più basso indica minore errore storico. '
+              'Lo studio è separato dalle selezioni ufficiali.'),
+          if (_fourEngineError != null) Text(_fourEngineError!),
+          if (report.isEmpty)
+            const Text('In attesa di partite con quattro stime e risultati verificati.')
+          else ...[
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: _fourEngineLeague,
+              decoration: const InputDecoration(labelText: 'Campionato'),
+              items: [
+                const DropdownMenuItem<String>(value: null, child: Text('Tutti')),
+                for (final l in leagues) DropdownMenuItem(value: l, child: Text(l, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) => setState(() => _fourEngineLeague = v),
+            ),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: _fourEngineMarket,
+              decoration: const InputDecoration(labelText: 'Mercato'),
+              items: [
+                const DropdownMenuItem<String>(value: null, child: Text('Tutti')),
+                for (final m in markets) DropdownMenuItem(value: m, child: Text(m)),
+              ],
+              onChanged: (v) => setState(() => _fourEngineMarket = v),
+            ),
+            for (final s in filtered.take(30)) ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('${leagueKey(s)} · ${s.market}'),
+              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${s.fixtures} partite · ${s.days} giornate · esito osservato ${(s.observedFrequency * 100).toStringAsFixed(1)}%'),
+                for (var i = 0; i < names.length; i++)
+                  Text('${names[i]}: Brier ${s.brier[i].toStringAsFixed(3)} · media ${(s.meanProbability[i] * 100).toStringAsFixed(1)}%'),
+                Text(s.researchSample ? 'Campione esplorativo' : 'Campione insufficiente per confronto affidabile'),
+              ]),
+            ),
+            if (filtered.length > 30) const Text('Filtra per campionato e mercato per consultare gli altri segmenti.'),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final metaAudit = const GoalVdLineFourthBrainValidationService().evaluate(
@@ -577,6 +654,7 @@ class _SmartBetLearningMonitorScreenState
 
                 const SmartBetSimulationMonitorPanel(),
                 const SmartBetSimulationLearningPanel(),
+                _fourEngineStudy(),
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
