@@ -101,13 +101,16 @@ class GoalVdLineExtraMarketsService {
   List<GoalVdLineExtraMarketEstimate> halfTimeScenarios(
     AnalysisResult analysis, {
     double firstHalfShare = 0.45,
+    double? awayFirstHalfShare,
     String? empiricalEvidence,
   }) {
     final home = analysis.expectedHomeGoals;
     final away = analysis.expectedAwayGoals;
+    final awayShare = awayFirstHalfShare ?? firstHalfShare;
     if (!home.isFinite || !away.isFinite || home <= 0 || away <= 0 ||
         home > 12 || away > 12 || !firstHalfShare.isFinite ||
-        firstHalfShare <= 0 || firstHalfShare >= 1) {
+        firstHalfShare <= 0 || firstHalfShare >= 1 ||
+        !awayShare.isFinite || awayShare <= 0 || awayShare >= 1) {
       return [
         for (final market in [...firstHalfMarkets, ...secondHalfMarkets])
           GoalVdLineExtraMarketEstimate(
@@ -119,8 +122,8 @@ class GoalVdLineExtraMarketsService {
       ];
     }
 
-    final first = _periodOneXTwo(home * firstHalfShare, away * firstHalfShare);
-    final second = _periodOneXTwo(home * (1 - firstHalfShare), away * (1 - firstHalfShare));
+    final first = _periodOneXTwo(home * firstHalfShare, away * awayShare);
+    final second = _periodOneXTwo(home * (1 - firstHalfShare), away * (1 - awayShare));
     return [
       for (var index = 0; index < 3; index++)
         GoalVdLineExtraMarketEstimate(
