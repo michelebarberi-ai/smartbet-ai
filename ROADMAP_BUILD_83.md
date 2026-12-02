@@ -70,3 +70,11 @@ Base: release/b82-testflight, commit 1e494c6aff403240ba060a62ddf4d276212c3e58, v
 - Esteso il pannello Analisi motori AI già usato nelle schede Crea Schedina e Combinazioni con confronto sullo stesso mercato, selettore dei mercati supportati e N/D quando manca una probabilità. Sintesi Meta calcolata sui genitori correnti (solo fixture coerente e prepartita), con pesi e divergenza; storico precedente resta distinto. Nessuna nuova rete o influenza sulle selezioni. Simulatore Poisson esistente, non ancora Monte Carlo minuto per minuto.
 - Nuovo ciclo QA richiesto. Rilascio subordinato a test verdi; nessuna modifica a release/b82-testflight o release/b81-testflight.
 - Restano aperti fluidità Crea Schedina, copertura, schede/quote e nuovi modelli; non dichiarare completata la roadmap.
+
+
+## Tranche successive — progressi, copertura e modello dei tempi
+- Implementate fasi post-audit esplicite (costruzione, Diego deduplicato, storico), contatori e misure dei tempi. Prestazioni reali ancora da misurare su iPhone.
+- Scansione osservativa per pagine da massimo 45 fixture, distribuite fra campionati, snapshot del calendario, stop su cooldown, riuso cache forme. Conteggi espliciti e graduatoria limitata alla pagina; consumo API da verificare.
+- Schede sperimentali compatte, ordine editoriale area/campionato/orario dopo il ranking, quote esatte non scadute dalla cache senza richieste automatiche.
+- Modello B83 dei tempi in shadow: distribuzione dei gol per campionato, da risultati HT/FT B82 verificati e disponibili prima della previsione. Deduplica fixture e scarta esiti discordanti; minimo 30 partite, 7 giorni UTC, 60 gol, regolarizzazione verso 45% con 40 pseudo-gol. Soglie di ricerca, non certificazione. Mostrato N/D senza dati. Il riferimento B82 resta visibile e decide l'ordine del campione; nuove osservazioni versionate e storico filtrabile per modello. Nessuna nuova richiesta per il modello, nessun effetto sul generatore ufficiale.
+- Aggiunti test su campione, duplicati, temporalità e versionamento. Restano da validare via CI; modello specifico per squadra e verifica prospettica a parità di fixture/mercato, filtro probabilità sperimentali, ottimizzazione effettiva, regressione completa e TestFlight ancora aperti. Nessuna promozione live.
