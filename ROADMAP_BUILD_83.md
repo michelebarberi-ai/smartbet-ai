@@ -34,6 +34,14 @@ Base: release/b82-testflight, commit 1e494c6aff403240ba060a62ddf4d276212c3e58, v
 - [ ] Confrontare ipotesi Poisson 45/55 della B82 con modelli empirici regolarizzati in shadow. Usare dati noti prima del kickoff, separazione temporale training/test, Brier e riferimento; niente promozione senza evidenza.
 - [ ] Conservare archivio B82, distinguere versione modello; mostrare N/D quando mancano dati. Nessuna modifica dei motori ufficiali o di Crea Schedina CORE.
 
+## 4a. Quattro motori — visibilità sperimentale
+- [ ] Esporre Simulatore AI (3°) e Meta AI (4°) come opzioni consultabili nell'analisi dei motori, accanto a SmartBet e Diego, mantenendo i primi due e il generatore ufficiale invariati.
+- [ ] Confrontare lo stesso mercato, fixture e periodo; mostrare N/D per mercati non supportati o dati insufficienti. Nessun fallback silenzioso e nessun confronto di probabilità su esiti diversi.
+- [ ] Simulatore: mostrare provenienza xG SmartBet/Diego, stime Poisson bivariate, sensibilità ±15% degli xG (non intervallo di confidenza) e natura dipendente/non calibrata. Riutilizzare input già disponibili, senza nuove richieste di rete per il simulatore.
+- [ ] Meta AI: mostrare contributi/pesi, scostamento tra SmartBet e Diego (>=20 punti = divergenza), evidenza storica e limite ai mercati attualmente supportati (1/X/2, GOAL/NO GOAL, O/U 2.5). Simulatore usa parte del peso del motore sorgente, non terzo voto indipendente.
+- [ ] Visibilità e consultazione non equivalgono a promozione live: mantenere modalità shadow, registrazione pre-kickoff e confronti storici su fixture/mercati identici. Nessuna influenza su Crea Schedina, ranking ufficiale o pesi live finché non validati e autorizzati separatamente.
+- [ ] Verificare UI su iPhone, dati mancanti, origine condivisa, divergenza, compatibilità storico, regressione dei due motori ufficiali e budget di elaborazione. Nessuna percentuale inventata.
+
 ## 5. Punti aperti ereditati dalla B82
 - [ ] Verificare su iPhone quote effettive e cronologia gol, revisione e archivi personali, notifiche riepilogo a telefono bloccato, consenso e sync Neon.
 - [ ] Speciali Gol primo gol/minuto: raccogliere timeline reali e valutare modello prospettico; frequenze descrittive non sostituiscono probabilità match-specifiche. Restano N/D finché manca evidenza.
