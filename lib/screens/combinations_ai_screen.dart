@@ -8,6 +8,7 @@ import '../services/goalvdline_extra_markets_service.dart';
 import '../services/goalvdline_extra_goal_catalog.dart';
 import '../services/goalvdline_extra_market_groups.dart';
 import '../services/goalvdline_extra_observation_store.dart';
+import '../services/api_rate_limiter.dart';
 import 'goalvdline_extra_history_screen.dart';
 import '../services/goalvdline_market_opportunity_service.dart';
 import 'package:share_plus/share_plus.dart';
@@ -285,6 +286,21 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   // system slips, sharing, saved personal coupons or AI accuracy metrics.
   final List<_SpecialMarketObservation> _specialMarketObservations = [];
   bool _extraQuoteLookupRunning = false;
+  static const int _observationPageSize = 45;
+  int _observationEligible = 0;
+  int _observationOffset = 0;
+  int _observationNumeric = 0;
+  bool _observationCooldown = false;
+  String? _observationScope;
+
+  String get _currentObservationScope {
+    final competitions = _selectedCompetitionKeys.toList()..sort();
+    return [
+      _period, _customPeriod, _italyScheduleOnly, competitions.join(','),
+      _selectedMarkets.join(','), _allExtraMarketFamily, _allExtraGroupId,
+      _topCount,
+    ].join('|');
+  }
   bool get _isSpecialSelected =>
       _allExtraMarketFamily != null ||
       _selectedMarkets.any(GoalVdLineExtraMarketsService.isExtraMarket);
@@ -2290,7 +2306,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
 
   /// Observation-only: a single market or every market in one chosen family.
   /// No prices, coupon creation, learning registration or official rankings.
-  Future<void> _findObservationalMarkets() async {
+  Future<void> _findObservationalMarkets({int offset = 0}) async {
     if (_loading) return;
     final family = _allExtraMarketFamily;
     final comparesAll = family != null;
@@ -2311,8 +2327,15 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         GoalVdLineExtraMarketsService.marketFamilies[f]!
             .contains(chosenMarkets.first))) return;
     const extraService = GoalVdLineExtraMarketsService();
+    final scope = _currentObservationScope;
+    final timer = Stopwatch()..start();
 
     setState(() {
+      _observationScope = scope;
+      _observationEligible = 0;
+      _observationOffset = 0;
+      _observationNumeric = 0;
+      _observationCooldown = false;
       _loading = true;
       _checkingOdds = false;
       _processed = 0;
@@ -2332,20 +2355,36 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             'Nessuna partita futura compatibile con i filtri selezionati.');
         return;
       }
-      // Keep the previous bounded API budget. More coverage requires a
-      // separate cached/pre-filtered scan, not unbounded requests.
-      final count = math.min(
-          matches.length, math.min(24, math.max(10, _topCount * 2)));
-      setState(() => _total = count);
+      // Bounded page across competitions, using the existing team form cache.
+      final unique = <int, MatchModel>{
+        for (final match in matches) match.fixtureId: match,
+      }.values.toList();
+      final ordered = const SmartBetAutoFixtureSelectionService()
+          .diversifiedPreliminary<MatchModel>(
+            candidates: unique,
+            competitionKeyOf: CompetitionFilterSheet.keyFor,
+            limit: unique.length,
+          );
+      final start = offset >= 0 && offset < ordered.length ? offset : 0;
+      final page = ordered.skip(start).take(_observationPageSize).toList();
+      final eventOnly = chosenMarkets.every((market) =>
+          market.startsWith('PRIMO GOL ') ||
+          market.startsWith('MINUTO PRIMO GOL '));
+      setState(() {
+        _observationEligible = ordered.length;
+        _observationOffset = start;
+        _total = page.length;
+      });
       final observations = <_SpecialMarketObservation>[];
       final archive = <GoalVdLineExtraObservation>[];
 
-      for (final match in matches.take(count)) {
+      for (final match in page) {
         if (!mounted) return;
+        if (!eventOnly && ApiRateLimiter.isCoolingDown) {
+          setState(() => _observationCooldown = true);
+          break;
+        }
         try {
-          final eventOnly = chosenMarkets.every((market) =>
-              market.startsWith('PRIMO GOL ') ||
-              market.startsWith('MINUTO PRIMO GOL '));
           final List<GoalVdLineExtraMarketEstimate> estimates;
           if (eventOnly) {
             // No statistical model for these events: do not spend API quota.
@@ -2381,7 +2420,13 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           debugPrint('B81 observation skipped ${match.fixtureId}: $error');
           _errors++;
         }
-        if (mounted) setState(() => _processed++);
+        if (mounted) {
+          setState(() => _processed++);
+          if (!eventOnly && ApiRateLimiter.isCoolingDown) {
+            setState(() => _observationCooldown = true);
+            break;
+          }
+        }
       }
       // Save every numeric pre-kickoff observation, not just displayed picks.
       // A failure is disclosed without losing the statistical comparison.
@@ -2401,9 +2446,17 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       observations.sort((a, b) => (b.probabilityPercent ?? -1)
           .compareTo(a.probabilityPercent ?? -1));
       if (!mounted) return;
-      setState(() => _specialMarketObservations
-        ..clear()
-        ..addAll(observations.take(_topCount)));
+      setState(() {
+        _observationNumeric = observations
+            .where((item) => item.probabilityPercent != null).length;
+        _specialMarketObservations
+          ..clear()
+          ..addAll(observations.take(_topCount));
+      });
+      debugPrint('B83 observation: eligible=$_observationEligible '
+          'offset=$_observationOffset examined=$_processed '
+          'numeric=$_observationNumeric errors=$_errors '
+          'cooldown=$_observationCooldown ms=${timer.elapsedMilliseconds}');
     } catch (error) {
       if (mounted) {
         setState(() => _errorMessage =
@@ -5905,8 +5958,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
 
             if (_isSpecialSelected)
               const Text(
-                'Ricerca esplorativa: fino a 24 partite per scansione, '
-                'confronto limitato al campione analizzato. '
+                'Ricerca esplorativa: fino a 45 partite per pagina, '
+                'distribuite fra campionati. Confronto limitato alla pagina. '
                 'I filtri delle previsioni ufficiali non si applicano.',
                 style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
               )
@@ -6371,6 +6424,39 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             ),
           ],
 
+          if (_isSpecialSelected && !_loading &&
+              _observationScope == _currentObservationScope &&
+              _observationEligible > 0) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Partite eleggibili: $_observationEligible · '
+              'Esaminate nella pagina: $_processed/$_total · '
+              'Con stime: $_observationNumeric · '
+              'Risultati mostrati: ${_specialMarketObservations.length}',
+              style: const TextStyle(color: Colors.white70, fontSize: 11),
+            ),
+            if (_observationCooldown)
+              const Text(
+                'Scansione interrotta per limite del provider. '
+                'Ripetere dopo la pausa.',
+                style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
+              ),
+            if (_observationOffset > 0 ||
+                _observationOffset + _total < _observationEligible)
+              const Text(
+                'Copertura parziale: ogni pagina mostra i propri risultati, '
+                'non una classifica dell’intero calendario.',
+                style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
+              ),
+            if (!_observationCooldown &&
+                _observationOffset + _total < _observationEligible)
+              OutlinedButton(
+                onPressed: () => _findObservationalMarkets(
+                  offset: _observationOffset + _total,
+                ),
+                child: const Text('Analizza la pagina successiva'),
+              ),
+          ],
           _specialObservationResults(),
           const SizedBox(height: 14),
 
