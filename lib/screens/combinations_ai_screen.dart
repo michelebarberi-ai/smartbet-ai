@@ -8,6 +8,7 @@ import '../services/goalvdline_extra_markets_service.dart';
 import '../services/goalvdline_extra_goal_catalog.dart';
 import '../services/goalvdline_extra_market_groups.dart';
 import '../services/goalvdline_extra_observation_store.dart';
+import '../services/goalvdline_half_time_research.dart';
 import '../services/api_rate_limiter.dart';
 import 'goalvdline_extra_history_screen.dart';
 import '../services/goalvdline_market_opportunity_service.dart';
@@ -67,11 +68,13 @@ class _SpecialMarketObservation {
   final MatchModel match;
   final List<GoalVdLineExtraMarketEstimate> estimates;
   final bool comparesAll;
+  final List<GoalVdLineExtraMarketEstimate> shadowEstimates;
 
   const _SpecialMarketObservation({
     required this.match,
     required this.estimates,
     required this.comparesAll,
+    this.shadowEstimates = const [],
   });
 
   GoalVdLineExtraMarketEstimate get leading => estimates.first;
@@ -2386,6 +2389,14 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       });
       final observations = <_SpecialMarketObservation>[];
       final archive = <GoalVdLineExtraObservation>[];
+      List<GoalVdLineExtraObservation> researchHistory = const [];
+      if (isHalf) {
+        try {
+          researchHistory = await GoalVdLineExtraObservationStore.instance.read();
+        } catch (error) {
+          debugPrint('B83 half-time research history unavailable: $error');
+        }
+      }
 
       for (final match in page) {
         if (!mounted) return;
@@ -2403,6 +2414,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         }
         try {
           final List<GoalVdLineExtraMarketEstimate> estimates;
+          List<GoalVdLineExtraMarketEstimate> shadowEstimates = const [];
           if (eventOnly) {
             // No statistical model for these events: do not spend API quota.
             estimates = [
@@ -2418,6 +2430,18 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     .where((value) => chosenMarkets.contains(value.market))
                     .toList()
                 : extraService.goalScenarios(analysis, chosenMarkets);
+            if (isHalf) {
+              final profile = const GoalVdLineHalfTimeResearch().profile(
+                researchHistory, leagueId: match.leagueId,
+                fixtureId: match.fixtureId, asOf: DateTime.now(),
+              );
+              if (profile != null) {
+                shadowEstimates = extraService.halfTimeScenarios(
+                  analysis, firstHalfShare: profile.firstHalfShare,
+                  empiricalEvidence: profile.evidence,
+                ).where((value) => chosenMarkets.contains(value.market)).toList();
+              }
+            }
           }
           if (comparesAll) {
             estimates.sort((a, b) => (b.probabilityPercent ?? -1)
@@ -2427,10 +2451,15 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             archive.addAll(GoalVdLineExtraObservation.capture(
               match, estimates, recordedAt: DateTime.now(),
             ));
+            archive.addAll(GoalVdLineExtraObservation.capture(
+              match, shadowEstimates, recordedAt: DateTime.now(),
+              version: GoalVdLineExtraObservation.empiricalHalfVersion,
+            ));
             observations.add(_SpecialMarketObservation(
               match: match,
               estimates: estimates,
               comparesAll: comparesAll,
+              shadowEstimates: shadowEstimates,
             ));
           }
         } catch (error) {
@@ -4457,6 +4486,16 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     return time != 0 ? time : x.fixtureId.compareTo(y.fixtureId);
   }
 
+  String _shadowHalfLabel(_SpecialMarketObservation item, String market) {
+    for (final estimate in item.shadowEstimates) {
+      if (estimate.market != market) continue;
+      final probability = estimate.probabilityPercent;
+      return probability == null ? 'Modello campionato: N/D'
+          : 'Modello campionato: ${probability.toStringAsFixed(1)}%*';
+    }
+    return 'Modello campionato: N/D (campione insufficiente)';
+  }
+
   String _cachedObservationQuote(MatchModel match, String market) {
     final now = DateTime.now();
     final kickoff = DateTime.tryParse(match.date);
@@ -4569,6 +4608,10 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       ),
                     ],
                   ),
+                  if (item.leading.market.startsWith('1T ') ||
+                      item.leading.market.startsWith('2T '))
+                    Text(_shadowHalfLabel(item, item.leading.market),
+                      style: const TextStyle(color: Colors.white70, fontSize: 10)),
                   Text(_cachedObservationQuote(item.match, item.leading.market),
                       style: const TextStyle(
                         color: Colors.white70, fontSize: 10)),
@@ -4579,6 +4622,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       title: const Text('Dettagli della stima',
                           style: TextStyle(fontSize: 11)),
                       children: [
+                        if (item.shadowEstimates.isNotEmpty)
+                          Text(item.shadowEstimates.first.evidence),
                         Text(item.leading.evidence,
                             style: const TextStyle(
                               color: Colors.white60, fontSize: 10)),
@@ -4593,6 +4638,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       ? 'Verifica in corso…' : 'Consulta quote del feed'),
                 ),
                 if (item.comparesAll) ...[
+                  if (item.shadowEstimates.isNotEmpty)
+                    Text(item.shadowEstimates.first.evidence,
+                      style: const TextStyle(color: Colors.white54, fontSize: 10)),
                   const SizedBox(height: 7),
                   Theme(
                     data: Theme.of(context).copyWith(
@@ -4625,6 +4673,11 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                                     Text(_cachedObservationQuote(item.match, estimate.market),
                                       style: const TextStyle(
                                         color: Colors.white54, fontSize: 10)),
+                                    if (estimate.market.startsWith('1T ') ||
+                                        estimate.market.startsWith('2T '))
+                                      Text(_shadowHalfLabel(item, estimate.market),
+                                        style: const TextStyle(
+                                          color: Colors.white70, fontSize: 10)),
                                     Text(estimate.evidence,
                                       style: const TextStyle(
                                         color: Colors.white54, fontSize: 10)),
