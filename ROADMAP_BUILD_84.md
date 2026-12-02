@@ -12,3 +12,8 @@ Base stabile: release/b83-testflight, f21536c9b373e32f79a44fa570beed7fb5f6de35. 
 ## Priorità 3 — UX e affidabilità
 - [ ] Ordine in tutte le sezioni, prestazioni Crea Schedina su iPhone, filtri, storico e notifiche, apprendimento campionato/squadra.
 - [ ] Regressione Flutter/backend, compilazione iOS non firmata, poi candidata numerata e autorizzazione esplicita TestFlight. Nessuna spesa o modifica server. 
+
+## Tranche 2 — pannello compatto
+- Implementate quattro schede espandibili, sintesi corrente per ciascun motore, cataloghi separati, confronto sullo stesso mercato sempre accessibile, dettagli Meta e Simulatore a richiesta. Quote e selezioni ufficiali invariati.
+- Il vecchio raffronto è accessibile come dettaglio Auditor nel pannello condiviso di Crea Schedina e Combinazioni; conservato il widget originale e lo stato di controllo locale. Nessuna cancellazione dei dati.
+- Prima CI 46931601175: backend verde, Flutter due test falliti (etichetta duplicata e fixture sintetica Diego senza O/U1.5). Aggiornate le verifiche di espansione, indisponibilità e acquisizione di 12 mercati locali per ciascun motore sperimentale, con sync centrale ancora limitato ai 7 precedenti. Nuova CI necessaria; non dichiarare risolti finché verde. Restano aperti test dispositivo e confronti storici dei quattro motori.
