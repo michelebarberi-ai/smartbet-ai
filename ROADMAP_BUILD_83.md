@@ -82,3 +82,8 @@ Base: release/b82-testflight, commit 1e494c6aff403240ba060a62ddf4d276212c3e58, v
 ## Tranche — modello per squadra e sede
 - Aggiunti ID casa/ospite opzionali alle nuove osservazioni; vecchi record leggibili, senza attribuzione retroattiva. Modello B83_TEAM_VENUE_HALF_V1 separato: usa soltanto esiti verificati B82 dello stesso campionato e disponibili prima della previsione; distingue casa/trasferta e combina gol fatti e concessi, con deduplica della fixture. Minimo 5 partite per ruolo e 10 gol per direzione, prior campionato o 45% e 30 pseudo-gol. N/D finché manca copertura. Nessuna nuova richiesta API; nessun uso live.
 - Schede confrontano baseline, campionato e squadre sullo stesso mercato; storico selezionabile per versione. Test aggiunti, non ancora eseguiti. Dati vecchi privi di ID non possono alimentare il modello squadra. Resta necessaria validazione prospettica su campione comparabile.
+
+## Tranche — filtro sperimentale e riduzione elaborazioni ripetute
+- Filtro locale sulla probabilità Poisson di riferimento (Tutte, 40/50/60/70/80%), N/D esclusi se attivo, nessuna modifica alle stime o al campione archiviato. Cambio soglia sulla pagina già analizzata senza rete; confronto shadow e ordine editoriale conservati. Test widget aggiunto.
+- Storico indicizzato per campionato una volta per pagina, profilo campionato riutilizzato e tutte le fixture target escluse preventivamente dalla ricerca storica. Snapshot temporale comune. Nessuna modifica alle selezioni ufficiali. Riduzione del lavoro ripetuto implementata, non misurata; latenza complessiva Crea Schedina, consumo API e validazione iPhone ancora da verificare.
+- Nessun rilascio; completare la validazione automatica su un commit finale stabile prima di ulteriori modifiche.
