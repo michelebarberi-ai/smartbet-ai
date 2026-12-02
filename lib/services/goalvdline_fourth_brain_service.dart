@@ -72,6 +72,22 @@ class GoalVdLineFourthBrainService {
     '1', 'X', '2', 'GOAL', 'NO GOAL', 'OVER 2.5', 'UNDER 2.5',
   ];
 
+  // The added markets share exactly the same event definitions and
+  // can be settled from the verified full-time score.
+  static const expandedMarkets = <String>[
+    ...markets, '1X', 'X2', '12', 'OVER 1.5', 'UNDER 1.5',
+  ];
+
+  static void _addDoubleChance(Map<String, double> result, List<double> triple) {
+    if (!_fullDistribution(triple)) return;
+    final sum = triple.reduce((a, b) => a + b);
+    result.addAll({
+      '1X': (triple[0] + triple[1]) / sum,
+      'X2': (triple[1] + triple[2]) / sum,
+      '12': (triple[0] + triple[2]) / sum,
+    });
+  }
+
   static const double _simulatorFractionOfParent = 0.25;
   static const double _divergenceThreshold = 0.20;
   static const String modelVersion = 'META_B67_V1';
@@ -85,7 +101,7 @@ class GoalVdLineFourthBrainService {
       numbers.reduce((a, b) => a + b) <= 1.02;
 
   /// No value is manufactured when a data family is absent or contradictory.
-  static Map<String, double> smartBetMarkets(AnalysisResult analysis) {
+  static Map<String, double> smartBetMarkets(AnalysisResult analysis, {bool expanded = false}) {
     if (analysis.smartScore <= 0) return const {};
     final result = <String, double>{};
     final triple = [
@@ -106,10 +122,18 @@ class GoalVdLineFourthBrainService {
     if (_fullDistribution(totals)) {
       result.addAll({'OVER 2.5': totals[0], 'UNDER 2.5': totals[1]});
     }
+    if (expanded) {
+      _addDoubleChance(result, triple);
+      final totals15 = [analysis.over15Probability / 100.0,
+        analysis.under15Probability / 100.0];
+      if (_fullDistribution(totals15)) {
+        result.addAll({'OVER 1.5': totals15[0], 'UNDER 1.5': totals15[1]});
+      }
+    }
     return result;
   }
 
-  static Map<String, double> diegoMarkets(DiegoAiAnalysis analysis) {
+  static Map<String, double> diegoMarkets(DiegoAiAnalysis analysis, {bool expanded = false}) {
     final result = <String, double>{};
     final triple = [analysis.homeProbability, analysis.drawProbability,
       analysis.awayProbability];
@@ -124,13 +148,20 @@ class GoalVdLineFourthBrainService {
     if (_fullDistribution(totals)) {
       result.addAll({'OVER 2.5': totals[0], 'UNDER 2.5': totals[1]});
     }
+    if (expanded) {
+      _addDoubleChance(result, triple);
+      final totals15 = [analysis.over15Probability, analysis.under15Probability];
+      if (_fullDistribution(totals15)) {
+        result.addAll({'OVER 1.5': totals15[0], 'UNDER 1.5': totals15[1]});
+      }
+    }
     return result;
   }
 
-  static Map<String, double> simulatorMarkets(GoalVdLineThirdBrainReport? report) {
+  static Map<String, double> simulatorMarkets(GoalVdLineThirdBrainReport? report, {bool expanded = false}) {
     if (report == null) return const {};
     final result = <String, double>{};
-    for (final market in markets) {
+    for (final market in expanded ? expandedMarkets : markets) {
       final probability = report.forMarket(market)?.probability;
       if (_valid(probability)) result[market] = probability!;
     }
@@ -147,6 +178,7 @@ class GoalVdLineFourthBrainService {
     required Map<String, double> diego,
     Map<String, double> simulator = const {},
     String? simulatorInputSource,
+    bool expanded = false,
     Iterable<SmartBetAnalysisRecord> historicalRecords =
         const <SmartBetAnalysisRecord>[],
   }) {
@@ -179,7 +211,7 @@ class GoalVdLineFourthBrainService {
             records: history, asOf: clock);
 
     final results = <GoalVdLineFourthBrainForecast>[];
-    for (final market in markets) {
+    for (final market in expanded ? expandedMarkets : markets) {
       final smartP = smartBet[market], diegoP = diego[market];
       if (!_valid(smartP) || !_valid(diegoP)) continue;
 
@@ -280,6 +312,7 @@ class GoalVdLineFourthBrainService {
     required AnalysisResult smartBet,
     required DiegoAiAnalysis? diego,
     required DateTime asOf,
+    bool expanded = false,
     Iterable<SmartBetAnalysisRecord> historicalRecords =
         const <SmartBetAnalysisRecord>[],
   }) {
@@ -302,9 +335,10 @@ class GoalVdLineFourthBrainService {
       league: match.league,
       kickoffAt: kickoff,
       asOf: asOf,
-      smartBet: smartBetMarkets(smartBet),
-      diego: diegoMarkets(diego),
-      simulator: simulatorMarkets(sim),
+      smartBet: smartBetMarkets(smartBet, expanded: expanded),
+      diego: diegoMarkets(diego, expanded: expanded),
+      simulator: simulatorMarkets(sim, expanded: expanded),
+      expanded: expanded,
       // Explicitly preserve dependence: xG from SmartBet or Diego.
       simulatorInputSource: sim == null ? null :
           sim.sharesDiegoInputs ? 'diego' : 'smartBet',
@@ -321,11 +355,12 @@ class GoalVdLineFourthBrainService {
     required DiegoAiAnalysis? diego,
     required SmartBetAnalysisSource source,
     DateTime? recordedAt,
+    bool expanded = false,
   }) async {
     final now = (recordedAt ?? DateTime.now()).toUtc();
     final report = evaluateEngines(
       match: match, smartBet: smartBet, diego: diego,
-      asOf: now, historicalRecords: store.records,
+      asOf: now, historicalRecords: store.records, expanded: expanded,
     );
     if (report.forecasts.isEmpty) return const [];
 
