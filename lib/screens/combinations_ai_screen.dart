@@ -291,6 +291,18 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   // B79: informational scenarios ONLY. Never included in _results,
   // system slips, sharing, saved personal coupons or AI accuracy metrics.
   final List<_SpecialMarketObservation> _specialMarketObservations = [];
+  final List<_SpecialMarketObservation> _observationPageResults = [];
+  int _minimumObservationProbability = 0;
+
+  void _applyObservationFilter() {
+    _specialMarketObservations
+      ..clear()
+      ..addAll(_observationPageResults.where((item) {
+        final p = item.probabilityPercent;
+        return _minimumObservationProbability == 0 ||
+            (p != null && p.isFinite && p >= _minimumObservationProbability);
+      }).take(_topCount));
+  }
   bool _extraQuoteLookupRunning = false;
   static const int _observationPageSize = 45;
   int _observationEligible = 0;
@@ -2346,6 +2358,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       _observationOffset = 0;
       _observationNumeric = 0;
       _observationCooldown = false;
+      _observationPageResults.clear();
       _loading = true;
       _checkingOdds = false;
       _processed = 0;
@@ -2401,6 +2414,12 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         }
       }
 
+      final researchAsOf = DateTime.now();
+      final researchByLeague = <int, List<GoalVdLineExtraObservation>>{};
+      for (final record in researchHistory) {
+        (researchByLeague[record.leagueId] ??= []).add(record);
+      }
+      final leagueProfiles = <int, GoalVdLineHalfTimeProfile?>{};
       for (final match in page) {
         if (!mounted) return;
         // A previously eligible fixture may have kicked off between pages.
@@ -2435,10 +2454,14 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     .toList()
                 : extraService.goalScenarios(analysis, chosenMarkets);
             if (isHalf) {
-              final profile = const GoalVdLineHalfTimeResearch().profile(
-                researchHistory, leagueId: match.leagueId,
-                fixtureId: match.fixtureId, asOf: DateTime.now(),
-              );
+              final leagueHistory = researchByLeague[match.leagueId] ?? const <GoalVdLineExtraObservation>[];
+              // Every eligible target is still pre-match at researchAsOf;
+              // verified training outcomes predate that snapshot.
+              final profile = leagueProfiles.putIfAbsent(match.leagueId, () =>
+                  const GoalVdLineHalfTimeResearch().profile(
+                    leagueHistory, leagueId: match.leagueId,
+                    fixtureId: match.fixtureId, asOf: researchAsOf,
+                  ));
               if (profile != null) {
                 shadowEstimates = extraService.halfTimeScenarios(
                   analysis, firstHalfShare: profile.firstHalfShare,
@@ -2446,9 +2469,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 ).where((value) => chosenMarkets.contains(value.market)).toList();
               }
               final team = const GoalVdLineTeamHalfResearch().profile(
-                researchHistory, homeId: match.homeTeamId, awayId: match.awayTeamId,
+                leagueHistory, homeId: match.homeTeamId, awayId: match.awayTeamId,
                 fixtureId: match.fixtureId, leagueId: match.leagueId,
-                asOf: DateTime.now(), prior: profile?.firstHalfShare ?? 0.45,
+                asOf: researchAsOf, prior: profile?.firstHalfShare ?? 0.45,
               );
               if (team != null) {
                 teamEstimates = extraService.halfTimeScenarios(
@@ -2515,9 +2538,10 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       setState(() {
         _observationNumeric = observations
             .where((item) => item.probabilityPercent != null).length;
-        _specialMarketObservations
+        _observationPageResults
           ..clear()
-          ..addAll(observations.take(_topCount));
+          ..addAll(observations);
+        _applyObservationFilter();
       });
       debugPrint('B83 observation: eligible=$_observationEligible '
           'offset=$_observationOffset examined=$_processed '
@@ -4553,6 +4577,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
 
   Widget _specialObservationResults() {
     if (_loading || !_isSpecialSelected ||
+        _observationScope != _currentObservationScope ||
         _specialMarketObservations.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -6125,14 +6150,36 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           if (!_xPremiumEnabled && !_multiMarketRankingEnabled) ...[
             const SizedBox(height: 20),
 
-            if (_isSpecialSelected)
+            if (_isSpecialSelected) ...[
               const Text(
                 'Ricerca esplorativa: fino a 45 partite per pagina, '
                 'distribuite fra campionati. Confronto limitato alla pagina. '
                 'I filtri delle previsioni ufficiali non si applicano.',
                 style: TextStyle(color: Colors.orangeAccent, fontSize: 11),
-              )
-            else ...[
+              ),
+              const SizedBox(height: 12),
+              const Text('STIMA SPERIMENTALE MINIMA',
+                style: TextStyle(color: Colors.white70, fontSize: 12,
+                    fontWeight: FontWeight.bold)),
+              Wrap(spacing: 6, runSpacing: 4, children: [
+                for (final minimum in [0, 40, 50, 60, 70, 80])
+                  ChoiceChip(
+                    key: ValueKey('b83-observation-min-$minimum'),
+                    label: Text(minimum == 0 ? 'Tutte' : '≥ $minimum%'),
+                    selected: _minimumObservationProbability == minimum,
+                    onSelected: _loading ? null : (_) => setState(() {
+                      _minimumObservationProbability = minimum;
+                      if (_observationScope == _currentObservationScope) {
+                        _applyObservationFilter();
+                      }
+                    }),
+                  ),
+              ]),
+              const Text('Filtro sulla stima Poisson di riferimento. '
+                'N/D esclusi se attivo; i modelli in shadow restano confrontabili. '
+                'Non indica affidabilità verificata.',
+                style: TextStyle(color: Colors.white54, fontSize: 11)),
+            ] else ...[
             const Text(
               'SMARTSCORE MINIMO',
               style: TextStyle(
@@ -6604,6 +6651,11 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               'Risultati mostrati: ${_specialMarketObservations.length}',
               style: const TextStyle(color: Colors.white70, fontSize: 11),
             ),
+            if (_minimumObservationProbability > 0 &&
+                _specialMarketObservations.isEmpty)
+              Text('Nessuna stima della pagina raggiunge '
+                  '$_minimumObservationProbability%.',
+                style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
             if (_observationCooldown)
               const Text(
                 'Scansione interrotta per limite del provider. '
