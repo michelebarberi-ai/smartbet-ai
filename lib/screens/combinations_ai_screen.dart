@@ -6208,7 +6208,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                   ),
               ]),
               const Text('Filtro sulla stima sperimentale di riferimento. '
-                'N/D esclusi se attivo; i modelli in shadow restano confrontabili. '
+                'Stime N/D non mostrate; i modelli in shadow restano confrontabili. '
                 'Non indica affidabilità verificata.',
                 style: TextStyle(color: Colors.white54, fontSize: 11)),
             ] else ...[
@@ -6692,7 +6692,10 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               if (_observationNeedsTimeline)
                 OutlinedButton.icon(
                   onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const GoalVdLineEventStudyScreen())),
+                    builder: (_) => GoalVdLineEventStudyScreen(availableLeagues: {
+                      for (final m in _observationSnapshot)
+                        if (m.leagueId > 0) m.leagueId: '${m.country} · ${m.league}',
+                    }))),
                   icon: const Icon(Icons.timeline), label: const Text('Studio cronologia gol')),
             ] else if (_minimumObservationProbability > 0 &&
                 _specialMarketObservations.isEmpty)
