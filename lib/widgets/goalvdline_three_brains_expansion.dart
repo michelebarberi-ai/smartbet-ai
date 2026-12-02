@@ -79,7 +79,10 @@ class _GoalVdLineThreeBrainsExpansionState
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: color.withValues(alpha: 0.30)),
       ),
-      child: ExpansionTile(
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(12),
+        child: ExpansionTile(
         key: Key('b84-engine-$engine'),
         tilePadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
         childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -102,6 +105,7 @@ class _GoalVdLineThreeBrainsExpansionState
           for (final entry in ranked)
             _readout(_market(entry.key), _pct(entry.value), color: color),
         ],
+        ),
       ),
     );
   }
