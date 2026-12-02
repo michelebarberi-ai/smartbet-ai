@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/analysis_result.dart';
 import '../services/dual_engine_analysis_service.dart';
 import '../services/goalvdline_third_brain_service.dart';
+import '../services/goalvdline_fourth_brain_service.dart';
 import '../services/smartbet_analysis_history_store.dart';
 
 /// Scheda diagnostica, chiusa inizialmente, riutilizzata in Schedina
@@ -31,6 +32,7 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
 class _GoalVdLineThreeBrainsExpansionState
     extends State<GoalVdLineThreeBrainsExpansion> {
   bool _expanded = false;
+  String? _comparisonMarket;
 
   String _pct(double value) =>
       '${(value * 100).toStringAsFixed(1).replaceAll('.', ',')}%';
@@ -72,7 +74,9 @@ class _GoalVdLineThreeBrainsExpansionState
   Widget _buildContents() {
     final smart = widget.smartBet;
     final dual = widget.dual;
-    final diego = dual?.diego;
+    final candidateDiego = dual?.diego;
+    final diego = candidateDiego?.match.fixtureId == widget.fixtureId
+        ? candidateDiego : null;
     final smartValid = smart.smartScore > 0;
     final smartProbability = widget.selectedProbability;
 
@@ -103,6 +107,30 @@ class _GoalVdLineThreeBrainsExpansionState
         break;
       }
     }
+
+    // Compare the same canonical outcome across the four engines.
+    // Recompute the fourth estimate from current parents, never reuse a
+    // stored shadow record as a current forecast.
+    final selected = normalizeAnalysisMarket(widget.selectedMarket);
+    final comparisonMarket = _comparisonMarket ?? selected;
+    final currentMeta = diego == null ? null :
+        const GoalVdLineFourthBrainService().evaluateEngines(
+          match: diego.match, smartBet: smart, diego: diego,
+          asOf: DateTime.now(),
+          historicalRecords: SmartBetAnalysisHistoryStore.instance.records,
+        );
+    GoalVdLineFourthBrainForecast? meta;
+    for (final forecast in currentMeta?.forecasts ??
+        const <GoalVdLineFourthBrainForecast>[]) {
+      if (forecast.market == comparisonMarket) {
+        meta = forecast;
+        break;
+      }
+    }
+    final simulatorSame = simulation?.forMarket(comparisonMarket);
+    final smartSame = GoalVdLineFourthBrainService.smartBetMarkets(smart)[comparisonMarket];
+    final diegoSame = diego == null ? null :
+        GoalVdLineFourthBrainService.diegoMarkets(diego)[comparisonMarket];
 
     final choices = simulation?.markets
         .where((item) => _ordinaryMarkets.contains(item.market))
@@ -176,6 +204,49 @@ class _GoalVdLineThreeBrainsExpansionState
               style: TextStyle(color: Colors.amberAccent, fontSize: 10),
             ),
           ],
+          const Divider(color: Colors.white12),
+          const Text('Confronto 4 motori · stesso mercato',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+          const SizedBox(height: 6),
+          DropdownButton<String>(
+            key: const Key('b83-four-engine-market'),
+            isExpanded: true,
+            value: comparisonMarket,
+            dropdownColor: const Color(0xFF1F2937),
+            style: const TextStyle(color: Colors.white, fontSize: 12),
+            items: [
+              for (final market in {selected, ...GoalVdLineFourthBrainService.markets})
+                DropdownMenuItem(value: market, child: Text(_market(market))),
+            ],
+            onChanged: (value) => setState(() => _comparisonMarket = value),
+          ),
+          _readout('1° SmartBet', _market(comparisonMarket),
+              smartSame == null ? 'N/D' : _pct(smartSame)),
+          _readout('2° Diego', _market(comparisonMarket),
+              diegoSame == null ? 'N/D' : _pct(diegoSame)),
+          _readout('3° Simulatore', _market(comparisonMarket),
+              simulatorSame == null ? 'N/D' : _pct(simulatorSame.probability)),
+          _readout('4° Meta', _market(comparisonMarket),
+              meta == null ? 'N/D' : _pct(meta.probability)),
+          if (meta != null) ...[
+            Text('Pesi: SmartBet ${_pct(meta.smartBetWeight)} · '
+                'Diego ${_pct(meta.diegoWeight)} · Simulatore ${_pct(meta.simulatorWeight)}',
+                style: const TextStyle(color: Colors.white70, fontSize: 10)),
+            Text('Scostamento SmartBet/Diego: ${meta.disagreementPoints.toStringAsFixed(1)} punti'
+                '${meta.status == GoalVdLineFourthBrainStatus.divergentShadow ? ' · DIVERGENZA' : ''}',
+                style: const TextStyle(color: Colors.amberAccent, fontSize: 10)),
+            Text(meta.evidenceQualified
+                ? 'Pesi storici esplorativi, non convalida live.'
+                : 'Pesi di base: storico qualificato non disponibile.',
+                style: const TextStyle(color: Colors.white54, fontSize: 10)),
+          ] else
+            const Text('Sintesi corrente non disponibile per questo mercato o per questa partita.',
+                style: TextStyle(color: Colors.white54, fontSize: 10)),
+          if (simulation != null)
+            Text('Simulatore: input condivisi con ${simulation.inputSource}; non indipendente.',
+                style: const TextStyle(color: Colors.amberAccent, fontSize: 10)),
+          const Text('3° e 4° motore: stime sperimentali, nessun effetto sulle selezioni ufficiali.',
+                style: TextStyle(color: Colors.amberAccent, fontSize: 10)),
           if (simulation != null) ...[
             const SizedBox(height: 9),
             Text(
@@ -303,7 +374,7 @@ class _GoalVdLineThreeBrainsExpansionState
       title: const Text('Analisi motori AI',
         style: TextStyle(color: Colors.white,
           fontWeight: FontWeight.bold, fontSize: 12)),
-      subtitle: const Text('Previsioni, simulazione e mercati più probabili',
+      subtitle: const Text('4 motori · Simulatore e Meta AI sperimentali',
         style: TextStyle(color: Colors.white54, fontSize: 10)),
       children: _expanded ? [_buildContents()] : const [],
     ),

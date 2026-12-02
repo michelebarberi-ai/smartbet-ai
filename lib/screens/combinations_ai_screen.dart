@@ -3774,7 +3774,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ListTile(
+          Material(
+            color: Colors.transparent,
+            child: ListTile(
             key: Key('b83-group-${group.id}'),
             dense: true,
             title: Text(group.title, style: const TextStyle(fontSize: 12)),
@@ -3782,6 +3784,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 style: const TextStyle(fontSize: 10)),
             trailing: Icon(expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down),
             onTap: () => setState(() => _expandedExtraGroupId = expanded ? null : group.id),
+            ),
           ),
           if (expanded)
             Padding(

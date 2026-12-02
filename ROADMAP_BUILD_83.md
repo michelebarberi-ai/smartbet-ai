@@ -64,3 +64,9 @@ Base: release/b82-testflight, commit 1e494c6aff403240ba060a62ddf4d276212c3e58, v
 - Implementati sottogruppi chiusi, apertura esclusiva, selezione singola/gruppo/categoria con ambito esatto. Le etichette sono in italiano, gli ID canonici e l'archivio non cambiano.
 - Esclusione dei soli Under incompatibili con i punteggi HT/FT, tramite enumerazione completa dei punteggi consentiti dalla linea. Nessun cambiamento ai modelli o al generatore ufficiale.
 - Nuovi test unitari; regressione completa e analisi warning fatali prima del rilascio. Nessuna pubblicazione. Restano da verificare UI e test reali, poi avanzamento Crea Schedina, copertura e altri punti.
+
+## Seconda tranche — correzione regressione UI e confronto quattro motori
+- Run 46834442530: backend verde, analisi statica severa passata, tre test widget falliti (ListTile con sfondo decorato senza Material locale; vecchio test ancora su etichette piatte). Corretto il contenitore e aggiornato il test di navigazione per verificare apertura e selezione effettiva dei sottogruppi.
+- Esteso il pannello Analisi motori AI già usato nelle schede Crea Schedina e Combinazioni con confronto sullo stesso mercato, selettore dei mercati supportati e N/D quando manca una probabilità. Sintesi Meta calcolata sui genitori correnti (solo fixture coerente e prepartita), con pesi e divergenza; storico precedente resta distinto. Nessuna nuova rete o influenza sulle selezioni. Simulatore Poisson esistente, non ancora Monte Carlo minuto per minuto.
+- Nuovo ciclo QA richiesto. Rilascio subordinato a test verdi; nessuna modifica a release/b82-testflight o release/b81-testflight.
+- Restano aperti fluidità Crea Schedina, copertura, schede/quote e nuovi modelli; non dichiarare completata la roadmap.
