@@ -20,6 +20,7 @@ class _GoalVdLineExtraHistoryScreenState
   String? _message;
   String? _market;
   int? _leagueId;
+  String _version = GoalVdLineExtraObservation.modelVersion;
 
   @override
   void initState() {
@@ -65,7 +66,7 @@ class _GoalVdLineExtraHistoryScreenState
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-        final all = snapshot.data!;
+        final all = snapshot.data!.where((r) => r.version == _version).toList();
         final markets = all.map((r) => r.market).toSet().toList()..sort();
         final leagues = <int, String>{
           for (final r in all) r.leagueId: '${r.country} · ${r.league}',
@@ -109,10 +110,33 @@ class _GoalVdLineExtraHistoryScreenState
             ),
             if (_message != null) Text(_message!),
             const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _version,
+              decoration: const InputDecoration(labelText: 'Versione modello'),
+              items: const [
+                DropdownMenuItem(
+                  value: GoalVdLineExtraObservation.modelVersion,
+                  child: Text('B82 · Poisson 45/55'),
+                ),
+                DropdownMenuItem(
+                  value: GoalVdLineExtraObservation.empiricalHalfVersion,
+                  child: Text('B83 · Modello campionato'),
+                ),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() {
+                  _version = value;
+                  _market = null;
+                  _leagueId = null;
+                });
+              },
+            ),
             if (all.isEmpty)
-              const Text('Non ci sono ancora stime registrate dalla Build 82.'),
+              const Text('Nessuna stima registrata per questa versione.'),
             if (all.isNotEmpty) ...[
               DropdownButtonFormField<String>(
+                key: ValueKey('market-$_version'),
                 isExpanded: true,
                 initialValue: _market,
                 decoration: const InputDecoration(labelText: 'Mercato'),
@@ -126,6 +150,7 @@ class _GoalVdLineExtraHistoryScreenState
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<int>(
+                key: ValueKey('league-$_version'),
                 isExpanded: true,
                 initialValue: _leagueId,
                 decoration: const InputDecoration(labelText: 'Campionato'),
