@@ -5668,17 +5668,13 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             ],
           ),
 
-          if (item.dualAnalysis != null) ...[
-            const SizedBox(height: 12),
-            DualEngineSummary(
-              analysis: item.dualAnalysis!,
-              localSelectionAuditStatus: item.auditorStatus,
-            ),
-          ],
-
           const SizedBox(height: 12),
           GoalVdLineThreeBrainsExpansion(
             key: ValueKey('combinations-three-brains-${item.match.fixtureId}'),
+            auditDetails: item.dualAnalysis == null ? null : DualEngineSummary(
+              analysis: item.dualAnalysis!,
+              localSelectionAuditStatus: item.auditorStatus,
+            ),
             fixtureId: item.match.fixtureId,
             smartBet: item.analysis,
             dual: item.dualAnalysis,
