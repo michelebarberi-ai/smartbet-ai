@@ -5,6 +5,8 @@ import 'goalvdline_third_brain_service.dart';
 import 'smartbet_analysis_history_store.dart';
 import 'smartbet_analysis_market_settlement.dart';
 import 'smartbet_market_ease_index_service.dart';
+import 'goalvdline_four_engine_study.dart';
+import 'package:flutter/foundation.dart';
 
 /// B67: a *dependent ensemble*, not a fourth independent AI model.
 /// None of these diagnostics are betting instructions or calibrated odds.
@@ -363,6 +365,28 @@ class GoalVdLineFourthBrainService {
       asOf: now, historicalRecords: store.records, expanded: expanded,
     );
     if (report.forecasts.isEmpty) return const [];
+    if (expanded) {
+      // The study preserves all four native probabilities from THIS calculation
+      // separately from the official selection history and central sync.
+      try {
+        await GoalVdLineFourEngineStudy.instance.capture(
+          match: match, recordedAt: now,
+          markets: {
+            for (final f in report.forecasts)
+              if (f.simulatorProbability != null)
+                f.market: [f.smartBetProbability, f.diegoProbability,
+                  f.simulatorProbability!, f.probability],
+          },
+          provenance: {
+            for (final f in report.forecasts)
+              if (f.simulatorInputSource != null)
+                f.market: f.simulatorInputSource!,
+          },
+        );
+      } catch (error) {
+        debugPrint('B84 comparative archive unavailable: $error');
+      }
+    }
 
     final byMarket = <String, double>{
       for (final f in report.forecasts) f.market: f.probability,
