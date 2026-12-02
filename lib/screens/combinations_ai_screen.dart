@@ -4441,11 +4441,54 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     }
   }
 
+  int _compareObservationPresentation(
+    _SpecialMarketObservation a, _SpecialMarketObservation b,
+  ) {
+    final x = a.match;
+    final y = b.match;
+    final country = GoalVdLineCompetitionOrder.compareCountries(
+      GoalVdLineCompetitionOrder.displayCountry(x.country, x.league),
+      GoalVdLineCompetitionOrder.displayCountry(y.country, y.league),
+    );
+    if (country != 0) return country;
+    final league = GoalVdLineCompetitionOrder.compareLeagues(x.league, y.league);
+    if (league != 0) return league;
+    final time = GoalVdLineCompetitionOrder.compareTimes(x.date, y.date);
+    return time != 0 ? time : x.fixtureId.compareTo(y.fixtureId);
+  }
+
+  String _cachedObservationQuote(MatchModel match, String market) {
+    final now = DateTime.now();
+    final kickoff = DateTime.tryParse(match.date);
+    if (kickoff == null || !now.isBefore(kickoff)) return 'Quota N/D';
+    final cached = OddsService.peekCachedFixtureOdds(
+      fixtureId: match.fixtureId,
+      italianBookmakerOnly: _italyScheduleOnly,
+      now: now,
+    );
+    final evidence = cached?.extraQuoteEvidence.where((q) =>
+        q.fixtureId == match.fixtureId && q.market == market &&
+        q.isCurrent(now, kickoff));
+    if (evidence == null || evidence.isEmpty) return 'Quota N/D';
+    final quote = evidence.first;
+    final age = now.difference(quote.updatedAt).inMinutes;
+    return 'Quota ${quote.odd.toStringAsFixed(2)} · ${quote.bookmaker} · ${age} min fa';
+  }
+
+  String _observationKickoffLabel(MatchModel match) {
+    final date = DateTime.tryParse(match.date)?.toLocal();
+    if (date == null) return 'Orario N/D';
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${two(date.day)}/${two(date.month)} · ${two(date.hour)}:${two(date.minute)}';
+  }
+
   Widget _specialObservationResults() {
     if (_loading || !_isSpecialSelected ||
         _specialMarketObservations.isEmpty) {
       return const SizedBox.shrink();
     }
+    final displayed = _specialMarketObservations.toList()
+      ..sort(_compareObservationPresentation);
     return Column(
       key: const Key('b79-special-market-observations'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4463,18 +4506,17 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Queste analisi non generano schedine, sistemi o statistiche '
-          'ufficiali. Le percentuali disponibili sono '
-          'scenari Poisson NON calibrati; non dimostrano affidabilità. '
-          'Per i mercati senza dati o modello specifico non viene '
-          'assegnato un mercato migliore.',
+          'Scenari Poisson NON calibrati, solo osservazione. '
+          'Quote del feed in cache, non confermate sul sito italiano. '
+          'N/D se mancano dati o prezzi recenti. '
+          'Ordine: area, campionato, orario; selezione per stima.',
           style: TextStyle(color: Colors.white60, fontSize: 11),
         ),
         const SizedBox(height: 9),
-        for (final item in _specialMarketObservations)
+        for (final item in displayed)
           Container(
             margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(9),
             decoration: BoxDecoration(
               color: const Color(0xFF1F2937),
               borderRadius: BorderRadius.circular(12),
@@ -4488,8 +4530,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  GoalVdLineCompetitionOrder.matchCompetitionLabel(
-                      item.match.country, item.match.league),
+                  '${GoalVdLineCompetitionOrder.matchCompetitionLabel(item.match.country, item.match.league)}'
+                  ' · ${_observationKickoffLabel(item.match)}',
                   style: const TextStyle(color: Colors.white54, fontSize: 10),
                 ),
                 const SizedBox(height: 8),
@@ -4497,7 +4539,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                   Text(
                     item.probabilityPercent == null
                         ? 'Confronto senza graduatoria: DATI N/D'
-                        : 'Scenario con stima più alta (NON calibrata)',
+                        : 'Stima più alta (non calibrata)',
                     key: const Key('b81-comparison-status'),
                     style: const TextStyle(
                       color: Colors.orangeAccent,
@@ -4508,9 +4550,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 const SizedBox(height: 4),
                 if (item.comparesAll && item.probabilityPercent == null)
                   const Text(
-                    'Nessun mercato indicato come migliore: '
-                    'tutte le opzioni sono DATI N/D. '
-                    'Apri il confronto per visualizzarle.',
+                    'Nessun mercato migliore: tutte le stime N/D.',
                     style: TextStyle(
                       color: Colors.white60, fontSize: 11),
                   )
@@ -4529,9 +4569,21 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                       ),
                     ],
                   ),
-                  Text(item.leading.evidence,
+                  Text(_cachedObservationQuote(item.match, item.leading.market),
                       style: const TextStyle(
-                        color: Colors.white60, fontSize: 10)),
+                        color: Colors.white70, fontSize: 10)),
+                  if (!item.comparesAll)
+                    ExpansionTile(
+                      dense: true,
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('Dettagli della stima',
+                          style: TextStyle(fontSize: 11)),
+                      children: [
+                        Text(item.leading.evidence,
+                            style: const TextStyle(
+                              color: Colors.white60, fontSize: 10)),
+                      ],
+                    ),
                 ],
                 TextButton.icon(
                   onPressed: _extraQuoteLookupRunning ? null
@@ -4557,21 +4609,26 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      subtitle: const Text(
-                        'Stime indicative o N/D · prezzi in consultazione separata',
-                        style: TextStyle(
-                          color: Colors.white54, fontSize: 10),
-                      ),
+                      dense: true,
                       children: [
                         for (final estimate in item.estimates)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 3),
                             child: Row(
                               children: [
-                                Expanded(child: Text(
-                                  _marketDisplayName(estimate.market),
-                                  style: const TextStyle(
-                                    color: Colors.white70, fontSize: 11),
+                                Expanded(child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(_marketDisplayName(estimate.market),
+                                      style: const TextStyle(
+                                        color: Colors.white70, fontSize: 11)),
+                                    Text(_cachedObservationQuote(item.match, estimate.market),
+                                      style: const TextStyle(
+                                        color: Colors.white54, fontSize: 10)),
+                                    Text(estimate.evidence,
+                                      style: const TextStyle(
+                                        color: Colors.white54, fontSize: 10)),
+                                  ],
                                 )),
                                 Text(
                                   estimate.probabilityPercent == null
