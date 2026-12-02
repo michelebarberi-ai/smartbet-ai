@@ -37,6 +37,14 @@ void main() {
     await tap(family);
     expect(tester.widget<ChoiceChip>(allGroup).selected, isFalse);
     expect(tester.widget<ChoiceChip>(family).selected, isTrue);
+    final threshold = find.byKey(const Key('b83-observation-min-60'));
+    expect(threshold, findsOneWidget);
+    await tap(threshold);
+    expect(tester.widget<ChoiceChip>(threshold).selected, isTrue);
+    expect(find.text('SMARTSCORE MINIMO'), findsNothing);
+    final allThreshold = find.byKey(const Key('b83-observation-min-0'));
+    await tap(allThreshold);
+    expect(tester.widget<ChoiceChip>(allThreshold).selected, isTrue);
     await tap(find.byKey(const Key('b83-market-HTFT 1/X U2.5')));
     expect(find.byKey(const Key('b81-all-active')), findsNothing);
     expect(tester.widget<ChoiceChip>(family).selected, isFalse);
