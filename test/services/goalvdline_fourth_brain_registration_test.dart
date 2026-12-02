@@ -27,6 +27,10 @@ class _NativeDiego implements DiegoAiAnalysis {
   @override
   double get under25Probability => 0.44;
   @override
+  double get over15Probability => 0.78;
+  @override
+  double get under15Probability => 0.22;
+  @override
   double get expectedHomeGoals => 1.6;
   @override
   double get expectedAwayGoals => 1.0;
@@ -52,6 +56,7 @@ const smart = AnalysisResult(
   homeProbability: 54, drawProbability: 24, awayProbability: 22,
   goalProbability: 62, noGoalProbability: 38,
   over25Probability: 57, under25Probability: 43,
+  over15Probability: 80, under15Probability: 20,
   expectedHomeGoals: 1.7, expectedAwayGoals: 1.2,
   dataConfidence: 78, prediction: '1',
   valueBet: '', risk: '', explanation: 'Storico originale',
@@ -87,9 +92,9 @@ void main() {
       recordedAt: DateTime.utc(2026, 11, 18, 10),
     );
     expect(store.records.where((r) =>
-        r.engine == SmartBetAnalysisEngine.metaAi), hasLength(7));
+        r.engine == SmartBetAnalysisEngine.metaAi), hasLength(12));
     expect(store.records.where((r) =>
-        r.engine == SmartBetAnalysisEngine.simulator), hasLength(7));
+        r.engine == SmartBetAnalysisEngine.simulator), hasLength(12));
     expect(store.records.where((r) =>
         r.engine == SmartBetAnalysisEngine.diego), isEmpty);
     expect(store.records.every((r) => r.quotedOdd == null), isTrue);
