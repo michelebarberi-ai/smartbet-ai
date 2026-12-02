@@ -122,6 +122,10 @@ class _GoalVdLineExtraHistoryScreenState
                   value: GoalVdLineExtraObservation.empiricalHalfVersion,
                   child: Text('B83 · Modello campionato'),
                 ),
+                DropdownMenuItem(
+                  value: GoalVdLineExtraObservation.teamHalfVersion,
+                  child: Text('B83 · Modello squadre'),
+                ),
               ],
               onChanged: (value) {
                 if (value == null) return;
