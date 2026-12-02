@@ -100,22 +100,28 @@ class _GoalVdLineThreeBrainsExpansionState
     final metaRecords = diego == null
         ? <SmartBetAnalysisRecord>[]
         : historicMeta;
-    final selectedMetaMarket = normalizeAnalysisMarket(widget.selectedMarket);
-    SmartBetAnalysisRecord? selectedMeta;
-    for (final entry in metaRecords) {
-      if (entry.market == selectedMetaMarket) {
-        selectedMeta = entry;
-        break;
-      }
-    }
 
     // Compare the same canonical outcome across the four engines.
     // Recompute the fourth estimate from current parents, never reuse a
     // stored shadow record as a current forecast.
     final selected = normalizeAnalysisMarket(widget.selectedMarket);
     final smartMarkets = GoalVdLineFourthBrainService.smartBetMarkets(smart, expanded: true);
-    final diegoMarkets = diego == null ? <String, double>{} :
-        GoalVdLineFourthBrainService.diegoMarkets(diego, expanded: true);
+    final diegoMarkets = <String, double>{
+      if (diego != null) ...GoalVdLineFourthBrainService.diegoMarkets(diego, expanded: true),
+    };
+    // Diego's extended catalogue is computed by its own match engine;
+    // do not display zero placeholders from an invalid xG grid.
+    if (diego != null && diego.expectedHomeGoals.isFinite &&
+        diego.expectedAwayGoals.isFinite && diego.expectedHomeGoals > 0 &&
+        diego.expectedAwayGoals > 0) {
+      for (final item in diego.markets) {
+        final market = normalizeAnalysisMarket(item.market);
+        final p = item.probability;
+        if (p.isFinite && p >= 0 && p <= 1) {
+          diegoMarkets.putIfAbsent(market, () => p);
+        }
+      }
+    }
     final simMarkets = <String, double>{
       for (final item in simulation?.markets ?? const <GoalVdLineThirdBrainMarket>[])
         item.market: item.probability,
@@ -184,21 +190,18 @@ class _GoalVdLineThreeBrainsExpansionState
             simulation == null
                 ? 'Dati sui gol attesi insufficienti'
                 : 'Poisson bivariata',
-            simulation == null ? 'N/D' : 'Attivo',
+            simulation == null || simulation.markets.isEmpty
+                ? 'N/D' : _pct(simulation.markets.first.probability),
           ),
           const SizedBox(height: 5),
           _readout(
             '4° Meta AI',
             diego == null
                 ? 'Non disponibile: Diego AI senza dati per questa analisi'
-                : metaRecords.isEmpty
+                : metaMarkets.isEmpty
                     ? 'Non valutabile: servono SmartBet e Diego sullo stesso mercato'
-                    : selectedMeta == null
-                    ? 'Sintesi SHADOW registrata su ${metaRecords.length} mercati'
-                    : 'Sintesi ${_market(selectedMeta.market)} (SHADOW)',
-            selectedMeta == null
-                ? (metaRecords.isEmpty ? 'N/D' : '${metaRecords.length} mercati')
-                : _pct(selectedMeta.probability!),
+                    : 'Sintesi corrente sperimentale',
+            metaMarkets.isEmpty ? 'N/D' : '${metaMarkets.length} mercati',
           ),
           if (diego == null && historicMeta.isNotEmpty)
             const Padding(
@@ -388,7 +391,7 @@ class _GoalVdLineThreeBrainsExpansionState
             _readout('', _market(entry.key), _pct(entry.value)),
           const SizedBox(height: 9),
           const Text(
-            'Le quote non entrano nei tre calcoli: servono solo alla fine '
+            'Le quote non entrano nei calcoli sportivi: servono solo alla fine '
             'per verificare mercati disponibili e soglia >1,20. '
             'Questa scheda non sostituisce la selezione ufficiale e '
             'non modifica il cervello centrale.',
