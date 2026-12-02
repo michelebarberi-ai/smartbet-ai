@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'football_api_service.dart';
 import 'goalvdline_extra_observation_store.dart';
+import 'goalvdline_extra_market_result_service.dart';
 import 'goalvdline_rome_day_window.dart';
 import 'goalvdline_verified_goal_timeline.dart';
 
@@ -141,6 +142,118 @@ class GoalVdLineEventStudyStore {
         now: s.timeline.kickoff, windowDays: 1).first);
     }
     return GoalVdLineEventStudyReport(fixtures: n, days: days.length, hits: hits);
+  }
+
+  /// Bootstrap the chronology archive from completed fixtures in a selected
+  /// league/season. Two bounded calls maximum per explicit user action.
+  /// This is training evidence, never backfilled forecasts.
+  Future<GoalVdLineEventCollectionReport> collectLeagueHistory({
+    required int leagueId, required int season,
+    Future<List<dynamic>> Function()? fetchSeason,
+    Future<List<dynamic>> Function(List<int>)? fetchDetails,
+    DateTime? now,
+  }) {
+    final active = _active;
+    if (active != null) return active;
+    final run = _collectLeagueHistory(leagueId: leagueId, season: season,
+      fetchSeason: fetchSeason, fetchDetails: fetchDetails, now: now);
+    _active = run;
+    return run.whenComplete(() { if (identical(_active, run)) _active = null; });
+  }
+
+  Future<GoalVdLineEventCollectionReport> _collectLeagueHistory({
+    required int leagueId, required int season,
+    Future<List<dynamic>> Function()? fetchSeason,
+    Future<List<dynamic>> Function(List<int>)? fetchDetails,
+    DateTime? now,
+  }) async {
+    final clock = (now ?? DateTime.now()).toUtc();
+    final prefs = await SharedPreferences.getInstance();
+    final existing = _decode(prefs);
+    if (leagueId <= 0 || existing.length >= maxSamples) {
+      return const GoalVdLineEventCollectionReport(candidates: 0, attempted: 0, added: 0, unavailable: 0);
+    }
+    final archived = existing.map((s) => s.timeline.fixtureId).toSet();
+    final candidates = <int, Map<String, dynamic>>{};
+    final duplicates = <int>{};
+    final service = FootballApiService();
+    try {
+      final rows = await (fetchSeason ?? () => service.getFinishedLeagueFixtures(
+        leagueId: leagueId, season: season))().timeout(const Duration(seconds: 20));
+      for (final raw in rows) {
+        if (raw is! Map || raw['fixture'] is! Map || raw['league'] is! Map) continue;
+        final fixture = raw['fixture'], league = raw['league'];
+        final id = fixture['id'];
+        final kickoff = DateTime.tryParse(fixture['date']?.toString() ?? '');
+        if (id is! int || id <= 0 || archived.contains(id) ||
+            league['id'] != leagueId || fixture['status'] is! Map ||
+            fixture['status']['short'] != 'FT' || kickoff == null ||
+            kickoff.add(const Duration(hours: 4)).isAfter(clock)) continue;
+        if (candidates.containsKey(id)) duplicates.add(id);
+        candidates[id] = Map<String, dynamic>.from(raw);
+      }
+    } catch (_) {
+      return const GoalVdLineEventCollectionReport(candidates: 0, attempted: 0, added: 0, unavailable: 0, failed: true);
+    }
+    for (final id in duplicates) { candidates.remove(id); }
+    final ids = candidates.keys.toList()..sort();
+    if (ids.isEmpty) return const GoalVdLineEventCollectionReport(candidates: 0, attempted: 0, added: 0, unavailable: 0);
+    final cursorName = 'goalvdline_b84_league_cursor_${leagueId}_$season';
+    final cursor = prefs.getInt(cursorName);
+    final index = cursor == null ? 0 : ids.indexWhere((id) => id > cursor);
+    final start = index < 0 ? 0 : index;
+    final capacity = maxSamples - existing.length;
+    final selected = [...ids.skip(start), ...ids.take(start)]
+      .take(capacity < maxBatch ? capacity : maxBatch).toList();
+    final additions = <GoalVdLineEventSample>[];
+    try {
+      final rows = await (fetchDetails ?? service.getFixtureDetailsByIds)(selected)
+        .timeout(const Duration(seconds: 20));
+      final mapped = <int, Map<String, dynamic>>{};
+      final repeated = <int>{};
+      for (final raw in rows) {
+        if (raw is! Map || raw['fixture'] is! Map) continue;
+        final id = raw['fixture']['id'];
+        if (id is! int || !selected.contains(id)) continue;
+        if (mapped.containsKey(id)) repeated.add(id);
+        mapped[id] = Map<String, dynamic>.from(raw);
+      }
+      final checkedAt = (now ?? DateTime.now()).toUtc();
+      for (final entry in mapped.entries) {
+        if (repeated.contains(entry.key)) continue;
+        final original = candidates[entry.key]!;
+        final raw = entry.value;
+        final kickoff = DateTime.parse(original['fixture']['date'].toString());
+        final league = raw['league'];
+        if (league is! Map || league['id'] != leagueId ||
+            original['teams'] is! Map || original['teams']['home'] is! Map ||
+            original['teams']['away'] is! Map) continue;
+        final timeline = GoalVdLineVerifiedGoalTimeline.fromFixture(raw,
+          expectedFixtureId: entry.key, expectedKickoff: kickoff);
+        final score = const GoalVdLineExtraMarketResultService().fromApiFixture(original);
+        if (timeline == null || score == null ||
+            timeline.homeId != original['teams']['home']['id'] ||
+            timeline.awayId != original['teams']['away']['id'] ||
+            !timeline.matchesScore(homeFt: score.homeAtFullTime!,
+              awayFt: score.awayAtFullTime!, homeHt: score.homeAtHalfTime,
+              awayHt: score.awayAtHalfTime)) continue;
+        final sample = GoalVdLineEventSample(
+          leagueId: leagueId, league: league['name']?.toString() ?? '',
+          country: league['country']?.toString() ?? '',
+          verifiedAt: checkedAt, timeline: timeline);
+        if (sample.valid) additions.add(sample);
+      }
+    } catch (_) {
+      return GoalVdLineEventCollectionReport(candidates: ids.length,
+        attempted: selected.length, added: 0, unavailable: selected.length, failed: true);
+    }
+    if (additions.isNotEmpty && !await prefs.setString(storageKey, jsonEncode([
+      ...existing.map((s) => s.toJson()), ...additions.map((s) => s.toJson()),
+    ]))) throw StateError('Archivio cronologie non salvato');
+    await prefs.setInt(cursorName, selected.last);
+    return GoalVdLineEventCollectionReport(candidates: ids.length,
+      attempted: selected.length, added: additions.length,
+      unavailable: selected.length - additions.length);
   }
 
   /// Explicit collection only, from archived prospective observations with
