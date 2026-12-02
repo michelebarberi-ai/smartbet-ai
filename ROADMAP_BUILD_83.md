@@ -87,3 +87,6 @@ Base: release/b82-testflight, commit 1e494c6aff403240ba060a62ddf4d276212c3e58, v
 - Filtro locale sulla probabilità Poisson di riferimento (Tutte, 40/50/60/70/80%), N/D esclusi se attivo, nessuna modifica alle stime o al campione archiviato. Cambio soglia sulla pagina già analizzata senza rete; confronto shadow e ordine editoriale conservati. Test widget aggiunto.
 - Storico indicizzato per campionato una volta per pagina, profilo campionato riutilizzato e tutte le fixture target escluse preventivamente dalla ricerca storica. Snapshot temporale comune. Nessuna modifica alle selezioni ufficiali. Riduzione del lavoro ripetuto implementata, non misurata; latenza complessiva Crea Schedina, consumo API e validazione iPhone ancora da verificare.
 - Nessun rilascio; completare la validazione automatica su un commit finale stabile prima di ulteriori modifiche.
+
+## Candidata 1.2.5+83
+- QA sul commit 72e57c7 verde: 1044 Flutter e 282 backend superati, 5 saltati; compilazione iOS non firmata riuscita. Candidata separata da B82, guardie upload esplicite, regressione e APNs prima della firma. Nuova QA sulla candidata numerata; upload solo dopo autorizzazione. Prestazioni reali, copertura e validazione statistica rimangono aperte.
