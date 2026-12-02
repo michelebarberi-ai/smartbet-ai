@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smartbet_ai_new/services/goalvdline_event_study_store.dart';
+import 'package:smartbet_ai_new/services/goalvdline_event_forecast_service.dart';
+import 'package:smartbet_ai_new/services/goalvdline_extra_goal_catalog.dart';
 import 'package:smartbet_ai_new/services/goalvdline_extra_market_result_service.dart';
 import 'package:smartbet_ai_new/services/goalvdline_extra_observation_store.dart';
 import 'package:smartbet_ai_new/services/goalvdline_verified_goal_timeline.dart';
@@ -79,6 +81,56 @@ void main() {
     expect(report.added, 1);
     expect(report.unavailable, 3);
     expect((await store.read()).single.timeline.fixtureId, 1);
+  });
+
+  test('B84 forecasts normalize each goal timing category and reject thin samples', () {
+    final samples = [
+      for (var i = 1; i <= 100; i++)
+        GoalVdLineEventSample(
+          leagueId: 135, league: 'Serie A', country: 'Italia',
+          verifiedAt: kickoff(i).add(const Duration(hours: 5)),
+          timeline: GoalVdLineVerifiedGoalTimeline.fromFixture(detail(i),
+              expectedFixtureId: i, expectedKickoff: kickoff(i))!,
+        ),
+    ];
+    const service = GoalVdLineEventForecastService();
+    final markets = GoalVdLineExtraGoalCatalog.specialGoals
+        .where(GoalVdLineVerifiedGoalTimeline.requiresTimeline).toList();
+    final values = service.estimate(samples: samples, leagueId: 135,
+      fixtureId: 1000, homeId: 10, awayId: 20, asOf: now, markets: markets);
+    for (final prefix in ['PRIMO GOL FT ', 'PRIMO GOL 1T ', 'PRIMO GOL 2T ',
+        'MINUTO PRIMO GOL PARTITA ', 'MINUTO PRIMO GOL CASA ',
+        'MINUTO PRIMO GOL OSPITE ']) {
+      final sum = values.where((e) => e.market.startsWith(prefix))
+          .fold<double>(0, (a,e) => a + e.probabilityPercent!);
+      expect(sum, closeTo(100, 1e-8));
+    }
+    final thin = service.estimate(samples: [...samples.take(99), samples.first],
+      leagueId: 135, fixtureId: 1000, homeId: 10, awayId: 20,
+      asOf: now, markets: markets);
+    expect(thin.every((e) => e.probabilityPercent == null), isTrue);
+    final targetExcluded = service.estimate(samples: samples,
+      leagueId: 135, fixtureId: 1, homeId: 10, awayId: 20,
+      asOf: now, markets: markets);
+    expect(targetExcluded.every((e) => e.probabilityPercent == null), isTrue);
+  });
+
+  test('B84 event observation cannot settle without matching verified chronology', () {
+    final k = kickoff(1);
+    final timeline = GoalVdLineVerifiedGoalTimeline.fromFixture(detail(1),
+        expectedFixtureId: 1, expectedKickoff: k)!;
+    final observation = GoalVdLineExtraObservation(
+      fixtureId: 1, leagueId: 135, homeTeamId: 10, awayTeamId: 20,
+      league: 'Serie A', country: 'Italia', market: 'MINUTO PRIMO GOL PARTITA 16-30',
+      probability: 0.6, kickoff: k, recordedAt: k.subtract(const Duration(hours: 1)),
+      version: GoalVdLineExtraObservation.eventVersion);
+    final score = record(1).verified!;
+    expect(observation.valid, isTrue);
+    expect(observation.resolve(true, now, score).valid, isFalse);
+    expect(observation.resolve(false, now, score, timeline: timeline).valid, isFalse);
+    final resolved = observation.resolve(true, now, score, timeline: timeline);
+    expect(resolved.valid, isTrue);
+    expect(GoalVdLineExtraObservation.fromJson(resolved.toJson())?.correct, isTrue);
   });
 
   test('B82 event rates require 100 distinct prior fixtures and 14 days in same league', () {
