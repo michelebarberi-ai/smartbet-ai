@@ -164,7 +164,8 @@ class _GoalVdLineThreeBrainsExpansionState
           fixtureId: widget.fixtureId, country: diego.match.country,
           league: diego.match.league, kickoffAt: kickoff,
           asOf: DateTime.now(), expanded: true,
-          smartBet: smartMarkets, diego: diegoMarkets,
+          smartBet: smartMarkets,
+          diego: GoalVdLineFourthBrainService.diegoMarkets(diego, expanded: true),
           simulator: GoalVdLineFourthBrainService.simulatorMarkets(simulation, expanded: true),
           simulatorInputSource: simulation == null ? null :
             simulation.sharesDiegoInputs ? 'diego' : 'smartBet',
