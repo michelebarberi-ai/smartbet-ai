@@ -25,6 +25,7 @@ class SmartBetThirdBrainCaptureService {
     required SmartBetAnalysisSource source,
     DiegoAiAnalysis? diego,
     DateTime? recordedAt,
+    bool expanded = false,
   }) async {
     final kickoff = DateTime.tryParse(match.date)?.toUtc();
     final observedAt = (recordedAt ?? DateTime.now()).toUtc();
@@ -42,7 +43,8 @@ class SmartBetThirdBrainCaptureService {
     if (report == null) return const <SmartBetAnalysisRecord>[];
 
     final probabilities = <String, double>{};
-    for (final market in supportedMarkets) {
+    for (final market in expanded ? [...supportedMarkets,
+        '1X', 'X2', '12', 'OVER 1.5', 'UNDER 1.5'] : supportedMarkets) {
       final result = report.forMarket(market);
       if (result == null ||
           !result.probability.isFinite ||
