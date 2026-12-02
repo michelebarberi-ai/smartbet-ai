@@ -35,7 +35,7 @@ class _GoalVdLineExtraHistoryScreenState
       _message = null;
     });
     try {
-      final count = await GoalVdLineExtraObservationStore.instance.resolvePending();
+      final count = await GoalVdLineExtraObservationStore.instance.resolvePending(includeEventDetails: true);
       if (!mounted) return;
       setState(() {
         _records = GoalVdLineExtraObservationStore.instance.read();
@@ -125,6 +125,10 @@ class _GoalVdLineExtraHistoryScreenState
                 DropdownMenuItem(
                   value: GoalVdLineExtraObservation.teamHalfVersion,
                   child: Text('B83 · Modello squadre'),
+                ),
+                DropdownMenuItem(
+                  value: GoalVdLineExtraObservation.eventVersion,
+                  child: Text('B84 · Cronologia gol'),
                 ),
               ],
               onChanged: (value) {

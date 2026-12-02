@@ -33,21 +33,20 @@ void main() {
       )),
     ));
     expect(find.text('Analisi motori AI'), findsOneWidget);
-    expect(find.text('Simulatore'), findsNothing);
+    expect(find.byKey(const Key('b84-engine-3')), findsNothing);
     await tester.tap(find.text('Analisi motori AI'));
     await tester.pumpAndSettle();
-    expect(find.text('SmartBet AI'), findsOneWidget);
-    expect(find.text('Simulatore'), findsOneWidget);
-    expect(find.text('Poisson bivariata'), findsOneWidget);
-    expect(find.text('4° Meta AI'), findsOneWidget);
+    for (final engine in [1, 2, 3, 4]) {
+      expect(find.byKey(Key('b84-engine-$engine')), findsOneWidget);
+    }
     expect(find.text('Confronto 4 motori · stesso mercato'), findsOneWidget);
     expect(find.byKey(const Key('b83-four-engine-market')), findsOneWidget);
-    expect(find.text('3° Simulatore'), findsOneWidget);
-    expect(find.text('4° Meta'), findsOneWidget);
-    expect(
-      find.text('Non disponibile: Diego AI senza dati per questa analisi'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Poisson bivariata'), findsNothing);
+    final simulator = find.byKey(const Key('b84-engine-3'));
+    await tester.ensureVisible(simulator);
+    await tester.tap(find.text('3° Simulatore AI'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Poisson bivariata'), findsOneWidget);
     expect(find.text('UNDER 5.5'), findsOneWidget);
     expect(find.textContaining('quote non entrano'), findsOneWidget);
   });
@@ -67,6 +66,10 @@ void main() {
     await tester.tap(find.text('Analisi motori AI'));
     await tester.pumpAndSettle();
     expect(find.text('Dati sui gol attesi insufficienti'), findsOneWidget);
+    final simulator = find.byKey(const Key('b84-engine-3'));
+    await tester.ensureVisible(simulator);
+    await tester.tap(find.text('3° Simulatore AI'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Non inventiamo una simulazione'), findsOneWidget);
   });
 }

@@ -5,6 +5,7 @@ import 'package:smartbet_ai_new/models/match_model.dart';
 import 'package:smartbet_ai_new/services/diego_ai_service.dart';
 import 'package:smartbet_ai_new/services/dual_engine_analysis_service.dart';
 import 'package:smartbet_ai_new/services/goalvdline_central_learning_outbox.dart';
+import 'package:smartbet_ai_new/services/goalvdline_four_engine_study.dart';
 import 'package:smartbet_ai_new/services/smartbet_analysis_history_store.dart';
 import 'package:smartbet_ai_new/services/smartbet_analysis_registration_service.dart';
 
@@ -26,6 +27,10 @@ class _NativeDiego implements DiegoAiAnalysis {
   double get over25Probability => 0.56;
   @override
   double get under25Probability => 0.44;
+  @override
+  double get over15Probability => 0.78;
+  @override
+  double get under15Probability => 0.22;
   @override
   double get expectedHomeGoals => 1.6;
   @override
@@ -52,6 +57,7 @@ const smart = AnalysisResult(
   homeProbability: 54, drawProbability: 24, awayProbability: 22,
   goalProbability: 62, noGoalProbability: 38,
   over25Probability: 57, under25Probability: 43,
+  over15Probability: 80, under15Probability: 20,
   expectedHomeGoals: 1.7, expectedAwayGoals: 1.2,
   dataConfidence: 78, prediction: '1',
   valueBet: '', risk: '', explanation: 'Storico originale',
@@ -87,9 +93,9 @@ void main() {
       recordedAt: DateTime.utc(2026, 11, 18, 10),
     );
     expect(store.records.where((r) =>
-        r.engine == SmartBetAnalysisEngine.metaAi), hasLength(7));
+        r.engine == SmartBetAnalysisEngine.metaAi), hasLength(12));
     expect(store.records.where((r) =>
-        r.engine == SmartBetAnalysisEngine.simulator), hasLength(7));
+        r.engine == SmartBetAnalysisEngine.simulator), hasLength(12));
     expect(store.records.where((r) =>
         r.engine == SmartBetAnalysisEngine.diego), isEmpty);
     expect(store.records.every((r) => r.quotedOdd == null), isTrue);
@@ -103,5 +109,28 @@ void main() {
     expect(await outbox.captureIfEligible(meta), isFalse);
     expect(outbox.pendingCount, 7);
     expect(outbox.pendingDrafts.every((p) => p.engine == 'simulator'), isTrue);
+
+    final study = GoalVdLineFourEngineStudy.instance;
+    final snapshots = await study.read();
+    expect(snapshots, hasLength(12));
+    expect(snapshots.every((s) => s.probabilities.length == 4 && s.valid), isTrue);
+    final asOf = DateTime.utc(2026, 11, 21);
+    expect(study.evaluate(snapshots: snapshots, outcomes: store.records,
+      asOf: asOf), isEmpty);
+    await store.registerActualResult(fixtureId: fixture.fixtureId,
+      homeGoals: 2, awayGoals: 1, updatedAt: asOf);
+    final report = study.evaluate(snapshots: snapshots, outcomes: store.records,
+      asOf: asOf);
+    expect(report, hasLength(12));
+    expect(report.every((s) => s.fixtures == 1 && s.brier.length == 4 &&
+      !s.researchSample), isTrue);
+    expect(study.evaluate(snapshots: snapshots, outcomes: store.records,
+      asOf: DateTime.utc(2026, 11, 18)), isEmpty);
+    final goal = snapshots.singleWhere((s) => s.market == 'GOAL');
+    await study.capture(match: fixture, recordedAt: DateTime.utc(2026, 11, 18, 12),
+      markets: const {'GOAL': [0.1, 0.1, 0.1, 0.1]},
+      provenance: const {'GOAL': 'smartBet'});
+    expect((await study.read()).singleWhere((s) => s.market == 'GOAL').probabilities,
+      goal.probabilities);
   });
 }

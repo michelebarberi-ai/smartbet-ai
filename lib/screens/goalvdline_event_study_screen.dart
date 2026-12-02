@@ -6,7 +6,8 @@ import '../services/goalvdline_extra_observation_store.dart';
 import '../services/goalvdline_verified_goal_timeline.dart';
 
 class GoalVdLineEventStudyScreen extends StatefulWidget {
-  const GoalVdLineEventStudyScreen({super.key});
+  final Map<int, String> availableLeagues;
+  const GoalVdLineEventStudyScreen({super.key, this.availableLeagues = const {}});
 
   @override
   State<GoalVdLineEventStudyScreen> createState() =>
@@ -19,12 +20,15 @@ class _GoalVdLineEventStudyScreenState
   bool _collecting = false;
   String? _message;
   int? _league;
+  int? _historyLeague;
+  int _season = DateTime.now().year;
   String _market = 'PRIMO GOL FT CASA';
 
   @override
   void initState() {
     super.initState();
     _samples = GoalVdLineEventStudyStore.instance.read();
+    if (widget.availableLeagues.isNotEmpty) _historyLeague = widget.availableLeagues.keys.first;
   }
 
   Future<void> _collect() async {
@@ -54,6 +58,27 @@ class _GoalVdLineEventStudyScreenState
     }
   }
 
+  Future<void> _collectHistory() async {
+    final league = _historyLeague;
+    if (_collecting || league == null) return;
+    setState(() { _collecting = true; _message = null; });
+    try {
+      final result = await GoalVdLineEventStudyStore.instance.collectLeagueHistory(
+        leagueId: league, season: _season);
+      if (!mounted) return;
+      setState(() {
+        _samples = GoalVdLineEventStudyStore.instance.read();
+        _message = result.failed ? 'Storico non disponibile o provider in pausa. Nessun dato perso.'
+            : 'Esaminate ${result.attempted} · aggiunte ${result.added} · '
+              'non verificabili ${result.unavailable}.';
+      });
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Raccolta non completata. Archivio precedente conservato.');
+    } finally {
+      if (mounted) setState(() => _collecting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Studio cronologia gol')),
@@ -64,6 +89,7 @@ class _GoalVdLineEventStudyScreenState
         final leagues = <int, String>{
           for (final s in samples) s.leagueId: '${s.country} · ${s.league}',
         };
+        final historyLeagues = {...widget.availableLeagues, ...leagues};
         final report = _league == null ? null : GoalVdLineEventStudyStore.evaluate(
           samples, leagueId: _league!, market: _market, asOf: DateTime.now(),
         );
@@ -84,6 +110,30 @@ class _GoalVdLineEventStudyScreenState
               label: Text(_collecting ? 'Verifica in corso'
                   : 'Raccogli cronologie verificate (max 20)'),
             ),
+            if (historyLeagues.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text('Raccolta mirata per campionato (due richieste al massimo per batch).'),
+              DropdownButtonFormField<int>(
+                isExpanded: true,
+                initialValue: _historyLeague,
+                decoration: const InputDecoration(labelText: 'Campionato da studiare'),
+                items: [for (final e in historyLeagues.entries)
+                  DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis))],
+                onChanged: _collecting ? null : (v) => setState(() => _historyLeague = v),
+              ),
+              DropdownButtonFormField<int>(
+                initialValue: _season,
+                decoration: const InputDecoration(labelText: 'Anno di inizio stagione'),
+                items: [for (final y in [DateTime.now().year, DateTime.now().year - 1, DateTime.now().year - 2])
+                  DropdownMenuItem(value: y, child: Text('$y'))],
+                onChanged: _collecting ? null : (v) { if (v != null) setState(() => _season = v); },
+              ),
+              OutlinedButton.icon(
+                onPressed: _collecting || snapshot.hasError || _historyLeague == null ? null : _collectHistory,
+                icon: const Icon(Icons.history),
+                label: const Text('Raccogli storico campionato (max 20)'),
+              ),
+            ],
             if (_message != null) Text(_message!),
             if (snapshot.hasError)
               const Text('Archivio non leggibile. Nessun dato cancellato.')

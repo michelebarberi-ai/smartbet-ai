@@ -133,9 +133,13 @@ class SmartBetAnalysisRegistrationService {
         diego: nativeDiego,
         source: source,
         recordedAt: recordedAt,
+        expanded: true,
       );
-      // Opt-in, local and atomic: a failure does not block official picks.
-      await _centralOutbox.captureBatchIfEligible(simulatorRecords);
+      // Preserve the existing central sync scope; new comparison markets
+      // are local observations only.
+      await _centralOutbox.captureBatchIfEligible(simulatorRecords.where(
+        (record) => SmartBetThirdBrainCaptureService.supportedMarkets.contains(record.market),
+      ).toList());
     } catch (error) {
       // A simulator/history issue must not block the official two engines.
       debugPrint('GoalVdLine simulator history unavailable: $error');
@@ -154,6 +158,7 @@ class SmartBetAnalysisRegistrationService {
         diego: nativeDiego,
         source: source,
         recordedAt: recordedAt,
+        expanded: true,
       );
     } catch (error) {
       debugPrint('GoalVdLine meta AI shadow unavailable: $error');

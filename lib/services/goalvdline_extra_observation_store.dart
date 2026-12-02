@@ -6,6 +6,7 @@ import 'football_api_service.dart';
 import 'goalvdline_extra_market_result_service.dart';
 import 'goalvdline_extra_markets_service.dart';
 import 'goalvdline_rome_day_window.dart';
+import 'goalvdline_verified_goal_timeline.dart';
 
 /// B82: immutable, local-only prospective observations, isolated from the
 /// official learning store. Never infer an outcome from odds or a user slip.
@@ -23,10 +24,12 @@ class GoalVdLineExtraObservation {
   final DateTime? resolvedAt;
   final bool? correct;
   final GoalVdLineVerifiedExtraOutcome? verified;
+  final GoalVdLineVerifiedGoalTimeline? timeline;
 
   static const modelVersion = 'B82_POISSON_45_55_V1';
   static const empiricalHalfVersion = 'B83_LEAGUE_HALF_SHRINKAGE_V1';
   static const teamHalfVersion = 'B83_TEAM_VENUE_HALF_V1';
+  static const eventVersion = 'B84_EVENT_CATEGORICAL_V1';
   final String version;
 
   const GoalVdLineExtraObservation({
@@ -34,7 +37,7 @@ class GoalVdLineExtraObservation {
     required this.league, required this.country,
     required this.market, required this.probability,
     required this.kickoff, required this.recordedAt,
-    this.resolvedAt, this.correct, this.verified,
+    this.resolvedAt, this.correct, this.verified, this.timeline,
     this.version = modelVersion,
     this.homeTeamId, this.awayTeamId,
   });
@@ -42,6 +45,7 @@ class GoalVdLineExtraObservation {
   String get key => '$version|$fixtureId|$market';
 
   bool get valid => (version == modelVersion ||
+      (version == eventVersion && GoalVdLineVerifiedGoalTimeline.requiresTimeline(market)) ||
       ((version == empiricalHalfVersion || version == teamHalfVersion) &&
           (market.startsWith('1T ') || market.startsWith('2T ')))) &&
       fixtureId > 0 &&
@@ -51,10 +55,20 @@ class GoalVdLineExtraObservation {
       ((correct == null && resolvedAt == null && verified == null) ||
         (correct != null && resolvedAt != null && verified != null &&
             !resolvedAt!.isBefore(kickoff.add(const Duration(hours: 4))) &&
-            const GoalVdLineExtraMarketResultService().evaluate(
-              market: market, verified: verified!,
-            ) == (correct! ? GoalVdLineExtraSettlement.correct
-                : GoalVdLineExtraSettlement.wrong)));
+            (version == eventVersion
+                ? timeline != null && timeline!.fixtureId == fixtureId &&
+                    timeline!.kickoff == kickoff &&
+                    timeline!.homeId == homeTeamId && timeline!.awayId == awayTeamId &&
+                    timeline!.matchesScore(
+                      homeFt: verified!.homeAtFullTime ?? -1,
+                      awayFt: verified!.awayAtFullTime ?? -1,
+                      homeHt: verified!.homeAtHalfTime,
+                      awayHt: verified!.awayAtHalfTime) &&
+                    timeline!.evaluate(market) == correct
+                : const GoalVdLineExtraMarketResultService().evaluate(
+                    market: market, verified: verified!,
+                  ) == (correct! ? GoalVdLineExtraSettlement.correct
+                      : GoalVdLineExtraSettlement.wrong))));
 
   static List<GoalVdLineExtraObservation> capture(
     MatchModel match, List<GoalVdLineExtraMarketEstimate> estimates,
@@ -81,13 +95,14 @@ class GoalVdLineExtraObservation {
   }
 
   GoalVdLineExtraObservation resolve(bool hit, DateTime at,
-      GoalVdLineVerifiedExtraOutcome outcome) =>
+      GoalVdLineVerifiedExtraOutcome outcome, {GoalVdLineVerifiedGoalTimeline? timeline}) =>
       GoalVdLineExtraObservation(
         fixtureId: fixtureId, leagueId: leagueId, league: league,
         country: country, market: market, probability: probability,
         homeTeamId: homeTeamId, awayTeamId: awayTeamId,
         kickoff: kickoff, recordedAt: recordedAt,
         correct: hit, resolvedAt: at.toUtc(), verified: outcome, version: version,
+        timeline: timeline,
       );
 
   Map<String, Object?> toJson() => {
@@ -98,6 +113,7 @@ class GoalVdLineExtraObservation {
     'p': probability, 'kickoff': kickoff.toIso8601String(),
     'recordedAt': recordedAt.toIso8601String(),
     'resolvedAt': resolvedAt?.toIso8601String(), 'correct': correct,
+    if (timeline != null) 'timeline': timeline!.toSnapshot(),
     if (verified != null) 'verified': {
       'hht': verified!.homeAtHalfTime, 'aht': verified!.awayAtHalfTime,
       'hft': verified!.homeAtFullTime, 'aft': verified!.awayAtFullTime,
@@ -109,7 +125,7 @@ class GoalVdLineExtraObservation {
     try {
       if (value is! Map ||
           (value['version'] != modelVersion && value['version'] != empiricalHalfVersion &&
-              value['version'] != teamHalfVersion)) return null;
+              value['version'] != teamHalfVersion && value['version'] != eventVersion)) return null;
       final v = value['verified'];
       final r = GoalVdLineExtraObservation(
         version: value['version'] as String,
@@ -126,6 +142,11 @@ class GoalVdLineExtraObservation {
         resolvedAt: value['resolvedAt'] == null ? null :
             DateTime.parse(value['resolvedAt'] as String).toUtc(),
         correct: value['correct'] as bool?,
+        timeline: value['timeline'] is Map ? GoalVdLineVerifiedGoalTimeline.fromFixture(
+          Map<String, dynamic>.from(value['timeline'] as Map),
+          expectedFixtureId: value['fixture'] as int,
+          expectedKickoff: DateTime.parse(value['kickoff'] as String).toUtc(),
+        ) : null,
         verified: v is Map ? GoalVdLineVerifiedExtraOutcome(
           homeAtHalfTime: v['hht'] as int?, awayAtHalfTime: v['aht'] as int?,
           homeAtFullTime: v['hft'] as int?, awayAtFullTime: v['aft'] as int?,
@@ -186,6 +207,7 @@ class GoalVdLineExtraObservationStore {
   static const maximumRecords = 25000;
   static const _cursorKey = 'goalvdline_extra_resolution_cursor_v82';
   static const _daysPerRefresh = 7;
+  static const _eventCursorKey = 'goalvdline_b84_event_resolution_cursor';
   Future<int>? _resolutionInFlight;
   Future<void> _tail = Future<void>.value();
 
@@ -243,11 +265,14 @@ class GoalVdLineExtraObservationStore {
   Future<int> resolvePending({
     DateTime? now,
     Future<List<dynamic>> Function(DateTime)? fetchByDate,
+    bool includeEventDetails = false,
+    Future<List<dynamic>> Function(List<int>)? fetchEventDetails,
   }) {
     // Home refresh and manual history refresh share the same in-flight work.
     final active = _resolutionInFlight;
     if (active != null) return active;
-    final run = _resolvePending(now: now, fetchByDate: fetchByDate);
+    final run = _resolvePending(now: now, fetchByDate: fetchByDate,
+      includeEventDetails: includeEventDetails, fetchEventDetails: fetchEventDetails);
     _resolutionInFlight = run;
     return run.whenComplete(() {
       if (identical(_resolutionInFlight, run)) _resolutionInFlight = null;
@@ -257,14 +282,23 @@ class GoalVdLineExtraObservationStore {
   Future<int> _resolvePending({
     DateTime? now,
     Future<List<dynamic>> Function(DateTime)? fetchByDate,
+    required bool includeEventDetails,
+    Future<List<dynamic>> Function(List<int>)? fetchEventDetails,
   }) async {
     final clock = (now ?? DateTime.now()).toUtc();
     final records = await read();
     final dates = <DateTime, Set<int>>{};
+    final eventIds = <int>{};
+    final eventLeagues = <int, int>{};
     final kickoffs = <int, DateTime>{};
     for (final r in records) {
       if (r.correct != null ||
           clock.difference(r.kickoff) < const Duration(hours: 4)) continue;
+      if (r.version == GoalVdLineExtraObservation.eventVersion) {
+        if (!includeEventDetails) continue;
+        eventIds.add(r.fixtureId);
+        eventLeagues[r.fixtureId] = r.leagueId;
+      }
       final day = GoalVdLineRomeDayWindow.dates(
         now: r.kickoff, windowDays: 1).first;
       (dates[day] ??= <int>{}).add(r.fixtureId);
@@ -272,6 +306,7 @@ class GoalVdLineExtraObservationStore {
     }
     final fetch = fetchByDate ?? FootballApiService().getMatchesByDate;
     final outcomes = <int, GoalVdLineVerifiedExtraOutcome>{};
+    final timelines = <int, GoalVdLineVerifiedGoalTimeline>{};
     final sorted = dates.keys.toList()..sort();
     if (sorted.isEmpty) return 0;
     final prefs = await SharedPreferences.getInstance();
@@ -306,6 +341,37 @@ class GoalVdLineExtraObservationStore {
         if (outcome != null) outcomes[id] = outcome;
       }
     }
+    if (includeEventDetails && eventIds.isNotEmpty) {
+      // Only explicit refresh requests event details, at most 20 fixtures.
+      final due = eventIds.where(outcomes.containsKey).toList()..sort();
+      final eventCursor = prefs.getInt(_eventCursorKey);
+      final index = eventCursor == null ? 0 : due.indexWhere((id) => id > eventCursor);
+      final eventStart = index < 0 ? 0 : index;
+      final ids = [...due.skip(eventStart), ...due.take(eventStart)].take(20).toList();
+      if (ids.isNotEmpty) {
+        try {
+          final fetchEvents = fetchEventDetails ?? FootballApiService().getFixtureDetailsByIds;
+          final details = await fetchEvents(ids)
+              .timeout(const Duration(seconds: 20));
+          final seen = <int>{};
+          for (final raw in details) {
+            if (raw is! Map || raw['fixture'] is! Map) continue;
+            final id = raw['fixture']['id'];
+            if (id is! int || !ids.contains(id)) continue;
+            if (!seen.add(id)) { timelines.remove(id); continue; }
+            final league = raw['league'];
+            if (league is! Map || league['id'] != eventLeagues[id]) continue;
+            final timeline = GoalVdLineVerifiedGoalTimeline.fromFixture(
+              Map<String, dynamic>.from(raw), expectedFixtureId: id,
+              expectedKickoff: kickoffs[id]!);
+            if (timeline != null) timelines[id] = timeline;
+          }
+        } catch (_) {
+          // Missing timeline stays pending, never settle from FT alone.
+        }
+        await prefs.setInt(_eventCursorKey, ids.last);
+      }
+    }
     return _serial(() async {
       final prefs = await SharedPreferences.getInstance();
       final current = _decode(prefs);
@@ -316,6 +382,16 @@ class GoalVdLineExtraObservationStore {
         if (r.correct != null || outcome == null ||
             clock.difference(r.kickoff) < const Duration(hours: 4)) {
           updated.add(r);
+          continue;
+        }
+        if (r.version == GoalVdLineExtraObservation.eventVersion) {
+          final timeline = timelines[r.fixtureId];
+          final hit = timeline?.evaluate(r.market);
+          if (timeline == null || hit == null) { updated.add(r); continue; }
+          final resolved = r.resolve(hit, clock, outcome, timeline: timeline);
+          if (!resolved.valid) { updated.add(r); continue; }
+          updated.add(resolved);
+          changed++;
           continue;
         }
         final result = resolver.evaluate(market: r.market, verified: outcome);

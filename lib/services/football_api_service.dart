@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'api_rate_limiter.dart';
 
 class FootballApiService {
   static const String _backendUrl = 'https://smartbet-ai-y6gw.onrender.com';
@@ -15,7 +16,12 @@ class FootballApiService {
     }
     final uri = Uri.parse('$_backendUrl/football/api/fixtures')
         .replace(queryParameters: {'ids': ids.join('-'), 'timezone': 'Europe/Rome'});
+    if (ApiRateLimiter.isCoolingDown) throw StateError('Provider in pausa');
+    await ApiRateLimiter.wait();
+    if (ApiRateLimiter.isCoolingDown) throw StateError('Provider in pausa');
     final response = await http.get(uri).timeout(const Duration(seconds: 20));
+    ApiRateLimiter.noteProviderResponse(statusCode: response.statusCode,
+      body: response.body, retryAfter: response.headers['retry-after']);
     if (response.statusCode != 200) {
       throw StateError('Fixture detail request failed');
     }
@@ -27,6 +33,34 @@ class FootballApiService {
     if ((errors is Map && errors.isNotEmpty) ||
         (errors is List && errors.isNotEmpty)) {
       throw StateError('Provider fixture detail error');
+    }
+    return List<dynamic>.from(data['response'] as List);
+  }
+
+  /// Explicit historical research, using the existing proxy and quota.
+  /// A season is selected by the user; no automatic background backfill.
+  Future<List<dynamic>> getFinishedLeagueFixtures({
+    required int leagueId, required int season,
+  }) async {
+    if (leagueId <= 0 || season < 2000 || season > DateTime.now().year) {
+      throw ArgumentError('Invalid league history selection');
+    }
+    if (ApiRateLimiter.isCoolingDown) throw StateError('Provider in pausa');
+    await ApiRateLimiter.wait();
+    if (ApiRateLimiter.isCoolingDown) throw StateError('Provider in pausa');
+    final uri = Uri.parse('$_backendUrl/football/api/fixtures').replace(
+      queryParameters: {'league': '$leagueId', 'season': '$season',
+        'status': 'FT', 'timezone': 'Europe/Rome'},
+    );
+    final response = await http.get(uri).timeout(const Duration(seconds: 20));
+    ApiRateLimiter.noteProviderResponse(statusCode: response.statusCode,
+      body: response.body, retryAfter: response.headers['retry-after']);
+    if (response.statusCode != 200) throw StateError('Storico non disponibile');
+    final data = jsonDecode(response.body);
+    if (data is! Map || data['response'] is! List) throw StateError('Risposta storico non valida');
+    final errors = data['errors'];
+    if ((errors is Map && errors.isNotEmpty) || (errors is List && errors.isNotEmpty)) {
+      throw StateError('Provider storico non disponibile');
     }
     return List<dynamic>.from(data['response'] as List);
   }

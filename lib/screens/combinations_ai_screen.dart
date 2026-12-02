@@ -8,6 +8,10 @@ import '../services/goalvdline_extra_markets_service.dart';
 import '../services/goalvdline_extra_goal_catalog.dart';
 import '../services/goalvdline_extra_market_groups.dart';
 import '../services/goalvdline_extra_observation_store.dart';
+import '../services/goalvdline_event_study_store.dart';
+import '../services/goalvdline_event_forecast_service.dart';
+import '../services/goalvdline_verified_goal_timeline.dart';
+import 'goalvdline_event_study_screen.dart';
 import '../services/goalvdline_half_time_research.dart';
 import '../services/goalvdline_team_half_research.dart';
 import '../services/api_rate_limiter.dart';
@@ -299,8 +303,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       ..clear()
       ..addAll(_observationPageResults.where((item) {
         final p = item.probabilityPercent;
-        return _minimumObservationProbability == 0 ||
-            (p != null && p.isFinite && p >= _minimumObservationProbability);
+        return p != null && p.isFinite && p >= _minimumObservationProbability;
       }).take(_topCount));
   }
   bool _extraQuoteLookupRunning = false;
@@ -308,6 +311,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   int _observationEligible = 0;
   int _observationOffset = 0;
   int _observationNumeric = 0;
+  int _observationAnalyzed = 0;
+  bool _observationNeedsTimeline = false;
+  String? _observationMissingEvidence;
   bool _observationCooldown = false;
   String? _observationScope;
   List<MatchModel> _observationSnapshot = const [];
@@ -2357,6 +2363,9 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       _observationEligible = 0;
       _observationOffset = 0;
       _observationNumeric = 0;
+      _observationAnalyzed = 0;
+      _observationNeedsTimeline = false;
+      _observationMissingEvidence = null;
       _observationCooldown = false;
       _observationPageResults.clear();
       _loading = true;
@@ -2394,14 +2403,24 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               );
       final start = offset >= 0 && offset < ordered.length ? offset : 0;
       final page = ordered.skip(start).take(_observationPageSize).toList();
-      final eventOnly = chosenMarkets.every((market) =>
-          market.startsWith('PRIMO GOL ') ||
-          market.startsWith('MINUTO PRIMO GOL '));
+      final eventMarkets = chosenMarkets.where(GoalVdLineVerifiedGoalTimeline.requiresTimeline).toList();
+      final eventOnly = eventMarkets.length == chosenMarkets.length;
+      List<GoalVdLineEventSample> eventHistory = const [];
+      if (eventMarkets.isNotEmpty) {
+        try {
+          eventHistory = await GoalVdLineEventStudyStore.instance.read();
+        } catch (error) {
+          debugPrint('B84 event history unavailable: $error');
+          if (mounted) setState(() => _observationMissingEvidence = 'Archivio cronologie non leggibile.');
+        }
+      }
+      if (!mounted) return;
       setState(() {
         _observationSnapshot = ordered;
         _observationEligible = ordered.length;
         _observationOffset = start;
         _total = page.length;
+        _observationNeedsTimeline = eventMarkets.isNotEmpty;
       });
       final observations = <_SpecialMarketObservation>[];
       final archive = <GoalVdLineExtraObservation>[];
@@ -2439,17 +2458,17 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           break;
         }
         try {
-          final List<GoalVdLineExtraMarketEstimate> estimates;
+          List<GoalVdLineExtraMarketEstimate> estimates;
           List<GoalVdLineExtraMarketEstimate> shadowEstimates = const [];
           List<GoalVdLineExtraMarketEstimate> teamEstimates = const [];
+          final eventEstimates = eventMarkets.isEmpty
+              ? const <GoalVdLineExtraMarketEstimate>[]
+              : const GoalVdLineEventForecastService().estimate(
+                  samples: eventHistory, leagueId: match.leagueId,
+                  fixtureId: match.fixtureId, homeId: match.homeTeamId,
+                  awayId: match.awayTeamId, asOf: researchAsOf, markets: eventMarkets);
           if (eventOnly) {
-            // No statistical model for these events: do not spend API quota.
-            estimates = [
-              for (final market in chosenMarkets)
-                GoalVdLineExtraMarketEstimate(market: market,
-                    probabilityPercent: null, experimental: true,
-                    evidence: 'Modello e dati evento non disponibili'),
-            ];
+            estimates = eventEstimates.toList();
           } else {
             final analysis = await SmartCore.analyze(match);
             estimates = isHalf
@@ -2485,13 +2504,25 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               }
             }
           }
+          if (!eventOnly && eventEstimates.isNotEmpty) {
+            estimates = [
+              ...estimates.where((e) => !GoalVdLineVerifiedGoalTimeline.requiresTimeline(e.market)),
+              ...eventEstimates,
+            ];
+          }
+          _observationAnalyzed++;
           if (comparesAll) {
             estimates.sort((a, b) => (b.probabilityPercent ?? -1)
                 .compareTo(a.probabilityPercent ?? -1));
           }
           if (estimates.isNotEmpty) {
             archive.addAll(GoalVdLineExtraObservation.capture(
-              match, estimates, recordedAt: DateTime.now(),
+              match, estimates.where((e) => !GoalVdLineVerifiedGoalTimeline.requiresTimeline(e.market)).toList(),
+              recordedAt: DateTime.now(),
+            ));
+            archive.addAll(GoalVdLineExtraObservation.capture(
+              match, eventEstimates, recordedAt: DateTime.now(),
+              version: GoalVdLineExtraObservation.eventVersion,
             ));
             archive.addAll(GoalVdLineExtraObservation.capture(
               match, shadowEstimates, recordedAt: DateTime.now(),
@@ -4557,7 +4588,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   String _cachedObservationQuote(MatchModel match, String market) {
     final now = DateTime.now();
     final kickoff = DateTime.tryParse(match.date);
-    if (kickoff == null || !now.isBefore(kickoff)) return 'Quota N/D';
+    if (kickoff == null || !now.isBefore(kickoff)) return 'Quota non verificabile (non pre-match)';
     final cached = OddsService.peekCachedFixtureOdds(
       fixtureId: match.fixtureId,
       italianBookmakerOnly: _italyScheduleOnly,
@@ -4566,7 +4597,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     final evidence = cached?.extraQuoteEvidence.where((q) =>
         q.fixtureId == match.fixtureId && q.market == market &&
         q.isCurrent(now, kickoff));
-    if (evidence == null || evidence.isEmpty) return 'Quota N/D';
+    if (cached == null) return 'Quota non consultata o cache scaduta';
+    if (evidence == null || evidence.isEmpty) return 'Nessuna quota recente nel feed';
     final quote = evidence.first;
     final age = now.difference(quote.updatedAt).inMinutes;
     return 'Quota ${quote.odd.toStringAsFixed(2)} · ${quote.bookmaker} · ${age} min fa';
@@ -4604,7 +4636,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Scenari Poisson NON calibrati, solo osservazione. '
+          'Stime sperimentali NON calibrate, solo osservazione. '
           'Quote del feed in cache, non confermate sul sito italiano. '
           'N/D se mancano dati o prezzi recenti. '
           'Ordine: area, campionato, orario; selezione per stima.',
@@ -5668,17 +5700,13 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             ],
           ),
 
-          if (item.dualAnalysis != null) ...[
-            const SizedBox(height: 12),
-            DualEngineSummary(
-              analysis: item.dualAnalysis!,
-              localSelectionAuditStatus: item.auditorStatus,
-            ),
-          ],
-
           const SizedBox(height: 12),
           GoalVdLineThreeBrainsExpansion(
             key: ValueKey('combinations-three-brains-${item.match.fixtureId}'),
+            auditDetails: item.dualAnalysis == null ? null : DualEngineSummary(
+              analysis: item.dualAnalysis!,
+              localSelectionAuditStatus: item.auditorStatus,
+            ),
             fixtureId: item.match.fixtureId,
             smartBet: item.analysis,
             dual: item.dualAnalysis,
@@ -6179,8 +6207,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     }),
                   ),
               ]),
-              const Text('Filtro sulla stima Poisson di riferimento. '
-                'N/D esclusi se attivo; i modelli in shadow restano confrontabili. '
+              const Text('Filtro sulla stima sperimentale di riferimento. '
+                'Stime N/D non mostrate; i modelli in shadow restano confrontabili. '
                 'Non indica affidabilità verificata.',
                 style: TextStyle(color: Colors.white54, fontSize: 11)),
             ] else ...[
@@ -6356,7 +6384,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     : _multiMarketRankingEnabled
                     ? 'AVVIA MULTIMERCATO • $_topCount PARTITE'
                     : _isSpecialSelected
-                    ? 'ANALIZZA $_selectedMarketLabel · OSSERVAZIONE'
+                    ? 'ANALIZZA MERCATI SELEZIONATI'
                     : _outputMode == _CombinationOutputMode.system
                     ? 'CREA SISTEMA $_selectedMarketLabel'
                     : 'TROVA LE MIGLIORI '
@@ -6650,12 +6678,26 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             const SizedBox(height: 12),
             Text(
               'Partite eleggibili all’avvio: $_observationEligible · '
-              'Esaminate nella pagina: $_processed/$_total · '
+              'Controllate: $_processed/$_total · '
+              'Elaborate: $_observationAnalyzed · '
               'Con stime: $_observationNumeric · '
               'Risultati mostrati: ${_specialMarketObservations.length}',
               style: const TextStyle(color: Colors.white70, fontSize: 11),
             ),
-            if (_minimumObservationProbability > 0 &&
+            if (_observationNumeric == 0) ...[
+              Text(_observationMissingEvidence ?? (_observationNeedsTimeline
+                  ? 'Nessuna stima: servono cronologie verificate del campionato (100 partite e 14 giornate).'
+                  : 'Nessuna stima disponibile per questo mercato nel campione analizzato.'),
+                style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+              if (_observationNeedsTimeline)
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => GoalVdLineEventStudyScreen(availableLeagues: {
+                      for (final m in _observationSnapshot)
+                        if (m.leagueId > 0) m.leagueId: '${m.country} · ${m.league}',
+                    }))),
+                  icon: const Icon(Icons.timeline), label: const Text('Studio cronologia gol')),
+            ] else if (_minimumObservationProbability > 0 &&
                 _specialMarketObservations.isEmpty)
               Text('Nessuna stima della pagina raggiunge '
                   '$_minimumObservationProbability%.',

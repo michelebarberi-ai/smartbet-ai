@@ -240,6 +240,33 @@ void main() {
     expect(GoalVdLineFourthBrainService.smartBetMarkets(smart()), hasLength(7));
   });
 
+  test('B84: expanded comparison derives coherent double chance', () {
+    final values = GoalVdLineFourthBrainService.smartBetMarkets(
+      smart(), expanded: true);
+    expect(values['1X'], closeTo(0.78, 1e-10));
+    expect(values['X2'], closeTo(0.46, 1e-10));
+    expect(values['12'], closeTo(0.76, 1e-10));
+    expect(values['OVER 1.5'], isNull);
+    final invalid = GoalVdLineFourthBrainService.smartBetMarkets(
+      smart(home: 40, draw: 30, away: 20), expanded: true);
+    expect(invalid['1X'], isNull);
+  });
+
+  test('B84: new common markets have dependent weights, not live picks', () {
+    final report = brain.evaluate(
+      fixtureId: 200, country: 'Italy', league: 'Serie A',
+      kickoffAt: kickoff, asOf: now,
+      smartBet: const {'1X': 0.78, 'OVER 1.5': 0.82},
+      diego: const {'1X': 0.76, 'OVER 1.5': 0.84},
+      simulator: const {'1X': 0.70},
+      simulatorInputSource: 'smartBet', expanded: true,
+    );
+    expect(report.forecasts, hasLength(2));
+    final result = report.forecasts.firstWhere((f) => f.market == '1X');
+    expect(result.probability, closeTo(0.375 * 0.78 + 0.5 * 0.76 + 0.125 * 0.70, 1e-10));
+    expect(result.allowedForLiveSelection, isFalse);
+  });
+
   test('B67: immutable prospective meta snapshots settle on actual result', () async {
     final store = SmartBetAnalysisHistoryStore();
     final m = fixture();
