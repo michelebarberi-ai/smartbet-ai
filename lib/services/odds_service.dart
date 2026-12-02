@@ -277,6 +277,21 @@ class OddsService {
   static const Duration _missingQuoteTtl = Duration(minutes: 10);
   static const Duration _availableQuoteTtl = Duration(minutes: 30);
 
+  /// Read the all-bookmakers cache without HTTP or cache mutation.
+  /// The caller must additionally check the exact market and quote freshness.
+  static FixtureMarketOdds? peekCachedFixtureOdds({
+    required int fixtureId,
+    required bool italianBookmakerOnly,
+    DateTime? now,
+  }) {
+    final key = '$fixtureId|*|${italianBookmakerOnly ? 'IT' : 'WORLD'}';
+    final value = _marketCache[key];
+    final captured = _marketCacheTime[key];
+    if (value == null || captured == null) return null;
+    final age = (now ?? DateTime.now()).difference(captured);
+    return age.isNegative || age >= _availableQuoteTtl ? null : value;
+  }
+
   // PATCH 02B FIX — cache distinta per fixture + bookmaker
 
   // ============================================================
