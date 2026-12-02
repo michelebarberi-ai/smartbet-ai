@@ -5,6 +5,7 @@ import 'package:smartbet_ai_new/models/match_model.dart';
 import 'package:smartbet_ai_new/services/diego_ai_service.dart';
 import 'package:smartbet_ai_new/services/dual_engine_analysis_service.dart';
 import 'package:smartbet_ai_new/services/goalvdline_central_learning_outbox.dart';
+import 'package:smartbet_ai_new/services/goalvdline_four_engine_study.dart';
 import 'package:smartbet_ai_new/services/smartbet_analysis_history_store.dart';
 import 'package:smartbet_ai_new/services/smartbet_analysis_registration_service.dart';
 
@@ -108,5 +109,28 @@ void main() {
     expect(await outbox.captureIfEligible(meta), isFalse);
     expect(outbox.pendingCount, 7);
     expect(outbox.pendingDrafts.every((p) => p.engine == 'simulator'), isTrue);
+
+    final study = GoalVdLineFourEngineStudy.instance;
+    final snapshots = await study.read();
+    expect(snapshots, hasLength(12));
+    expect(snapshots.every((s) => s.probabilities.length == 4 && s.valid), isTrue);
+    final asOf = DateTime.utc(2026, 11, 21);
+    expect(study.evaluate(snapshots: snapshots, outcomes: store.records,
+      asOf: asOf), isEmpty);
+    await store.registerActualResult(fixtureId: fixture.fixtureId,
+      homeGoals: 2, awayGoals: 1, updatedAt: asOf);
+    final report = study.evaluate(snapshots: snapshots, outcomes: store.records,
+      asOf: asOf);
+    expect(report, hasLength(12));
+    expect(report.every((s) => s.fixtures == 1 && s.brier.length == 4 &&
+      !s.researchSample), isTrue);
+    expect(study.evaluate(snapshots: snapshots, outcomes: store.records,
+      asOf: DateTime.utc(2026, 11, 18)), isEmpty);
+    final goal = snapshots.singleWhere((s) => s.market == 'GOAL');
+    await study.capture(match: fixture, recordedAt: DateTime.utc(2026, 11, 18, 12),
+      markets: const {'GOAL': [0.1, 0.1, 0.1, 0.1]},
+      provenance: const {'GOAL': 'smartBet'});
+    expect((await study.read()).singleWhere((s) => s.market == 'GOAL').probabilities,
+      goal.probabilities);
   });
 }
