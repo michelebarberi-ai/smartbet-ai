@@ -4939,6 +4939,7 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
                   if (forecast.analysis.smartScore > 0) ...[
                     const SizedBox(height: 10),
                     GoalVdLineThreeBrainsExpansion(
+                      match: forecast.match,
                       fixtureId: forecast.match.fixtureId,
                       smartBet: forecast.analysis,
                       dual: forecast.dualAnalysis,
@@ -5345,6 +5346,7 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
             auditDetails: item.dualAnalysis == null ? null : DualEngineSummary(
               analysis: item.dualAnalysis!,
             ),
+            match: item.match,
             fixtureId: item.match.fixtureId,
             smartBet: item.analysis,
             dual: item.dualAnalysis,
@@ -5380,7 +5382,7 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
           ),
           const SizedBox(height: 12),
           GoalVdLineMarketOpportunityPanel(report: opportunity),
-          GoalVdLineExtraMarketsPanel(analysis: item.analysis),
+          GoalVdLineExtraMarketsPanel(analysis: item.analysis, match: item.match),
           const Divider(color: Colors.white12),
           Align(
             alignment: Alignment.centerRight,
