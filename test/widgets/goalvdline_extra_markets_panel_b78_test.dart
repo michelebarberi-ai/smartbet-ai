@@ -21,7 +21,7 @@ void main() {
     expect(find.text('Secondo tempo · 1 / X / 2'), findsOneWidget);
     expect(find.text('Corner · totale partita'), findsNothing);
     expect(find.text('Tiri in porta · totale partita'), findsNothing);
-    expect(find.textContaining('non selezionarli per le schedine'),
+    expect(find.textContaining('si possono salvare manualmente'),
         findsOneWidget);
 
     await tester.tap(find.text('Primo tempo · 1 / X / 2'));
