@@ -214,16 +214,22 @@ class GoalVdLineExtraGoalCatalog {
     required double home,
     required double away,
     required List<String> markets,
+    double homeFirstHalfShare = 0.45,
+    double? awayFirstHalfShare,
   }) {
     final output = <String, double?>{for (final m in markets) m: null};
+    final awayShare = awayFirstHalfShare ?? homeFirstHalfShare;
     if (!home.isFinite || !away.isFinite || home <= 0 ||
-        away <= 0 || home > 12 || away > 12) return output;
+        away <= 0 || home > 12 || away > 12 ||
+        !homeFirstHalfShare.isFinite || homeFirstHalfShare <= 0 ||
+        homeFirstHalfShare >= 1 || !awayShare.isFinite ||
+        awayShare <= 0 || awayShare >= 1) return output;
     for (final m in markets) {
       final p = m.split(' ');
       if (multigol.contains(m)) {
         final lambda = switch (p[1]) {
-          '1T' => (home + away) * 0.45,
-          '2T' => (home + away) * 0.55,
+          '1T' => home * homeFirstHalfShare + away * awayShare,
+          '2T' => home * (1 - homeFirstHalfShare) + away * (1 - awayShare),
           'CASA' => home,
           _ => away,
         };
@@ -234,8 +240,8 @@ class GoalVdLineExtraGoalCatalog {
       }
     }
     if (!markets.any(comboTempi.contains)) return output;
-    final h1 = _poisson(home * 0.45), a1 = _poisson(away * 0.45);
-    final h2 = _poisson(home * 0.55), a2 = _poisson(away * 0.55);
+    final h1 = _poisson(home * homeFirstHalfShare), a1 = _poisson(away * awayShare);
+    final h2 = _poisson(home * (1-homeFirstHalfShare)), a2 = _poisson(away * (1-awayShare));
     // Bin by actual HT/FT outcome and FT goals (0, 1, 2, >=3).
     final joint = List.generate(3, (_) =>
         List.generate(3, (_) => List<double>.filled(4, 0)));

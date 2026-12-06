@@ -2337,6 +2337,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     if (chosenMarkets.isEmpty || !chosenMarkets.every(GoalVdLineExtraMarketGroups.isPossible)) return;
     final isHalf = chosenMarkets.first.startsWith('1T ') ||
         chosenMarkets.first.startsWith('2T ');
+    final researchMarkets = chosenMarkets.where(GoalVdLineExtraMarketsService.supportsHalfResearch).toList();
+    final useHalfResearch = researchMarkets.isNotEmpty;
     // Hidden families cannot be selected through a stale UI state.
     if (!GoalVdLineExtraMarketsService.visibleFamilies.any((f) =>
         GoalVdLineExtraMarketsService.marketFamilies[f]!
@@ -2415,7 +2417,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       final observations = <_SpecialMarketObservation>[];
       final archive = <GoalVdLineExtraObservation>[];
       List<GoalVdLineExtraObservation> researchHistory = const [];
-      if (isHalf) {
+      if (useHalfResearch) {
         try {
           researchHistory = await GoalVdLineExtraObservationStore.instance.read();
         } catch (error) {
@@ -2466,7 +2468,14 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     .where((value) => chosenMarkets.contains(value.market))
                     .toList()
                 : extraService.goalScenarios(analysis, chosenMarkets);
-            if (isHalf) {
+            if (useHalfResearch) {
+              List<GoalVdLineExtraMarketEstimate> researchEstimates(double homeShare, double awayShare, String evidence) => isHalf
+                  ? extraService.halfTimeScenarios(analysis, firstHalfShare: homeShare,
+                    awayFirstHalfShare: awayShare, empiricalEvidence: evidence)
+                    .where((value) => researchMarkets.contains(value.market)).toList()
+                  : extraService.goalScenarios(analysis, researchMarkets,
+                    firstHalfShare: homeShare, awayFirstHalfShare: awayShare,
+                    empiricalEvidence: evidence);
               final leagueHistory = researchByLeague[match.leagueId] ?? const <GoalVdLineExtraObservation>[];
               // Every eligible target is still pre-match at researchAsOf;
               // verified training outcomes predate that snapshot.
@@ -2476,10 +2485,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     fixtureId: match.fixtureId, asOf: researchAsOf,
                   ));
               if (profile != null) {
-                shadowEstimates = extraService.halfTimeScenarios(
-                  analysis, firstHalfShare: profile.firstHalfShare,
-                  empiricalEvidence: profile.evidence,
-                ).where((value) => chosenMarkets.contains(value.market)).toList();
+                shadowEstimates = researchEstimates(profile.firstHalfShare,
+                  profile.firstHalfShare, profile.evidence);
               }
               final team = const GoalVdLineTeamHalfResearch().profile(
                 leagueHistory, homeId: match.homeTeamId, awayId: match.awayTeamId,
@@ -2487,10 +2494,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 asOf: researchAsOf, prior: profile?.firstHalfShare ?? 0.45,
               );
               if (team != null) {
-                teamEstimates = extraService.halfTimeScenarios(
-                  analysis, firstHalfShare: team.homeShare,
-                  awayFirstHalfShare: team.awayShare, empiricalEvidence: team.evidence,
-                ).where((value) => chosenMarkets.contains(value.market)).toList();
+                teamEstimates = researchEstimates(team.homeShare, team.awayShare, team.evidence);
               }
             }
           }

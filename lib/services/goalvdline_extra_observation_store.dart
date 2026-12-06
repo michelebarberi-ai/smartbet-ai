@@ -47,7 +47,7 @@ class GoalVdLineExtraObservation {
   bool get valid => (version == modelVersion ||
       (version == eventVersion && GoalVdLineVerifiedGoalTimeline.requiresTimeline(market)) ||
       ((version == empiricalHalfVersion || version == teamHalfVersion) &&
-          (market.startsWith('1T ') || market.startsWith('2T ')))) &&
+          GoalVdLineExtraMarketsService.supportsHalfResearch(market))) &&
       fixtureId > 0 &&
       GoalVdLineExtraMarketsService.isExtraMarket(market) &&
       probability.isFinite && probability >= 0 && probability <= 1 &&
@@ -75,8 +75,9 @@ class GoalVdLineExtraObservation {
     {required DateTime recordedAt, String version = modelVersion}
   ) {
     final kickoff = DateTime.tryParse(match.date)?.toUtc();
+    final status = match.statusShort.trim().toUpperCase();
     if (kickoff == null || !recordedAt.toUtc().isBefore(kickoff) ||
-        match.fixtureId <= 0) return const [];
+        (status.isNotEmpty && status != 'NS') || match.fixtureId <= 0) return const [];
     return [
       for (final estimate in estimates)
         if (estimate.experimental && estimate.probabilityPercent != null &&

@@ -96,6 +96,14 @@ class GoalVdLineExtraMarketsService {
   static bool isExtraMarket(String market) => marketFamilies.values
       .any((family) => family.contains(market.trim().toUpperCase()));
 
+  /// Only events whose probabilities depend on the allocation of goals
+  /// between halves. Full-match team totals and timing events are excluded.
+  static bool supportsHalfResearch(String market) =>
+      firstHalfMarkets.contains(market) || secondHalfMarkets.contains(market) ||
+      GoalVdLineExtraGoalCatalog.comboTempi.contains(market) ||
+      (GoalVdLineExtraGoalCatalog.multigol.contains(market) &&
+        (market.startsWith('MULTIGOL 1T ') || market.startsWith('MULTIGOL 2T ')));
+
   /// Sporting probabilities only. Neither odds nor a bet selection is used.
   /// Probabilities are scenario estimates and stay outside certified ranking.
   List<GoalVdLineExtraMarketEstimate> halfTimeScenarios(
@@ -145,12 +153,17 @@ class GoalVdLineExtraMarketsService {
   /// Score-derived scenario families. First-goal/timing markets deliberately
   /// stay N/D without verified event timeline data and a dedicated model.
   List<GoalVdLineExtraMarketEstimate> goalScenarios(
-    AnalysisResult analysis, List<String> markets,
-  ) {
+    AnalysisResult analysis, List<String> markets, {
+    double firstHalfShare = 0.45,
+    double? awayFirstHalfShare,
+    String? empiricalEvidence,
+  }) {
     final values = GoalVdLineExtraGoalCatalog.scenarios(
       home: analysis.expectedHomeGoals,
       away: analysis.expectedAwayGoals,
       markets: markets,
+      homeFirstHalfShare: firstHalfShare,
+      awayFirstHalfShare: awayFirstHalfShare,
     );
     return [
       for (final m in markets)
@@ -160,7 +173,7 @@ class GoalVdLineExtraMarketsService {
           experimental: true,
           evidence: values[m] == null
               ? 'Dati verificati o modello specifico non disponibili'
-              : 'Scenario Poisson 45/55 non calibrato; nessuna quota verificata',
+              : (empiricalEvidence ?? 'Scenario Poisson 45/55 non calibrato; nessuna quota verificata'),
         ),
     ];
   }
