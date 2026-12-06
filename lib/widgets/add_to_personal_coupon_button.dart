@@ -17,15 +17,25 @@ class AddToPersonalCouponButton extends StatelessWidget {
   final String? bookmaker;
   /// Icon-only variant for individual exact-score alternatives.
   final bool compact;
+  final bool experimental;
+  final bool prematchOnly;
   const AddToPersonalCouponButton({
     super.key, required this.fixtureId, required this.match,
     required this.market, required this.source, this.odds, this.probability,
     this.aiPrimaryMarket, this.aiPrimaryProbability,
     this.country, this.league, this.kickoffAt, this.bookmaker,
     this.compact = false,
+    this.experimental = false,
+    this.prematchOnly = false,
   });
 
+  bool get _eligible => !(prematchOnly || experimental) ||
+      (kickoffAt != null && kickoffAt!.isAfter(DateTime.now()));
+
   Future<void> _add(BuildContext context) async {
+    if (!_eligible) return;
+    if (experimental && (probability == null || !probability!.isFinite ||
+        probability! < 0 || probability! > 100)) return;
     final store = PersonalCouponStore.instance;
     await store.initialize();
     if (!context.mounted) return;
@@ -47,6 +57,10 @@ class AddToPersonalCouponButton extends StatelessWidget {
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 10),
               Text('$match · $market', textAlign: TextAlign.center),
+              if (experimental)
+                const Padding(padding: EdgeInsets.only(top: 8), child: Text(
+                  'Stima sperimentale non calibrata, da verificare. Salvataggio manuale senza quota confermata; non è una selezione ufficiale.',
+                  style: TextStyle(color: Colors.orangeAccent), textAlign: TextAlign.center)),
               const SizedBox(height: 12),
               for (final coupon in store.coupons)
                 ListTile(
@@ -90,7 +104,7 @@ class AddToPersonalCouponButton extends StatelessWidget {
         ),
       ),
     );
-    if (selected == null) return;
+    if (selected == null || !_eligible) return;
     final target = store.coupons.where((e) => e.id == selected).toList();
     if (target.isEmpty) return;
     final sameMatch = target.first.selections.where(
@@ -126,13 +140,14 @@ class AddToPersonalCouponButton extends StatelessWidget {
       );
       if (proceed != true) return;
     }
+    if (!_eligible) return;
     final added = await store.addSelection(selected, PersonalSelection(
       fixtureId: fixtureId, match: match, market: market,
-      source: source, odds: odds, probability: probability,
+      source: source, odds: experimental ? null : odds, probability: probability,
       aiPrimaryMarket: aiPrimaryMarket,
       aiPrimaryProbability: aiPrimaryProbability,
       country: country, league: league, kickoffAt: kickoffAt,
-      bookmaker: bookmaker, capturedAt: DateTime.now(),
+      bookmaker: experimental ? null : bookmaker, capturedAt: DateTime.now(),
     ));
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -146,12 +161,12 @@ class AddToPersonalCouponButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => compact
       ? IconButton(
-          onPressed: () => _add(context),
+          onPressed: _eligible ? () => _add(context) : null,
           tooltip: 'Aggiungi $market alla mia schedina',
           icon: const Icon(Icons.add_circle_outline),
         )
       : OutlinedButton.icon(
-          onPressed: () => _add(context),
+          onPressed: _eligible ? () => _add(context) : null,
           icon: const Icon(Icons.playlist_add_rounded, size: 19),
           label: const Text('Salva nella mia schedina'),
           style: OutlinedButton.styleFrom(
