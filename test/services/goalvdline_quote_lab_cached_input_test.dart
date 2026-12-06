@@ -1,9 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:smartbet_ai_new/services/goalvdline_quote_lab_local_archive.dart';
+import 'package:smartbet_ai_new/services/smartbet_analysis_history_store.dart';
 import 'package:smartbet_ai_new/models/match_model.dart';
 import 'package:smartbet_ai_new/services/odds_service.dart';
 import 'package:smartbet_ai_new/services/goalvdline_quote_lab_cached_input.dart';
 
 void main(){
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(()=>SharedPreferences.setMockInitialValues({}));
   final now=DateTime.utc(2026,12,6,16);
   MatchModel fixture({String status='NS',String date='2026-12-06T20:00:00Z'})=>MatchModel(
     fixtureId:9,homeTeamId:1,awayTeamId:2,homeTeam:'Casa',awayTeam:'Ospite',
@@ -14,6 +19,36 @@ void main(){
   BookmakerOdds market({int id=9,int bookId=6,DateTime? time,double home=1.8})=>
     BookmakerOdds(fixtureId:id,bookmakerId:bookId,bookmakerName:'Test book',
       homeOdd:home,drawOdd:3.5,awayOdd:4.5,updatedAt:time);
+  test('local archive is opt-in, immutable and matches only verified FT outcomes',()async{
+    final archive=GoalVdLineQuoteLabLocalArchive();
+    final first=GoalVdLineQuoteLabCachedInput.fromMarket(match:fixture(),now:now,
+      market:market(time:now.subtract(const Duration(minutes:10))))!;
+    final second=GoalVdLineQuoteLabCachedInput.fromMarket(match:fixture(),now:now,
+      market:market(time:now,home:1.9))!;
+    expect(await archive.capture([first],at:now),0);
+    expect(await archive.read(),isEmpty);
+    await archive.setEnabled(true);
+    expect(await archive.capture([first],at:now),1);
+    expect(await archive.capture([second],at:now),0);
+    expect(await archive.capture([first],at:first.kickoff),0);
+    final rows=await archive.read();
+    expect(rows.single.odds.home,1.8);
+    final known=first.kickoff.add(const Duration(hours:4));
+    SmartBetAnalysisRecord record(int h,int a)=>SmartBetAnalysisRecord(
+      engine:SmartBetAnalysisEngine.smartBet,fixtureId:9,homeTeam:'Casa',awayTeam:'Ospite',
+      league:'Serie A',country:'Italy',matchDate:first.kickoff,market:'1',probability:.6,
+      smartScore:80,confidence:null,classification:null,qualified:null,sources:[],
+      prospectiveEligible:true,status:h>a?SmartBetAnalysisStatus.correct:SmartBetAnalysisStatus.wrong,
+      actualHomeGoals:h,actualAwayGoals:a,firstSeenAt:now,lastSeenAt:now,resolvedAt:known);
+    expect(archive.samples(rows,[record(1,1)],asOf:known),isEmpty);
+    final after=known.add(const Duration(seconds:1));
+    expect(archive.samples(rows,[record(1,1)],asOf:after).single.outcome,1);
+    expect(archive.samples(rows,[record(1,1),record(2,1)],asOf:after),isEmpty);
+    await archive.setEnabled(false);
+    expect(await archive.enabled(),isFalse);
+    expect(await archive.capture([first],at:now),0);
+    expect(await archive.read(),hasLength(1));
+  });
   test('complete recent single-book tuple keeps identity and original values',(){
     final q=GoalVdLineQuoteLabCachedInput.fromMarket(match:fixture(),now:now,
       market:market(time:now.subtract(const Duration(minutes:10))));
