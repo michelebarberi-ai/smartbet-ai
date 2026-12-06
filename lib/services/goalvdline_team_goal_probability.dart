@@ -13,6 +13,9 @@ class GoalVdLineTeamGoalProbability {
   static const markets=['CASA SEGNA','OSPITE SEGNA','CASA 2+ GOL',
     'OSPITE 2+ GOL','CASA 3+ GOL','OSPITE 3+ GOL'];
   static double? forMarket(String market,{required double home,required double away}){
+    // The existing sporting engines use positive xG as availability signal.
+    if (!home.isFinite || !away.isFinite || home <= 0 || away <= 0 ||
+        home > 12 || away > 12) return null;
     final index=markets.indexOf(market.trim().toUpperCase());
     if(index<0)return null;
     return atLeast(index.isEven?home:away,index~/2+1);
