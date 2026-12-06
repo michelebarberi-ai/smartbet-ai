@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,10 +41,14 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
-      _csv.text = prefs.getString(_prefix+'csv') ?? '';
-      _book.text = prefs.getString(_prefix+'book') ?? '';
-      final phase = prefs.getString(_prefix+'phase');
-      if (const ['opening','closing','prematch'].contains(phase)) _phase=phase!;
+      final saved=prefs.getString(_prefix+'archive');
+      if(saved!=null){
+        final data=jsonDecode(saved) as Map<String,dynamic>;
+        _csv.text=data['csv'] as String;
+        _book.text=data['book'] as String;
+        final phase=data['phase'] as String;
+        if(const ['opening','closing','prematch'].contains(phase)) _phase=phase;
+      }
     } catch (_) {
       if(mounted) _error='Archivio locale non leggibile.';
     } finally {
@@ -71,9 +76,8 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
         odds:odds,asOf:DateTime.now().toUtc()));
       if(!mounted) return;
       final prefs=await SharedPreferences.getInstance();
-      if(!await prefs.setString(_prefix+'csv',csv) ||
-          !await prefs.setString(_prefix+'book',book) ||
-          !await prefs.setString(_prefix+'phase',phase)) {
+      if(!await prefs.setString(_prefix+'archive',
+          jsonEncode({'csv':csv,'book':book,'phase':phase}))) {
         throw StateError('Archivio non salvato');
       }
       if(mounted) setState((){_output=result;_lastOdds=odds;});
@@ -140,7 +144,11 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
             trailing:Text(estimate.candidate==null?'N/D':_pct(estimate.candidate![i]))),
           if(estimate.frequency==null) const Text('Campione insufficiente: almeno 100 partite simili in 30 giorni distinti.')
           else Text('Esito storico più frequente: '+(estimate.mostFrequent==null?'parità':names[estimate.mostFrequent!])+
-            ' · stime regolarizzate a destra, non validate per uso operativo.'),
+            ' · frequenza descrittiva, non prova di superiorità.'),
+          if(estimate.candidate!=null)
+            Text('Esito con stima candidata più alta: '+
+              (estimate.mostLikelyCandidate==null?'parità':names[estimate.mostLikelyCandidate!])+
+              ' · modello sperimentale, non validato per uso operativo.'),
           const Divider(),
           const Text('Verifica cronologica · ultimi 20% dello storico, esclusi dall’addestramento'),
           Text('Valutati: '+validation.evaluated.toString()+'/'+validation.eligible.toString()+

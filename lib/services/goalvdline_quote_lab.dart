@@ -30,8 +30,9 @@ class QuoteLabEstimate {
   final int sampleSize, days;
   const QuoteLabEstimate(this.baseline, this.frequency, this.candidate,
     this.sampleSize, this.days);
-  int? get mostFrequent {
-    final values = frequency;
+  int? get mostFrequent => _uniqueMaximum(frequency);
+  int? get mostLikelyCandidate => _uniqueMaximum(candidate);
+  int? _uniqueMaximum(List<double>? values) {
     if (values == null) return null;
     final sorted = [0,1,2]..sort((a,b) => values[b].compareTo(values[a]));
     return (values[sorted[0]]-values[sorted[1]]).abs() < 1e-10
