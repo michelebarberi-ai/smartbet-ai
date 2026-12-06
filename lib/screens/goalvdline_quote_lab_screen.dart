@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/goalvdline_quote_lab.dart';
 import '../services/goalvdline_quote_lab_cached_input.dart';
 import '../services/goalvdline_quote_lab_local_archive.dart';
+import '../services/goalvdline_quote_lab_starter.dart';
 import '../services/smartbet_analysis_history_store.dart';
 
 typedef _Input = ({String csv, String bookmaker, String phase, QuoteLabOdds odds, DateTime asOf, List<QuoteLabSample>? localRows, String? excludeId});
@@ -33,7 +35,11 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
   final _home = TextEditingController(), _draw = TextEditingController(), _away = TextEditingController();
   String _phase = 'prematch';
   bool _busy = true;
-  bool _collection=false, _useLocal=false;
+  bool _collection=false;
+  String _archiveMode='starter';
+  String? _savedCsvBook,_savedCsvPhase,_savedCsvText;
+  bool get _useLocal=>_archiveMode=='local';
+  bool get _useStarter=>_archiveMode=='starter';
   int _localCount=0;
   String? _error;
   _Output? _output;
@@ -58,20 +64,36 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
       if(saved!=null){
         final data=jsonDecode(saved) as Map<String,dynamic>;
         final cached=widget.cachedInput;
-        if(cached==null || (data['book']==cached.bookmaker && data['phase']=='prematch')){
-          _csv.text=data['csv'] as String;
-          _book.text=data['book'] as String;
-          final phase=data['phase'] as String;
-          if(const ['opening','closing','prematch'].contains(phase)) _phase=phase;
-        }else{
-          _error='Archivio salvato di fonte o fase diversa: non utilizzato. Resta conservato.';
+        _savedCsvBook=data['book'] as String;
+        _savedCsvText=data['csv'] as String;
+        _savedCsvPhase=data['phase'] as String;
+        if(cached==null || (_savedCsvBook==cached.bookmaker && _savedCsvPhase=='prematch')){
+          _csv.text=_savedCsvText!;
         }
       }
     } catch (_) {
       if(mounted) _error='Archivio locale non leggibile.';
     } finally {
-      if(mounted) setState(()=>_busy=false);
+      if(mounted) {
+        setState(()=>_busy=false);
+        if(widget.cachedInput!=null && _error==null) await _run();
+      }
     }
+  }
+  void _selectArchive(String mode){
+    if(mode=='local'&&!_collection)return;
+    setState((){
+      _archiveMode=mode;_output=null;_error=null;
+      final cached=widget.cachedInput;
+      if(mode=='csv' && _savedCsvBook!=null &&
+          (cached==null || (_savedCsvBook==cached.bookmaker && _savedCsvPhase=='prematch'))){
+        _csv.text=_savedCsvText??'';
+        if(cached==null)_book.text=_savedCsvBook!;
+        _phase=const ['opening','closing','prematch'].contains(_savedCsvPhase)?_savedCsvPhase!:'prematch';
+      }else{
+        _phase='prematch';
+      }
+    });
   }
   Future<void> _setCollection(bool value) async {
     setState(()=>_busy=true);
@@ -81,7 +103,7 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
         await GoalVdLineQuoteLabLocalArchive.instance.capture([widget.cachedInput!],at:DateTime.now().toUtc());
       }
       final count=(await GoalVdLineQuoteLabLocalArchive.instance.read()).length;
-      if(mounted)setState((){_collection=value;if(!value)_useLocal=false;_localCount=count;_output=null;});
+      if(mounted)setState((){_collection=value;if(!value&&_useLocal)_archiveMode='starter';_localCount=count;_output=null;});
     }catch(_){
       if(mounted)setState(()=>_error='Raccolta non aggiornata; verifica l’archivio.');
     }finally{if(mounted)setState(()=>_busy=false);}
@@ -99,8 +121,12 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
     if(_busy) return;
     setState((){_busy=true;_error=null;_output=null;});
     try {
-      final book=_book.text.trim(), csv=_csv.text.trim(), phase=_phase;
+      final enteredBook=_book.text.trim();
+      final book=_useStarter?GoalVdLineQuoteLabStarter.bookmaker:enteredBook;
+      final csv=_useStarter?await rootBundle.loadString(GoalVdLineQuoteLabStarter.asset):_csv.text.trim();
+      final phase=_useStarter?GoalVdLineQuoteLabStarter.phase:_phase;
       if(book.isEmpty) throw const FormatException('Indica la fonte delle quote.');
+      if(_archiveMode=='csv' && csv.isEmpty)throw const FormatException('Inserisci uno storico CSV valido.');
       final cached=widget.cachedInput;
       if(cached!=null && (!DateTime.now().isBefore(cached.kickoff) ||
           DateTime.now().difference(cached.updatedAt)>=const Duration(minutes:30))){
@@ -125,7 +151,7 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
         odds:odds,asOf:cutoff,localRows:local,excludeId:cached?.fixtureId.toString()));
       if(!mounted) return;
       final prefs=await SharedPreferences.getInstance();
-      if(!_useLocal && csv.isNotEmpty && !await prefs.setString(_prefix+'archive',
+      if(_archiveMode=='csv' && csv.isNotEmpty && !await prefs.setString(_prefix+'archive',
           jsonEncode({'csv':csv,'book':book,'phase':phase}))) {
         throw StateError('Archivio non salvato');
       }
@@ -156,19 +182,31 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
           subtitle:const Text('Attiva solo se hai il diritto di conservare e studiare i dati del feed. Nessun invio al server.'),
           onChanged:_busy?null:_setCollection),
         Text('Terne archiviate sul dispositivo: $_localCount'),
-        SwitchListTile(contentPadding:EdgeInsets.zero,value:_useLocal,
-          title:const Text('Usa archivio locale (separato dal CSV)'),
-          onChanged:_busy||!_collection?null:(v)=>setState((){_useLocal=v;_phase='prematch';_output=null;})),
+        const Text('Archivio di ricerca'),
+        DropdownButton<String>(isExpanded:true,value:_archiveMode,
+          items:[
+            const DropdownMenuItem(value:'starter',child:Text('Pinnacle · storico incluso (2.588)')),
+            const DropdownMenuItem(value:'csv',child:Text('CSV personale')),
+            if(_collection)const DropdownMenuItem(value:'local',child:Text('Archivio locale autorizzato')),
+          ],onChanged:_busy?null:(v){if(v!=null)_selectArchive(v);}),
+        if(_useStarter)...[
+          const Text('TipsAudit · CC BY 4.0 · https://tipsaudit.com'),
+          Text('2.588 partite · 69 giorni · ${GoalVdLineQuoteLabStarter.period}'),
+          const Text('Campione selezionato, non intero palinsesto. Orario di pubblicazione della rilevazione, non aggiornamento esatto del bookmaker.'),
+          const Text('Confronto esplorativo con Pinnacle, anche se le quote inserite provengono da un altro bookmaker. Non è una calibrazione di quel bookmaker.',
+            style:TextStyle(color:Colors.orangeAccent)),
+        ],
         const SizedBox(height:12),
         if(widget.cachedInput!=null) ...[
           Text(widget.cachedInput!.matchLabel,style:const TextStyle(fontWeight:FontWeight.bold)),
+          Text('Bookmaker quote: '+widget.cachedInput!.bookmaker),
           Text('Quote pre-match già in cache · aggiornamento feed UTC: '+widget.cachedInput!.updatedAt.toIso8601String()),
           const Text('Terna dello stesso bookmaker; non sono quote di apertura o chiusura certificate.'),
         ],
-        TextField(controller:_book,enabled:!_busy,readOnly:widget.cachedInput!=null,
+        if(!_useStarter) TextField(controller:_book,enabled:!_busy,readOnly:widget.cachedInput!=null,
           decoration:const InputDecoration(labelText:'Fonte / bookmaker (identico allo storico)'),
           onChanged:(_)=>setState(()=>_output=null)),
-        DropdownButtonFormField<String>(initialValue:_phase,
+        if(_archiveMode=='csv') DropdownButtonFormField<String>(key:ValueKey('phase-$_archiveMode'),initialValue:_phase,
           decoration:const InputDecoration(labelText:'Fase di rilevazione delle quote'),
           items:const [
             DropdownMenuItem(value:'opening',child:Text('Apertura')),
@@ -176,11 +214,11 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
             DropdownMenuItem(value:'closing',child:Text('Chiusura')),
           ],onChanged:_busy||_useLocal||widget.cachedInput!=null?null:(v){if(v!=null)setState((){_phase=v;_output=null;});}),
         const SizedBox(height:12),
-        const Text('Archivio CSV: id,kickoff,quoted_at,known_at,1,X,2,result. '
+        if(_archiveMode=='csv') const Text('Archivio CSV: id,kickoff,quoted_at,known_at,1,X,2,result. '
           'Date ISO UTC con Z, quote decimali con punto, risultato 1/X/2. '
           'ID univoci per partita; massimo 10000 righe. '
           'Usa soltanto dati reali con provenienza e orari documentati.'),
-        TextField(controller:_csv,enabled:!_busy&&!_useLocal,maxLines:5,
+        if(_archiveMode=='csv') TextField(controller:_csv,enabled:!_busy,maxLines:5,
           decoration:const InputDecoration(labelText:'Incolla archivio storico CSV'),
           onChanged:(_)=>setState(()=>_output=null)),
         const SizedBox(height:12),
@@ -194,6 +232,7 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
         if(output!=null && estimate!=null && validation!=null)...[
           const Divider(),
           Text('Archivio: '+output.rows.toString()+' partite distinte'),
+          if(_useStarter) const Text('Frequenze riferite al campione Pinnacle/TipsAudit, non a tutti i bookmaker.'),
           Text('Margine teorico: '+_pct(_lastOdds!.margin)),
           if(_lastOdds!.margin>0.15) const Text('Margine elevato: verifica che le quote appartengano allo stesso mercato e momento.',
             style:TextStyle(color:Colors.orangeAccent)),
@@ -217,6 +256,10 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
             ' · giorni: '+validation.days.toString()),
           Text('Brier quote: '+_metric(validation.baselineBrier)+
             ' · Brier candidato: '+_metric(validation.candidateBrier)),
+          if(validation.baselineBrier!=null && validation.candidateBrier!=null)
+            Text(validation.candidateBrier!<validation.baselineBrier!
+              ?'Brier candidato inferiore nel test esplorativo; non prova di superiorità stabile.'
+              :'Il candidato non migliora il Brier delle quote nel test.'),
           Text(validation.adequate?'Campione esplorativo: non prova di superiorità.':
             'Validazione insufficiente (100 partite e 30 giorni minimi).'),
           const Text('La provenienza dei CSV importati non è verificata automaticamente. '
