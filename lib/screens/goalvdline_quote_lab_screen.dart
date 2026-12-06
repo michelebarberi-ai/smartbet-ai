@@ -3,13 +3,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/goalvdline_quote_lab.dart';
+import '../services/goalvdline_quote_lab_cached_input.dart';
 
 typedef _Input = ({String csv, String bookmaker, String phase, QuoteLabOdds odds, DateTime asOf});
 typedef _Output = ({int rows, QuoteLabEstimate estimate, QuoteLabValidation validation});
 
 _Output _research(_Input input) {
   const lab = GoalVdLineQuoteLab();
-  final rows = lab.parseCsv(input.csv, bookmaker: input.bookmaker, phase: input.phase);
+  final rows = input.csv.isEmpty ? <QuoteLabSample>[] : lab.parseCsv(input.csv, bookmaker: input.bookmaker, phase: input.phase);
   return (rows: rows.length,
     estimate: lab.estimate(odds: input.odds, history: rows,
       bookmaker: input.bookmaker, phase: input.phase, asOf: input.asOf),
@@ -18,7 +19,8 @@ _Output _research(_Input input) {
 }
 
 class GoalVdLineQuoteLabScreen extends StatefulWidget {
-  const GoalVdLineQuoteLabScreen({super.key});
+  final GoalVdLineQuoteLabCachedInput? cachedInput;
+  const GoalVdLineQuoteLabScreen({super.key,this.cachedInput});
   @override
   State<GoalVdLineQuoteLabScreen> createState() => _GoalVdLineQuoteLabScreenState();
 }
@@ -35,6 +37,11 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
   @override
   void initState() {
     super.initState();
+    final cached=widget.cachedInput;
+    if(cached!=null){
+      _home.text=cached.odds.home.toString(); _draw.text=cached.odds.draw.toString();
+      _away.text=cached.odds.away.toString(); _book.text=cached.bookmaker;
+    }
     _load();
   }
   Future<void> _load() async {
@@ -44,10 +51,15 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
       final saved=prefs.getString(_prefix+'archive');
       if(saved!=null){
         final data=jsonDecode(saved) as Map<String,dynamic>;
-        _csv.text=data['csv'] as String;
-        _book.text=data['book'] as String;
-        final phase=data['phase'] as String;
-        if(const ['opening','closing','prematch'].contains(phase)) _phase=phase;
+        final cached=widget.cachedInput;
+        if(cached==null || (data['book']==cached.bookmaker && data['phase']=='prematch')){
+          _csv.text=data['csv'] as String;
+          _book.text=data['book'] as String;
+          final phase=data['phase'] as String;
+          if(const ['opening','closing','prematch'].contains(phase)) _phase=phase;
+        }else{
+          _error='Archivio salvato di fonte o fase diversa: non utilizzato. Resta conservato.';
+        }
       }
     } catch (_) {
       if(mounted) _error='Archivio locale non leggibile.';
@@ -69,14 +81,19 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
     setState((){_busy=true;_error=null;_output=null;});
     try {
       final book=_book.text.trim(), csv=_csv.text.trim(), phase=_phase;
-      if(book.isEmpty || csv.isEmpty) throw const FormatException('Indica fonte e archivio storico.');
+      if(book.isEmpty) throw const FormatException('Indica la fonte delle quote.');
+      final cached=widget.cachedInput;
+      if(cached!=null && (!DateTime.now().isBefore(cached.kickoff) ||
+          DateTime.now().difference(cached.updatedAt)>=const Duration(minutes:30))){
+        throw const FormatException('Quote della partita scadute: riapri dal dettaglio.');
+      }
       final odds=QuoteLabOdds(_number(_home.text),_number(_draw.text),_number(_away.text));
       if(!odds.valid) throw const FormatException('Inserisci tre quote decimali valide.');
       final result=await compute(_research,(csv:csv,bookmaker:book,phase:phase,
-        odds:odds,asOf:DateTime.now().toUtc()));
+        odds:odds,asOf:cached?.updatedAt??DateTime.now().toUtc()));
       if(!mounted) return;
       final prefs=await SharedPreferences.getInstance();
-      if(!await prefs.setString(_prefix+'archive',
+      if(csv.isNotEmpty && !await prefs.setString(_prefix+'archive',
           jsonEncode({'csv':csv,'book':book,'phase':phase}))) {
         throw StateError('Archivio non salvato');
       }
@@ -90,7 +107,7 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
     }
   }
   Widget _odds(String title,TextEditingController c) => Expanded(child:TextField(
-    enabled:!_busy,controller:c,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+    enabled:!_busy,readOnly:widget.cachedInput!=null,controller:c,keyboardType:const TextInputType.numberWithOptions(decimal:true),
     decoration:InputDecoration(labelText:title),onChanged:(_)=>setState(()=>_output=null)));
   @override
   Widget build(BuildContext context) {
@@ -103,7 +120,12 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
         const Text('Laboratorio indipendente. Studia solo quote storiche e risultati, '
           'senza i quattro motori. Nessuna selezione automatica o indicazione di giocata.'),
         const SizedBox(height:12),
-        TextField(controller:_book,enabled:!_busy,
+        if(widget.cachedInput!=null) ...[
+          Text(widget.cachedInput!.matchLabel,style:const TextStyle(fontWeight:FontWeight.bold)),
+          Text('Quote pre-match già in cache · aggiornamento feed UTC: '+widget.cachedInput!.updatedAt.toIso8601String()),
+          const Text('Terna dello stesso bookmaker; non sono quote di apertura o chiusura certificate.'),
+        ],
+        TextField(controller:_book,enabled:!_busy,readOnly:widget.cachedInput!=null,
           decoration:const InputDecoration(labelText:'Fonte / bookmaker (identico allo storico)'),
           onChanged:(_)=>setState(()=>_output=null)),
         DropdownButtonFormField<String>(initialValue:_phase,
@@ -112,7 +134,7 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
             DropdownMenuItem(value:'opening',child:Text('Apertura')),
             DropdownMenuItem(value:'prematch',child:Text('Pre-match')),
             DropdownMenuItem(value:'closing',child:Text('Chiusura')),
-          ],onChanged:_busy?null:(v){if(v!=null)setState((){_phase=v;_output=null;});}),
+          ],onChanged:_busy||widget.cachedInput!=null?null:(v){if(v!=null)setState((){_phase=v;_output=null;});}),
         const SizedBox(height:12),
         const Text('Archivio CSV: id,kickoff,quoted_at,known_at,1,X,2,result. '
           'Date ISO UTC con Z, quote decimali con punto, risultato 1/X/2. '
