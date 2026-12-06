@@ -22,6 +22,7 @@ import 'package:share_plus/share_plus.dart';
 import '../ai/smartcore.dart';
 import '../models/analysis_result.dart';
 import '../models/match_model.dart';
+import '../services/goalvdline_prematch_eligibility.dart';
 import '../repositories/match_repository.dart';
 import '../services/odds_service.dart';
 import '../services/goalvdline_quote_policy.dart';
@@ -1133,20 +1134,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   // PARTITA NON INIZIATA
   // ============================================================
 
-  bool _isUpcoming(MatchModel match) {
-    final status = match.statusShort.trim().toUpperCase();
-
-    if (status.isNotEmpty && status != 'NS') {
-      return false;
-    }
-
-    try {
-      final kickoff = DateTime.parse(match.date).toLocal();
-      return kickoff.isAfter(DateTime.now());
-    } catch (_) {
-      return false;
-    }
-  }
+  bool _isUpcoming(MatchModel match) =>
+      GoalVdLinePrematchEligibility.allows(match);
 
   String get _systemRiskName {
     switch (_systemRisk) {
@@ -4604,6 +4593,24 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     return 'Quota ${quote.odd.toStringAsFixed(2)} · ${quote.bookmaker} · ${age} min fa';
   }
 
+  Widget _saveObservation(MatchModel match, GoalVdLineExtraMarketEstimate estimate,
+      {bool compact = false}) {
+    final p = estimate.probabilityPercent;
+    if (p == null || !p.isFinite || p < 0 || p > 100 || !_isUpcoming(match)) {
+      return const SizedBox.shrink();
+    }
+    return AddToPersonalCouponButton(
+      fixtureId: match.fixtureId.toString(),
+      match: '${match.homeTeam} - ${match.awayTeam}',
+      country: match.country, league: match.league,
+      kickoffAt: DateTime.tryParse(match.date),
+      market: estimate.market,
+      source: 'Combinazioni AI · Sperimentale (non calibrata)',
+      probability: p, compact: compact,
+      experimental: true,
+    );
+  }
+
   String _observationKickoffLabel(MatchModel match) {
     final date = DateTime.tryParse(match.date)?.toLocal();
     if (date == null) return 'Orario N/D';
@@ -4710,6 +4717,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                   Text(_cachedObservationQuote(item.match, item.leading.market),
                       style: const TextStyle(
                         color: Colors.white70, fontSize: 10)),
+                  _saveObservation(item.match, item.leading),
                   if (!item.comparesAll)
                     ExpansionTile(
                       dense: true,
@@ -4793,6 +4801,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                                   style: const TextStyle(
                                     color: Colors.orangeAccent, fontSize: 11),
                                 ),
+                                _saveObservation(item.match, estimate, compact: true),
                               ],
                             ),
                           ),
@@ -4804,7 +4813,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             ),
           ),
         const Text(
-          '*Stime non calibrate. Nessuna selezione giocabile: '
+          '*Stime non calibrate. Salvabili solo manualmente per verifica personale: '
           'l’affidabilità richiede esiti verificati, calibrazione '
           'e quote reali riferite al mercato esatto.',
           style: TextStyle(color: Colors.orangeAccent, fontSize: 10),
