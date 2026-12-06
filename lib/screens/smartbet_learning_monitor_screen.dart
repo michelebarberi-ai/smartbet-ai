@@ -7,6 +7,7 @@ import '../widgets/smartbet_league_market_reliability_panel.dart';
 import '../services/smartbet_analysis_history_store.dart';
 import '../services/goalvdline_fourth_brain_validation_service.dart';
 import '../services/goalvdline_four_engine_study.dart';
+import '../services/goalvdline_engine_candidate_calibration.dart';
 import '../services/smartbet_market_intelligence_audit_service.dart';
 import '../services/smartbet_paired_calibration_service.dart';
 import '../services/smartbet_cross_market_audit_service.dart';
@@ -35,6 +36,7 @@ class _SmartBetLearningMonitorScreenState
   String? _fourEngineError;
   String? _fourEngineLeague;
   String? _fourEngineMarket;
+  List<GoalVdLineEngineCandidateReport>? _calibrationCandidates;
   SmartBetWalkForwardReport? _report;
   SmartBetShadowOutcomeReport? _shadowReport;
   SmartBetLearningGateReport? _gateReport;
@@ -75,6 +77,7 @@ class _SmartBetLearningMonitorScreenState
         _fourEngineError = studyError;
         _fourEngineLeague = null;
         _fourEngineMarket = null;
+        _calibrationCandidates = null;
         _loading = false;
       });
     } catch (e) {
@@ -429,6 +432,43 @@ class _SmartBetLearningMonitorScreenState
   String _number(double? value) =>
       value == null ? 'N/D' : value.toStringAsFixed(4);
 
+  Widget _candidateStudy() {
+    final reports=_calibrationCandidates;
+    const names=['SmartBet base','Diego base','Simulatore','Meta AI'];
+    return Card(child:ExpansionTile(
+      title:const Text('Apprendimento candidato · 4 motori'),
+      subtitle:const Text('Confronto temporale fuori campione · solo ricerca'),
+      childrenPadding:const EdgeInsets.all(14),children:[
+        const Text('Correzione separata per motore, campionato e mercato. '
+          'Minimo 100 partite/30 giorni di addestramento e 50/15 di verifica. '
+          'Nessuna modifica alle previsioni ufficiali.'),
+        OutlinedButton(onPressed:(){
+          final now=DateTime.now().toUtc();
+          final rows=GoalVdLineFourEngineStudy.instance.matched(
+            snapshots:_fourEngineSnapshots,outcomes:_records,asOf:now);
+          final next=const GoalVdLineEngineCandidateCalibration().evaluate(rows,asOf:now);
+          setState(()=>_calibrationCandidates=next);
+        },child:const Text('Verifica correzioni candidate')),
+        if(reports!=null)...[
+          Text('Segmenti: '+reports.length.toString()+' · campione sufficiente: '+
+            reports.where((r)=>r.enough).length.toString()),
+          for(final r in reports.take(30)) ListTile(
+            contentPadding:EdgeInsets.zero,
+            title:Text(r.country+' · '+r.league+' · '+r.market),
+            subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('Training '+r.training.toString()+' / test '+r.validation.toString()),
+              if(!r.enough) const Text('Campione insufficiente')
+              else for(var i=0;i<4;i++) Text(names[i]+': Brier '+
+                r.baselineBrier![i].toStringAsFixed(4)+' → '+
+                r.candidateBrier![i].toStringAsFixed(4)+' · correzione '+
+                (r.adjustments![i]*100).toStringAsFixed(1)+' punti'),
+            ])),
+          const Text('Un miglioramento su questo campione non dimostra superiorità stabile. '
+            'Nessuna promozione automatica.'),
+        ],
+      ]));
+  }
+
   Widget _fourEngineStudy() {
     final report = GoalVdLineFourEngineStudy.instance.evaluate(
       snapshots: _fourEngineSnapshots, outcomes: _records, asOf: DateTime.now());
@@ -655,6 +695,7 @@ class _SmartBetLearningMonitorScreenState
                 const SmartBetSimulationMonitorPanel(),
                 const SmartBetSimulationLearningPanel(),
                 _fourEngineStudy(),
+                _candidateStudy(),
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
