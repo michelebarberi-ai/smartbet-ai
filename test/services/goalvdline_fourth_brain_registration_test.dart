@@ -67,6 +67,32 @@ const smart = AnalysisResult(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('B85: SmartBet and simulator archive without Diego or Meta', () async {
+    final fixture=match();
+    final store=SmartBetAnalysisHistoryStore();
+    final service=SmartBetAnalysisRegistrationService(store:store);
+    final first=DateTime.utc(2026,11,18,10);
+    await service.registerSelection(match:fixture,smartBet:smart,
+      source:SmartBetAnalysisSource.analysis,recordedAt:first);
+    final study=GoalVdLineNativeForecastStudy.instance;
+    final initial=await study.read();
+    expect(initial,hasLength(24));
+    expect(initial.every((r)=>r.engine==SmartBetAnalysisEngine.smartBet ||
+      r.engine==SmartBetAnalysisEngine.simulator),isTrue);
+    await service.registerSelection(match:fixture,smartBet:smart,
+      source:SmartBetAnalysisSource.analysis,
+      recordedAt:first.add(const Duration(hours:1)));
+    final later=await study.read();
+    expect(later,hasLength(24));
+    expect(later.every((r)=>r.recordedAt==first),isTrue);
+    final known=DateTime.utc(2026,11,21);
+    await store.registerActualResult(fixtureId:fixture.fixtureId,
+      homeGoals:2,awayGoals:1,updatedAt:known);
+    expect(study.evaluate(forecasts:later,outcomes:store.records,asOf:known),isEmpty);
+    expect(study.evaluate(forecasts:later,outcomes:store.records,
+      asOf:known.add(const Duration(seconds:1))),hasLength(24));
+  });
+
   test('B67: registration captures fourth AI even without bookmaker pick',
       () async {
     final fixture = match();
