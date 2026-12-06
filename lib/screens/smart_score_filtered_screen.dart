@@ -559,6 +559,7 @@ class _SmartScoreFilteredScreenState extends State<SmartScoreFilteredScreen> {
                       market: entry.key, source: 'Smart Score · pre-analisi',
                       probability: entry.value.toDouble(), country: match.country,
                       league: match.league, kickoffAt: DateTime.tryParse(match.date), compact: true,
+                      prematchOnly: true,
                     ),
                   ]),
             ]),
