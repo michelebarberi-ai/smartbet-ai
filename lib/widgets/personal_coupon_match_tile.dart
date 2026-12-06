@@ -97,12 +97,14 @@ class PersonalCouponMatchTile extends StatelessWidget {
     final probability = selection.currentProbability;
     final odds = selection.currentOdds;
     final oddsValid = odds != null && odds.isFinite && odds > 1.20;
+    final experimental = selection.source.toLowerCase().contains('sperimentale');
     final prediction = [
       selection.currentMarket,
+      if (experimental) 'Sperimentale · non calibrata',
       if (selection.editedByUser) 'Scelta personale',
       if (probability != null && probability.isFinite &&
           probability >= 0 && probability <= 100)
-        'AI ${probability.toStringAsFixed(1)}%',
+        '${experimental ? 'Stima' : 'AI'} ${probability.toStringAsFixed(1)}%',
       if (oddsValid) 'Quota ${odds.toStringAsFixed(2)}',
     ].join(' · ');
 
