@@ -11,6 +11,7 @@ import '../widgets/add_to_personal_coupon_button.dart';
 import '../ai/smartcore.dart';
 import '../models/analysis_result.dart';
 import '../models/match_model.dart';
+import '../services/goalvdline_prematch_eligibility.dart';
 import '../repositories/match_repository.dart';
 import 'analysis_detail_screen.dart';
 import 'smart_score_filtered_screen.dart';
@@ -149,15 +150,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     return _isSameDate(_selectedDate, _dateOnly(DateTime.now()));
   }
 
-  bool _isStillAnalyzable(MatchModel match) {
-    final kickoff = DateTime.tryParse(match.date)?.toLocal();
-
-    if (kickoff == null) {
-      return false;
-    }
-
-    return kickoff.isAfter(DateTime.now());
-  }
+  bool _isStillAnalyzable(MatchModel match) =>
+      GoalVdLinePrematchEligibility.allows(match);
 
   Future<List<MatchModel>> _loadAnalyzableMatches(DateTime date) async {
     final normalized = _dateOnly(date);
