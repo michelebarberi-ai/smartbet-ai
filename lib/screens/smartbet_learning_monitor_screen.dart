@@ -9,6 +9,8 @@ import '../services/goalvdline_fourth_brain_validation_service.dart';
 import '../services/goalvdline_four_engine_study.dart';
 import '../services/goalvdline_engine_candidate_calibration.dart';
 import '../services/goalvdline_native_forecast_study.dart';
+import '../services/goalvdline_exact_score_study.dart';
+import '../services/smartbet_scorer_learning_service.dart';
 import '../services/smartbet_market_intelligence_audit_service.dart';
 import '../services/smartbet_paired_calibration_service.dart';
 import '../services/smartbet_cross_market_audit_service.dart';
@@ -43,6 +45,10 @@ class _SmartBetLearningMonitorScreenState
   String? _nativeError;
   SmartBetAnalysisEngine? _nativeEngine;
   String? _nativeMarket;
+  List<GoalVdLineExactScoreSnapshot> _exactSnapshots=[];
+  List<GoalVdLineExactScoreReport>? _exactReports;
+  List<SmartBetScorerLearningRecord> _scorerRecords=[];
+  String? _exactError,_scorerError;
   SmartBetWalkForwardReport? _report;
   SmartBetShadowOutcomeReport? _shadowReport;
   SmartBetLearningGateReport? _gateReport;
@@ -80,8 +86,23 @@ class _SmartBetLearningMonitorScreenState
       String? nativeError;
       try { native=await GoalVdLineNativeForecastStudy.instance.read(); }
       catch (_) { nativeError='Archivio individuale non leggibile; dati conservati.'; }
+      List<GoalVdLineExactScoreSnapshot> exact=[];
+      List<SmartBetScorerLearningRecord> scorers=[];
+      String? exactError,scorerError;
+      try{exact=await GoalVdLineExactScoreStudy.instance.read();}
+      catch(_){exactError='Archivio risultati esatti non leggibile.';}
+      try{
+        final scorerStore=SmartBetScorerLearningStore();
+        await scorerStore.initialize();
+        scorers=scorerStore.records;
+      }catch(_){scorerError='Archivio marcatori non leggibile.';}
       if (!mounted) return;
       setState(() {
+        _exactSnapshots=exact;
+        _exactReports=null;
+        _scorerRecords=scorers;
+        _exactError=exactError;
+        _scorerError=scorerError;
         _nativeForecasts=native;
         _nativeError=nativeError;
         _nativeSegments=null;
@@ -447,6 +468,53 @@ class _SmartBetLearningMonitorScreenState
   String _number(double? value) =>
       value == null ? 'N/D' : value.toStringAsFixed(4);
 
+  Widget _exactAndScorersStudy() {
+    final now=DateTime.now().toUtc();
+    final known=_scorerRecords.where((r)=>r.isResolved &&
+      r.resolvedAt!.isBefore(now) && r.resolvedAt!.isAfter(r.kickoffAt) &&
+      r.predictedAt.isBefore(r.kickoffAt)).toList();
+    // Describe the recorded shortlist; don't treat players in the same fixture
+    // as independent matches, or claim a bookmaker market has been settled.
+    final unique={for(final r in known)r.key:r}.values.toList();
+    final fixtures=unique.map((r)=>r.fixtureId).toSet().length;
+    final hits=unique.where((r)=>r.scored).length;
+    final brier=unique.isEmpty?null:unique.fold<double>(0,(sum,r){
+      final d=r.originalProbability-(r.scored?1.0:0.0);return sum+d*d;
+    })/unique.length;
+    String pct(double p)=>(p*100).toStringAsFixed(1)+'%';
+    return Card(child:ExpansionTile(
+      title:const Text('Risultati esatti e marcatori'),
+      subtitle:const Text('Archivi e metriche separate · ricerca'),
+      childrenPadding:const EdgeInsets.all(14),children:[
+        Text('Risultati esatti: ${_exactSnapshots.length} distribuzioni archiviate'),
+        if(_exactError!=null)Text(_exactError!),
+        OutlinedButton(onPressed:_exactError!=null?null:(){
+          final reports=GoalVdLineExactScoreStudy.instance.evaluate(
+            snapshots:_exactSnapshots,outcomes:_records,asOf:DateTime.now().toUtc());
+          setState(()=>_exactReports=reports);
+        },child:const Text('Verifica risultati esatti')),
+        if(_exactReports!=null)...[
+          if(_exactReports!.isEmpty)const Text('Nessuna distribuzione con risultato verificato.'),
+          for(final r in _exactReports!.take(30))ListTile(contentPadding:EdgeInsets.zero,
+            title:Text('${r.country} · ${r.league} · ${r.source=='xg'?'xG':'Ripiego'}'),
+            subtitle:Text('${r.fixtures} partite · prima scelta ${r.topOne} · prime tre ${r.topThree}\n'
+              'Frequenze ${pct(r.topOne/r.fixtures)} / ${pct(r.topThree/r.fixtures)}\n'
+              'Probabilità medie ${pct(r.expectedTopOne)} / ${pct(r.expectedTopThree)}\n'
+              'Log loss ${r.logLoss.toStringAsFixed(3)}')),
+          if(_exactReports!.length>30)const Text('Mostrati i 30 segmenti più numerosi.'),
+        ],
+        const Text('Risultati esatti: valutazione descrittiva della distribuzione originale, non nuova calibrazione.'),
+        const Divider(),
+        Text('Marcatori individuali: ${_scorerRecords.length} stime registrate'),
+        if(_scorerError!=null)Text(_scorerError!),
+        Text('${unique.length} esiti giocatore verificati · $fixtures partite distinte'),
+        if(unique.isNotEmpty)Text('Gol osservati: $hits · frequenza ${pct(hits/unique.length)} · Brier ${brier!.toStringAsFixed(4)}'),
+        const Text('Solo giocatore singolo nei tempi regolamentari; nessuna verifica di mercati con sostituti o supplementari. '
+          'Giocatori della stessa partita non sono osservazioni indipendenti. '
+          'La calibrazione opzionale continua a usare partite distinte e cutoff temporale.'),
+      ]));
+  }
+
   Widget _nativeStudy() {
     final reports=_nativeSegments;
     const names={SmartBetAnalysisEngine.smartBet:'SmartBet',
@@ -764,6 +832,7 @@ class _SmartBetLearningMonitorScreenState
                 _fourEngineStudy(),
                 _candidateStudy(),
                 _nativeStudy(),
+                _exactAndScorersStudy(),
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
