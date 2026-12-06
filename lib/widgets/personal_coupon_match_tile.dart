@@ -13,6 +13,7 @@ class PersonalCouponMatchTile extends StatelessWidget {
     required this.onRemove,
     this.archivedMatch,
     this.review,
+    this.intelligentReview,
     this.repeatedAcrossCoupons = 0,
     this.onEditMarket,
   });
@@ -20,6 +21,7 @@ class PersonalCouponMatchTile extends StatelessWidget {
   final PersonalSelection selection;
   final SmartBetAnalysisRecord? archivedMatch;
   final PersonalPickReview? review;
+  final Widget? intelligentReview;
   final int repeatedAcrossCoupons;
   final VoidCallback? onEditMarket;
   final VoidCallback onRemove;
@@ -200,9 +202,9 @@ class PersonalCouponMatchTile extends StatelessWidget {
                   selection.editedByUser
                       ? 'Prob. iniziale'
                       : 'Probabilità AI',
-                  probability != null && probability.isFinite &&
-                      probability >= 0 && probability <= 100
-                      ? '${probability.toStringAsFixed(1)}%'
+                  selection.probability != null && selection.probability!.isFinite &&
+                      selection.probability! >= 0 && selection.probability! <= 100
+                      ? '${selection.probability!.toStringAsFixed(1)}%'
                       : 'Non disponibile',
                 ),
                 _detail('Quota',
@@ -226,6 +228,7 @@ class PersonalCouponMatchTile extends StatelessWidget {
               ],
             ),
           ),
+          if (intelligentReview != null) intelligentReview!,
           Wrap(
             alignment: WrapAlignment.end,
             children: [
