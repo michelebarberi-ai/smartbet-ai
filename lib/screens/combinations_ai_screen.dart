@@ -5716,6 +5716,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               analysis: item.dualAnalysis!,
               localSelectionAuditStatus: item.auditorStatus,
             ),
+            match: item.match,
             fixtureId: item.match.fixtureId,
             smartBet: item.analysis,
             dual: item.dualAnalysis,
@@ -5847,7 +5848,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           ),
           const SizedBox(height: 10),
           GoalVdLineMarketOpportunityPanel(report: marketOpportunity),
-          GoalVdLineExtraMarketsPanel(analysis: result),
+          GoalVdLineExtraMarketsPanel(analysis: result, match: item.match),
           const Divider(color: Colors.white12),
           Align(
             alignment: Alignment.centerRight,
