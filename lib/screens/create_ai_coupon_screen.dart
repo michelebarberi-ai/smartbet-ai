@@ -4939,8 +4939,8 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
                   if (forecast.analysis.smartScore > 0) ...[
                     const SizedBox(height: 10),
                     GoalVdLineThreeBrainsExpansion(
-                      match: forecast.match,
                       fixtureId: forecast.match.fixtureId,
+                      match: forecast.match,
                       smartBet: forecast.analysis,
                       dual: forecast.dualAnalysis,
                       selectedMarket: forecast.market,
