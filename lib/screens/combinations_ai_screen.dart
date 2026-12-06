@@ -294,7 +294,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   // Display-only sports forecasts; never used in coupon/share/system output.
   final List<_CombinationCandidate> _sportsOnlyPreview = [];
   // B79: informational scenarios ONLY. Never included in _results,
-  // system slips, sharing, saved personal coupons or AI accuracy metrics.
+  // system slips, sharing or official AI accuracy metrics. Personal saves are explicit only.
   final List<_SpecialMarketObservation> _specialMarketObservations = [];
   final List<_SpecialMarketObservation> _observationPageResults = [];
   int _minimumObservationProbability = 0;
@@ -6271,8 +6271,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               _outputModeSelector()
             else
               const Text(
-                'Solo osservazione: questo mercato non genera '
-                'schedine né sistemi automatici.',
+                'Solo osservazione: salvataggio personale manuale; '
+                'nessuna schedina o sistema automatico.',
                 key: Key('b79-no-special-coupon'),
                 style: TextStyle(
                   color: Colors.orangeAccent, fontSize: 11,
