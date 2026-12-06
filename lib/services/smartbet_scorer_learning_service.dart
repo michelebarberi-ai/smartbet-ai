@@ -436,7 +436,9 @@ class SmartBetScorerCalibrationService {
         records
             .where(
               (r) =>
-                  r.isResolved &&
+                  r.isResolved && r.actualGoals! >= 0 &&
+                  r.originalProbability.isFinite && r.originalProbability >= 0 &&
+                  r.originalProbability <= 1 && r.resolvedAt!.isAfter(r.kickoffAt) &&
                   r.resolvedAt!.toUtc().isBefore(cutoff) &&
                   r.predictedAt.toUtc().isBefore(r.kickoffAt.toUtc()) &&
                   r.fixtureId != currentFixtureId,
@@ -463,8 +465,12 @@ class SmartBetScorerCalibrationService {
     }
 
     final countTraining = (samples.length * 0.70).floor();
-    final training = samples.take(countTraining).toList();
-    final validation = samples.skip(countTraining).toList();
+    final boundary = samples[countTraining].predictedAt.toUtc();
+    final validation = samples.where((r)=>!r.predictedAt.toUtc().isBefore(boundary)).toList();
+    // A result learned after the first held-out prediction cannot train
+    // this candidate, even if it is known at today's evaluation date.
+    final training = samples.where((r)=>r.predictedAt.toUtc().isBefore(boundary) &&
+        r.resolvedAt!.toUtc().isBefore(boundary)).toList();
     if (training.length < 70 || validation.length < 30) {
       return unchanged;
     }

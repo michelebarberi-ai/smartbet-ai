@@ -22,6 +22,7 @@ import '../services/smartbet_shared_local_learning_service.dart';
 import '../services/smartbet_live_calibration_service.dart';
 import '../widgets/dual_engine_summary.dart';
 import '../services/smartbet_prediction_quantity_policy.dart';
+import '../services/goalvdline_exact_score_study.dart';
 import '../services/goalvdline_competition_order.dart';
 import '../widgets/goalvdline_competition_groups.dart';
 
@@ -145,99 +146,8 @@ class _PredictionScreenState extends State<PredictionScreen> {
   // RISULTATI ESATTI STIMATI
   // ============================================================
 
-  List<_ExactScoreEstimate> _exactScoreEstimates(AnalysisResult analysis) {
-    var homeLambda = analysis.expectedHomeGoals;
-    var awayLambda = analysis.expectedAwayGoals;
-
-    // Fallback prudente se l'analisi non espone xG validi.
-    if (homeLambda <= 0 || awayLambda <= 0) {
-      final total = _fallbackTotalGoals(analysis);
-      final homeAwayTotal = math.max(
-        1.0,
-        analysis.homeProbability + analysis.awayProbability.toDouble(),
-      );
-
-      final rawHomeShare = analysis.homeProbability / homeAwayTotal;
-      final decisiveness = (1.0 - analysis.drawProbability / 100.0)
-          .clamp(0.45, 0.90)
-          .toDouble();
-
-      var homeShare = 0.5 + (rawHomeShare - 0.5) * decisiveness;
-      homeShare = homeShare.clamp(0.27, 0.73).toDouble();
-
-      homeLambda = total * homeShare;
-      awayLambda = total - homeLambda;
-    }
-
-    final scores = <_ExactScoreEstimate>[];
-
-    for (var home = 0; home <= 8; home++) {
-      for (var away = 0; away <= 8; away++) {
-        scores.add(
-          _ExactScoreEstimate(
-            homeGoals: home,
-            awayGoals: away,
-            probability:
-                _poisson(home, homeLambda) * _poisson(away, awayLambda),
-          ),
-        );
-      }
-    }
-
-    final totalMass = scores.fold<double>(
-      0.0,
-      (sum, item) => sum + item.probability,
-    );
-
-    final normalized = scores
-        .map(
-          (item) => _ExactScoreEstimate(
-            homeGoals: item.homeGoals,
-            awayGoals: item.awayGoals,
-            probability: totalMass > 0
-                ? item.probability / totalMass
-                : item.probability,
-          ),
-        )
-        .toList();
-
-    normalized.sort((a, b) => b.probability.compareTo(a.probability));
-
-    return normalized.take(3).toList();
-  }
-
-  double _fallbackTotalGoals(AnalysisResult analysis) {
-    final over25 = analysis.over25Probability / 100.0;
-    final over15 = analysis.over15Probability / 100.0;
-
-    var total = 2.45;
-
-    if (over25 >= 0.70) {
-      total += 0.65;
-    } else if (over25 >= 0.58) {
-      total += 0.35;
-    } else if (over25 <= 0.38) {
-      total -= 0.35;
-    }
-
-    if (over15 >= 0.80) {
-      total += 0.20;
-    } else if (over15 <= 0.55) {
-      total -= 0.20;
-    }
-
-    return total.clamp(1.20, 4.50).toDouble();
-  }
-
-  double _poisson(int goals, double lambda) {
-    var factorial = 1.0;
-
-    for (var i = 2; i <= goals; i++) {
-      factorial *= i;
-    }
-
-    return math.exp(-lambda) * math.pow(lambda, goals).toDouble() / factorial;
-  }
+  List<GoalVdLineExactScoreEstimate> _exactScoreEstimates(AnalysisResult analysis) =>
+      GoalVdLineExactScoreModel.fromAnalysis(analysis).topThree();
 
   // ============================================================
   // AUDITOR
@@ -1017,6 +927,12 @@ class _PredictionScreenState extends State<PredictionScreen> {
             exactThird: pick.exactThird,
           );
 
+          try {
+            await GoalVdLineExactScoreStudy.instance.capture(checkedPick.match,
+              checkedPick.analysis,recordedAt:DateTime.now().toUtc());
+          } catch (error) {
+            debugPrint('B85 exact score archive unavailable: $error');
+          }
           qualified.add(checkedPick);
 
           final live = _topSnapshot(qualified);
@@ -1493,6 +1409,8 @@ class _PredictionScreenState extends State<PredictionScreen> {
                       kickoffAt: DateTime.tryParse(item.match.date),
                       market: 'Risultato esatto ${item.exactPrimary.label}',
                       source: 'Risultati esatti',
+                      experimental: true,
+                      prematchOnly: true,
                       probability: item.exactPrimary.probability * 100,
                       compact: true,
                     ),
@@ -1517,6 +1435,8 @@ class _PredictionScreenState extends State<PredictionScreen> {
                       kickoffAt: DateTime.tryParse(item.match.date),
                       market: 'Risultato esatto ${item.exactAlternative.label}',
                       source: 'Risultati esatti',
+                      experimental: true,
+                      prematchOnly: true,
                       probability: item.exactAlternative.probability * 100,
                       compact: true,
                     ),
@@ -1541,6 +1461,8 @@ class _PredictionScreenState extends State<PredictionScreen> {
                       kickoffAt: DateTime.tryParse(item.match.date),
                       market: 'Risultato esatto ${item.exactThird.label}',
                       source: 'Risultati esatti',
+                      experimental: true,
+                      prematchOnly: true,
                       probability: item.exactThird.probability * 100,
                       compact: true,
                     ),
@@ -2176,9 +2098,9 @@ class _DailyPick {
   final String auditStatus;
   final String? primaryForecastMarket;
   final int? primaryForecastProbability;
-  final _ExactScoreEstimate exactPrimary;
-  final _ExactScoreEstimate exactAlternative;
-  final _ExactScoreEstimate exactThird;
+  final GoalVdLineExactScoreEstimate exactPrimary;
+  final GoalVdLineExactScoreEstimate exactAlternative;
+  final GoalVdLineExactScoreEstimate exactThird;
   final DualEngineAnalysis? dualAnalysis;
 
   const _DailyPick({
@@ -2226,16 +2148,3 @@ class _DailyPick {
   }
 }
 
-class _ExactScoreEstimate {
-  final int homeGoals;
-  final int awayGoals;
-  final double probability;
-
-  const _ExactScoreEstimate({
-    required this.homeGoals,
-    required this.awayGoals,
-    required this.probability,
-  });
-
-  String get label => '$homeGoals-$awayGoals';
-}
