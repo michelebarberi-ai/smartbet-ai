@@ -17,6 +17,7 @@ class GoalVdLineCompetitionOrder {
     'PORTOGALLO',
     'AMERICA',
     'ASIA',
+    'AFRICA',
   ];
 
   static const _aliases = <String, String>{
@@ -48,6 +49,7 @@ class GoalVdLineCompetitionOrder {
     'america': 'AMERICA',
     'americas': 'AMERICA',
     'asia': 'ASIA',
+    'africa': 'AFRICA',
     'united states': 'USA',
     'united states of america': 'USA',
     'stati uniti': 'USA',
@@ -132,6 +134,7 @@ class GoalVdLineCompetitionOrder {
   /// la AFC Champions League alla categoria Europa.
   static String displayCountry(String rawCountry, String rawLeague) {
     final upper = rawLeague.toUpperCase();
+    if (RegExp(r'\bCAF\b').hasMatch(upper)) return 'AFRICA';
     if (RegExp(r'\b(?:AFC|AGCFF)\b').hasMatch(upper) ||
         upper.contains('GULF CLUB CHAMPIONS LEAGUE') ||
         upper.contains('GULF CHAMPIONS LEAGUE')) {
@@ -212,6 +215,8 @@ class GoalVdLineCompetitionOrder {
         return '🌎';
       case 'ASIA':
         return '🌏';
+      case 'AFRICA':
+        return '🌍';
       case 'USA':
         return '🇺🇸';
       case 'BRASILE':
