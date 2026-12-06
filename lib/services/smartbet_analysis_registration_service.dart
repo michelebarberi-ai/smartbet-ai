@@ -15,6 +15,7 @@ import 'goalvdline_central_learning_outbox.dart';
 import 'smartbet_third_brain_capture_service.dart';
 import 'goalvdline_fourth_brain_service.dart';
 import 'goalvdline_native_forecast_study.dart';
+import 'goalvdline_quote_lab_local_archive.dart';
 
 export 'smartbet_analysis_history_store.dart' show SmartBetAnalysisSource;
 
@@ -58,6 +59,12 @@ class SmartBetAnalysisRegistrationService {
       return;
     }
 
+    // Independent odds research. Do not copy any engine forecast.
+    try {
+      await GoalVdLineQuoteLabLocalArchive.instance.captureCached(match);
+    } catch (error) {
+      debugPrint('B85 Quote Lab collection unavailable: $error');
+    }
     final nativeClock = (recordedAt ?? DateTime.now()).toUtc();
     final comparison = dualAnalysis?.comparison;
     final nativeDiego = dualAnalysis?.diego;

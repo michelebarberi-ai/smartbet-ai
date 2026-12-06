@@ -4,16 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/goalvdline_quote_lab.dart';
 import '../services/goalvdline_quote_lab_cached_input.dart';
+import '../services/goalvdline_quote_lab_local_archive.dart';
+import '../services/smartbet_analysis_history_store.dart';
 
-typedef _Input = ({String csv, String bookmaker, String phase, QuoteLabOdds odds, DateTime asOf});
+typedef _Input = ({String csv, String bookmaker, String phase, QuoteLabOdds odds, DateTime asOf, List<QuoteLabSample>? localRows, String? excludeId});
 typedef _Output = ({int rows, QuoteLabEstimate estimate, QuoteLabValidation validation});
 
 _Output _research(_Input input) {
   const lab = GoalVdLineQuoteLab();
-  final rows = input.csv.isEmpty ? <QuoteLabSample>[] : lab.parseCsv(input.csv, bookmaker: input.bookmaker, phase: input.phase);
+  final rows = input.localRows ?? (input.csv.isEmpty ? <QuoteLabSample>[] : lab.parseCsv(input.csv, bookmaker: input.bookmaker, phase: input.phase));
   return (rows: rows.length,
     estimate: lab.estimate(odds: input.odds, history: rows,
-      bookmaker: input.bookmaker, phase: input.phase, asOf: input.asOf),
+      bookmaker: input.bookmaker, phase: input.phase, asOf: input.asOf, excludeId: input.excludeId),
     validation: lab.validate(rows, bookmaker: input.bookmaker,
       phase: input.phase, asOf: input.asOf));
 }
@@ -31,6 +33,8 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
   final _home = TextEditingController(), _draw = TextEditingController(), _away = TextEditingController();
   String _phase = 'prematch';
   bool _busy = true;
+  bool _collection=false, _useLocal=false;
+  int _localCount=0;
   String? _error;
   _Output? _output;
   QuoteLabOdds? _lastOdds;
@@ -47,6 +51,8 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
   Future<void> _load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      _collection=await GoalVdLineQuoteLabLocalArchive.instance.enabled();
+      _localCount=(await GoalVdLineQuoteLabLocalArchive.instance.read()).length;
       if (!mounted) return;
       final saved=prefs.getString(_prefix+'archive');
       if(saved!=null){
@@ -66,6 +72,19 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
     } finally {
       if(mounted) setState(()=>_busy=false);
     }
+  }
+  Future<void> _setCollection(bool value) async {
+    setState(()=>_busy=true);
+    try {
+      await GoalVdLineQuoteLabLocalArchive.instance.setEnabled(value);
+      if(value && widget.cachedInput!=null){
+        await GoalVdLineQuoteLabLocalArchive.instance.capture([widget.cachedInput!],at:DateTime.now().toUtc());
+      }
+      final count=(await GoalVdLineQuoteLabLocalArchive.instance.read()).length;
+      if(mounted)setState((){_collection=value;if(!value)_useLocal=false;_localCount=count;_output=null;});
+    }catch(_){
+      if(mounted)setState(()=>_error='Raccolta non aggiornata; verifica l’archivio.');
+    }finally{if(mounted)setState(()=>_busy=false);}
   }
   @override
   void dispose() {
@@ -89,11 +108,24 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
       }
       final odds=QuoteLabOdds(_number(_home.text),_number(_draw.text),_number(_away.text));
       if(!odds.valid) throw const FormatException('Inserisci tre quote decimali valide.');
+      final cutoff=cached?.updatedAt??DateTime.now().toUtc();
+      List<QuoteLabSample>? local;
+      if(_useLocal){
+        if(!_collection || phase!='prematch')throw const FormatException('Archivio locale: autorizzazione e fase pre-match richieste.');
+        final archive=GoalVdLineQuoteLabLocalArchive.instance;
+        if(cached!=null)await archive.capture([cached],at:DateTime.now().toUtc());
+        final rows=await archive.read();
+        final history=SmartBetAnalysisHistoryStore.instance;
+        await history.initialize();
+        local=archive.samples(rows,history.records,asOf:cutoff)
+          .where((r)=>r.bookmaker==book && r.id!=cached?.fixtureId.toString()).toList();
+        if(mounted)setState(()=>_localCount=rows.length);
+      }
       final result=await compute(_research,(csv:csv,bookmaker:book,phase:phase,
-        odds:odds,asOf:cached?.updatedAt??DateTime.now().toUtc()));
+        odds:odds,asOf:cutoff,localRows:local,excludeId:cached?.fixtureId.toString()));
       if(!mounted) return;
       final prefs=await SharedPreferences.getInstance();
-      if(csv.isNotEmpty && !await prefs.setString(_prefix+'archive',
+      if(!_useLocal && csv.isNotEmpty && !await prefs.setString(_prefix+'archive',
           jsonEncode({'csv':csv,'book':book,'phase':phase}))) {
         throw StateError('Archivio non salvato');
       }
@@ -119,6 +151,14 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
       body:ListView(padding:const EdgeInsets.all(16),children:[
         const Text('Laboratorio indipendente. Studia solo quote storiche e risultati, '
           'senza i quattro motori. Nessuna selezione automatica o indicazione di giocata.'),
+        SwitchListTile(contentPadding:EdgeInsets.zero,value:_collection,
+          title:const Text('Raccolta locale quote autorizzate'),
+          subtitle:const Text('Attiva solo se hai il diritto di conservare e studiare i dati del feed. Nessun invio al server.'),
+          onChanged:_busy?null:_setCollection),
+        Text('Terne archiviate sul dispositivo: $_localCount'),
+        SwitchListTile(contentPadding:EdgeInsets.zero,value:_useLocal,
+          title:const Text('Usa archivio locale (separato dal CSV)'),
+          onChanged:_busy||!_collection?null:(v)=>setState((){_useLocal=v;_phase='prematch';_output=null;})),
         const SizedBox(height:12),
         if(widget.cachedInput!=null) ...[
           Text(widget.cachedInput!.matchLabel,style:const TextStyle(fontWeight:FontWeight.bold)),
@@ -134,13 +174,13 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
             DropdownMenuItem(value:'opening',child:Text('Apertura')),
             DropdownMenuItem(value:'prematch',child:Text('Pre-match')),
             DropdownMenuItem(value:'closing',child:Text('Chiusura')),
-          ],onChanged:_busy||widget.cachedInput!=null?null:(v){if(v!=null)setState((){_phase=v;_output=null;});}),
+          ],onChanged:_busy||_useLocal||widget.cachedInput!=null?null:(v){if(v!=null)setState((){_phase=v;_output=null;});}),
         const SizedBox(height:12),
         const Text('Archivio CSV: id,kickoff,quoted_at,known_at,1,X,2,result. '
           'Date ISO UTC con Z, quote decimali con punto, risultato 1/X/2. '
           'ID univoci per partita; massimo 10000 righe. '
           'Usa soltanto dati reali con provenienza e orari documentati.'),
-        TextField(controller:_csv,enabled:!_busy,maxLines:5,
+        TextField(controller:_csv,enabled:!_busy&&!_useLocal,maxLines:5,
           decoration:const InputDecoration(labelText:'Incolla archivio storico CSV'),
           onChanged:(_)=>setState(()=>_output=null)),
         const SizedBox(height:12),

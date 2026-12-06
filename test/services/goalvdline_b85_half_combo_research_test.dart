@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smartbet_ai_new/services/goalvdline_extra_goal_catalog.dart';
 import 'package:smartbet_ai_new/services/goalvdline_extra_markets_service.dart';
 import 'package:smartbet_ai_new/services/goalvdline_extra_observation_store.dart';
-import 'package:smartbet_ai_new/services/goalvdline_extra_temporal_validation.dart';
 
 void main(){
   test('learned half shares change joint HTFT but preserve partition and FT marginal',(){
