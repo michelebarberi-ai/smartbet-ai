@@ -6,6 +6,7 @@ import 'package:smartbet_ai_new/services/diego_ai_service.dart';
 import 'package:smartbet_ai_new/services/dual_engine_analysis_service.dart';
 import 'package:smartbet_ai_new/services/goalvdline_central_learning_outbox.dart';
 import 'package:smartbet_ai_new/services/goalvdline_four_engine_study.dart';
+import 'package:smartbet_ai_new/services/goalvdline_native_forecast_study.dart';
 import 'package:smartbet_ai_new/services/smartbet_analysis_history_store.dart';
 import 'package:smartbet_ai_new/services/smartbet_analysis_registration_service.dart';
 
@@ -110,6 +111,13 @@ void main() {
     expect(outbox.pendingCount, 7);
     expect(outbox.pendingDrafts.every((p) => p.engine == 'simulator'), isTrue);
 
+    final individual=GoalVdLineNativeForecastStudy.instance;
+    final native=await individual.read();
+    expect(native,hasLength(48));
+    expect(native.where((r)=>r.engine==SmartBetAnalysisEngine.smartBet),hasLength(12));
+    expect(native.where((r)=>r.engine==SmartBetAnalysisEngine.diego),hasLength(12));
+    expect(individual.evaluate(forecasts:native,outcomes:store.records,
+      asOf:DateTime.utc(2026,11,21)),isEmpty);
     final study = GoalVdLineFourEngineStudy.instance;
     final snapshots = await study.read();
     expect(snapshots, hasLength(12));
@@ -122,6 +130,8 @@ void main() {
     final report = study.evaluate(snapshots: snapshots, outcomes: store.records,
       asOf: asOf);
     expect(report, hasLength(12));
+    expect(individual.evaluate(forecasts:native,outcomes:store.records,
+      asOf:asOf.add(const Duration(seconds:1))),hasLength(48));
     expect(report.every((s) => s.fixtures == 1 && s.brier.length == 4 &&
       !s.researchSample), isTrue);
     expect(study.evaluate(snapshots: snapshots, outcomes: store.records,

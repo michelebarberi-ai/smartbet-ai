@@ -14,6 +14,7 @@ import 'smartbet_simulation_shadow_store.dart';
 import 'goalvdline_central_learning_outbox.dart';
 import 'smartbet_third_brain_capture_service.dart';
 import 'goalvdline_fourth_brain_service.dart';
+import 'goalvdline_native_forecast_study.dart';
 
 export 'smartbet_analysis_history_store.dart' show SmartBetAnalysisSource;
 
@@ -57,6 +58,7 @@ class SmartBetAnalysisRegistrationService {
       return;
     }
 
+    final nativeClock = (recordedAt ?? DateTime.now()).toUtc();
     final comparison = dualAnalysis?.comparison;
     final nativeDiego = dualAnalysis?.diego;
     final diegoMarket = comparison?.diegoMarket.trim() ?? '';
@@ -125,6 +127,8 @@ class SmartBetAnalysisRegistrationService {
     // ============================================================
     // Capture even when no qualified Diego pick exists: the mathematical
     // simulator can use the legitimate pre-match SmartBet xG on its own.
+    List<SmartBetAnalysisRecord> nativeSimulator = const [];
+    List<SmartBetAnalysisRecord> nativeMeta = const [];
     try {
       final simulatorRecords =
           await SmartBetThirdBrainCaptureService(store: _store).capture(
@@ -132,9 +136,10 @@ class SmartBetAnalysisRegistrationService {
         smartBet: smartBet,
         diego: nativeDiego,
         source: source,
-        recordedAt: recordedAt,
+        recordedAt: nativeClock,
         expanded: true,
       );
+      nativeSimulator = simulatorRecords;
       // Preserve the existing central sync scope; new comparison markets
       // are local observations only.
       await _centralOutbox.captureBatchIfEligible(simulatorRecords.where(
@@ -151,13 +156,13 @@ class SmartBetAnalysisRegistrationService {
     // Uses both independent sporting distributions and, if available,
     // a dependency-aware simulator estimate. Does not touch official picks.
     try {
-      await const GoalVdLineFourthBrainService().capture(
+      nativeMeta = await const GoalVdLineFourthBrainService().capture(
         store: _store,
         match: match,
         smartBet: smartBet,
         diego: nativeDiego,
         source: source,
-        recordedAt: recordedAt,
+        recordedAt: nativeClock,
         expanded: true,
       );
     } catch (error) {
@@ -179,6 +184,38 @@ class SmartBetAnalysisRegistrationService {
     // agree / partial / diverge:
     //   previsione Diego qualificata.
     // ============================================================
+
+    // Only current records from this calculation: do not copy old official
+    // selections or previously saved simulator/Meta snapshots as new forecasts.
+    try {
+      Map<String,double> current(List<SmartBetAnalysisRecord> records) => {
+        for(final r in records)
+          if(r.fixtureId==match.fixtureId && r.firstSeenAt==nativeClock &&
+            r.prospectiveEligible && r.probability!=null) r.market:r.probability!,
+      };
+      final sim=current(nativeSimulator),meta=current(nativeMeta);
+      await GoalVdLineNativeForecastStudy.instance.capture(
+        match:match,recordedAt:nativeClock,
+        distributions:{
+          SmartBetAnalysisEngine.smartBet:
+            GoalVdLineFourthBrainService.smartBetMarkets(smartBet,expanded:true),
+          if(nativeDiego!=null && nativeDiego.match.fixtureId==match.fixtureId)
+            SmartBetAnalysisEngine.diego:
+              GoalVdLineFourthBrainService.diegoMarkets(nativeDiego,expanded:true),
+          SmartBetAnalysisEngine.simulator:sim,
+          SmartBetAnalysisEngine.metaAi:meta,
+        },
+        provenance:{
+          SmartBetAnalysisEngine.smartBet:'B85_SMARTBET_NATIVE',
+          SmartBetAnalysisEngine.diego:'B85_DIEGO_NATIVE',
+          if(sim.isNotEmpty) SmartBetAnalysisEngine.simulator:
+            nativeSimulator.firstWhere((r)=>r.firstSeenAt==nativeClock).classification??'',
+          if(meta.isNotEmpty) SmartBetAnalysisEngine.metaAi:
+            nativeMeta.firstWhere((r)=>r.firstSeenAt==nativeClock).classification??'',
+        });
+    } catch(error) {
+      debugPrint('B85 native research unavailable: $error');
+    }
 
     if (comparison == null || !hasDiegoChoice) return;
 
