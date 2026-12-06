@@ -8,6 +8,7 @@ import '../services/smartbet_analysis_history_store.dart';
 import '../services/goalvdline_fourth_brain_validation_service.dart';
 import '../services/goalvdline_four_engine_study.dart';
 import '../services/goalvdline_engine_candidate_calibration.dart';
+import '../services/goalvdline_native_forecast_study.dart';
 import '../services/smartbet_market_intelligence_audit_service.dart';
 import '../services/smartbet_paired_calibration_service.dart';
 import '../services/smartbet_cross_market_audit_service.dart';
@@ -37,6 +38,11 @@ class _SmartBetLearningMonitorScreenState
   String? _fourEngineLeague;
   String? _fourEngineMarket;
   List<GoalVdLineEngineCandidateReport>? _calibrationCandidates;
+  List<GoalVdLineNativeForecast> _nativeForecasts=[];
+  List<GoalVdLineNativeSegment>? _nativeSegments;
+  String? _nativeError;
+  SmartBetAnalysisEngine? _nativeEngine;
+  String? _nativeMarket;
   SmartBetWalkForwardReport? _report;
   SmartBetShadowOutcomeReport? _shadowReport;
   SmartBetLearningGateReport? _gateReport;
@@ -70,8 +76,17 @@ class _SmartBetLearningMonitorScreenState
       } catch (_) {
         studyError = 'Archivio confronto non leggibile; dati conservati.';
       }
+      List<GoalVdLineNativeForecast> native=[];
+      String? nativeError;
+      try { native=await GoalVdLineNativeForecastStudy.instance.read(); }
+      catch (_) { nativeError='Archivio individuale non leggibile; dati conservati.'; }
       if (!mounted) return;
       setState(() {
+        _nativeForecasts=native;
+        _nativeError=nativeError;
+        _nativeSegments=null;
+        _nativeEngine=null;
+        _nativeMarket=null;
         _records = _store.records;
         _fourEngineSnapshots = snapshots;
         _fourEngineError = studyError;
@@ -432,6 +447,58 @@ class _SmartBetLearningMonitorScreenState
   String _number(double? value) =>
       value == null ? 'N/D' : value.toStringAsFixed(4);
 
+  Widget _nativeStudy() {
+    final reports=_nativeSegments;
+    const names={SmartBetAnalysisEngine.smartBet:'SmartBet',
+      SmartBetAnalysisEngine.diego:'Diego',SmartBetAnalysisEngine.simulator:'Simulatore',
+      SmartBetAnalysisEngine.metaAi:'Meta'};
+    final markets=reports?.map((r)=>r.market).toSet().toList()??<String>[];
+    markets.sort();
+    final filtered=reports?.where((r)=>(_nativeEngine==null||r.engine==_nativeEngine)&&
+      (_nativeMarket==null||r.market==_nativeMarket)).toList()??<GoalVdLineNativeSegment>[];
+    String pct(double p)=>(p*100).toStringAsFixed(1)+'%';
+    return Card(child:ExpansionTile(
+      title:const Text('Apprendimento individuale dei motori'),
+      subtitle:Text('${_nativeForecasts.length} stime originali B85'),
+      childrenPadding:const EdgeInsets.all(14),children:[
+        const Text('Ogni motore è valutato anche senza gli altri. Solo esiti FT verificati. '
+          'Archivio distinto dalle selezioni ufficiali; non confrontare direttamente '
+          'motori con campioni diversi. Le correzioni sono sperimentali.'),
+        if(_nativeError!=null)Text(_nativeError!),
+        for(final e in names.entries) Text('${e.value}: ${_nativeForecasts.where((f)=>f.engine==e.key).length} stime'),
+        OutlinedButton(onPressed:_nativeError!=null?null:(){
+          final r=GoalVdLineNativeForecastStudy.instance.evaluate(
+            forecasts:_nativeForecasts,outcomes:_records,asOf:DateTime.now().toUtc());
+          setState((){_nativeSegments=r;_nativeEngine=null;_nativeMarket=null;});
+        },child:const Text('Valuta previsioni individuali')),
+        if(reports!=null)...[
+          if(reports.isEmpty)const Text('Nessuna previsione con esito verificato.'),
+          DropdownButtonFormField<SmartBetAnalysisEngine>(
+            initialValue:_nativeEngine,decoration:const InputDecoration(labelText:'Motore'),
+            items:[const DropdownMenuItem<SmartBetAnalysisEngine>(value:null,child:Text('Tutti')),
+              for(final e in names.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],
+            onChanged:(v)=>setState(()=>_nativeEngine=v)),
+          DropdownButtonFormField<String>(initialValue:_nativeMarket,
+            decoration:const InputDecoration(labelText:'Mercato'),
+            items:[const DropdownMenuItem<String>(value:null,child:Text('Tutti')),
+              for(final market in markets)DropdownMenuItem(value:market,child:Text(market))],
+            onChanged:(v)=>setState(()=>_nativeMarket=v)),
+          for(final r in filtered.take(30))ListTile(contentPadding:EdgeInsets.zero,
+            title:Text('${names[r.engine]} · ${r.country} · ${r.league} · ${r.market}'),
+            subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('${r.settled} partite · Brier ${r.brier.toStringAsFixed(4)}'),
+              Text('Media ${pct(r.mean)} · frequenza ${pct(r.frequency)}'),
+              Text('Training ${r.training} · test ${r.validation}'),
+              if(r.correction==null)const Text('Campione insufficiente per correzione')
+              else Text('Brier test ${r.baselineTestBrier!.toStringAsFixed(4)} → '
+                '${r.candidateTestBrier!.toStringAsFixed(4)} · candidato'),
+              Text(r.provenance,style:const TextStyle(fontSize:10)),
+            ])),
+          if(filtered.length>30)const Text('Filtra per motore e mercato per altri segmenti.'),
+        ],
+      ]));
+  }
+
   Widget _candidateStudy() {
     final reports=_calibrationCandidates;
     const names=['SmartBet base','Diego base','Simulatore','Meta AI'];
@@ -696,6 +763,7 @@ class _SmartBetLearningMonitorScreenState
                 const SmartBetSimulationLearningPanel(),
                 _fourEngineStudy(),
                 _candidateStudy(),
+                _nativeStudy(),
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
