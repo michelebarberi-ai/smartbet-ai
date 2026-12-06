@@ -37,10 +37,13 @@ class GoalVdLineIntelligentReviewService {
     required Iterable<SmartBetAnalysisRecord> history,required DateTime asOf}){
     const svc=PersonalCouponReviewService();
     final id=int.tryParse(pick.fixtureId);
-    final records=history.where((r)=>r.fixtureId==id &&
-      r.outcomeKnownBy!=null && !r.outcomeKnownBy!.isAfter(asOf)).toList();
     final kickoff=pick.kickoffAt?.toUtc();
-    final savedBefore=kickoff!=null && pick.capturedAt.isBefore(kickoff);
+    final records=history.where((r)=>id!=null && r.fixtureId==id &&
+      r.outcomeKnownBy!=null && !r.outcomeKnownBy!.isAfter(asOf) &&
+      (kickoff==null || r.matchDate==kickoff) &&
+      (pick.country?.trim().isNotEmpty!=true || r.country.trim()==pick.country!.trim()) &&
+      (pick.league?.trim().isNotEmpty!=true || r.league.trim()==pick.league!.trim())).toList();
+    final savedBefore=kickoff!=null && pick.capturedAt.isBefore(kickoff) && !pick.capturedAt.isAfter(asOf);
     final original=pick.withChosenMarket(pick.market);
     final storedScore=svc.verifiedScore(pick,const []);
     final verified=storedScore!=null && !storedScore.verifiedAt.isAfter(asOf) &&
@@ -57,8 +60,14 @@ class GoalVdLineIntelligentReviewService {
       }
     }
     final conflict=scorePairs.length>1;
-    final score=conflict?null:verified??svc.verifiedScore(pick.withVerifiedScore(
-      PersonalVerifiedScore(homeGoals:-1,awayGoals:-1,verifiedAt:asOf)),records);
+    final eligibleScores=records.where((r)=>r.actualHomeGoals!=null &&
+      r.actualAwayGoals!=null && r.actualHomeGoals!>=0 && r.actualAwayGoals!>=0 &&
+      r.outcomeKnownBy!.isAfter(r.matchDate) &&
+      r.status!=SmartBetAnalysisStatus.pending).toList()
+      ..sort((a,b)=>a.outcomeKnownBy!.compareTo(b.outcomeKnownBy!));
+    final first=eligibleScores.isEmpty?null:eligibleScores.first;
+    final score=conflict?null:verified??(first==null?null:PersonalVerifiedScore(
+      homeGoals:first.actualHomeGoals!,awayGoals:first.actualAwayGoals!,verifiedAt:first.outcomeKnownBy!));
     PersonalPickReviewStatus status(PersonalSelection s){
       if(conflict)return PersonalPickReviewStatus.disputed;
       if(score==null || score.verifiedAt.isAfter(asOf) ||
