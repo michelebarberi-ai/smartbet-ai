@@ -152,6 +152,15 @@ class GoalVdLineExtraGoalCatalog {
       final conceded = parts[2] == 'CASA' ? awayFt! : homeFt!;
       return (conceded == 0) == (parts[3] == 'SI');
     }
+    // Team multigol is a regulation FT event; halftime is irrelevant.
+    if (multigol.contains(market) &&
+        (market.startsWith('MULTIGOL CASA ') || market.startsWith('MULTIGOL OSPITE '))) {
+      if (!_valid(homeFt) || !_valid(awayFt)) return null;
+      final parts=market.split(' ');
+      final bounds=parts.last.split('-').map(int.parse).toList();
+      final goals=parts[1]=='CASA'?homeFt!:awayFt!;
+      return goals>=bounds[0] && goals<=bounds[1];
+    }
     if (!_valid(homeHt) || !_valid(awayHt) ||
         !_valid(homeFt) || !_valid(awayFt) ||
         homeFt! < homeHt! || awayFt! < awayHt!) return null;

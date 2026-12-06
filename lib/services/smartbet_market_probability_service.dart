@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../models/analysis_result.dart';
+import 'goalvdline_team_goal_probability.dart';
 
 /// Probabilità dei mercati estesi SmartBet.
 ///
@@ -68,10 +69,15 @@ class SmartBetMarketProbabilityService {
     final homeLambda = result.expectedHomeGoals;
     final awayLambda = result.expectedAwayGoals;
 
-    if (homeLambda <= 0 || awayLambda <= 0) {
+    if (!homeLambda.isFinite || !awayLambda.isFinite ||
+        homeLambda <= 0 || awayLambda <= 0 || homeLambda > 12 || awayLambda > 12) {
       return 0;
     }
 
+    if (GoalVdLineTeamGoalProbability.markets.contains(key)) {
+      final p=GoalVdLineTeamGoalProbability.forMarket(key,home:homeLambda,away:awayLambda);
+      return p==null?0:(p*100).round();
+    }
     final totalLambda = homeLambda + awayLambda;
     final firstGoalMass = totalLambda <= 0 ? 0.0 : 1.0 - math.exp(-totalLambda);
 
