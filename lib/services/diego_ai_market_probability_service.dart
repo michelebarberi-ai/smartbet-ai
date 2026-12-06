@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../models/goalvdline_match_engine_models.dart';
+import 'goalvdline_team_goal_probability.dart';
 
 class DiegoAiMarketProbability {
   final String market;
@@ -142,11 +143,13 @@ class DiegoAiMarketProbabilityService {
       // ========================================================
       DiegoAiMarketProbability(
         market: 'CASA SEGNA',
-        probability: scoreProbability((h, a) => h >= 1),
+        probability: GoalVdLineTeamGoalProbability.forMarket('CASA SEGNA',
+          home: homeLambda, away: awayLambda) ?? 0,
       ),
       DiegoAiMarketProbability(
         market: 'OSPITE SEGNA',
-        probability: scoreProbability((h, a) => a >= 1),
+        probability: GoalVdLineTeamGoalProbability.forMarket('OSPITE SEGNA',
+          home: homeLambda, away: awayLambda) ?? 0,
       ),
 
       DiegoAiMarketProbability(
@@ -160,19 +163,23 @@ class DiegoAiMarketProbabilityService {
 
       DiegoAiMarketProbability(
         market: 'CASA 2+ GOL',
-        probability: scoreProbability((h, a) => h >= 2),
+        probability: GoalVdLineTeamGoalProbability.forMarket('CASA 2+ GOL',
+          home: homeLambda, away: awayLambda) ?? 0,
       ),
       DiegoAiMarketProbability(
         market: 'OSPITE 2+ GOL',
-        probability: scoreProbability((h, a) => a >= 2),
+        probability: GoalVdLineTeamGoalProbability.forMarket('OSPITE 2+ GOL',
+          home: homeLambda, away: awayLambda) ?? 0,
       ),
       DiegoAiMarketProbability(
         market: 'CASA 3+ GOL',
-        probability: scoreProbability((h, a) => h >= 3),
+        probability: GoalVdLineTeamGoalProbability.forMarket('CASA 3+ GOL',
+          home: homeLambda, away: awayLambda) ?? 0,
       ),
       DiegoAiMarketProbability(
         market: 'OSPITE 3+ GOL',
-        probability: scoreProbability((h, a) => a >= 3),
+        probability: GoalVdLineTeamGoalProbability.forMarket('OSPITE 3+ GOL',
+          home: homeLambda, away: awayLambda) ?? 0,
       ),
 
       // ========================================================

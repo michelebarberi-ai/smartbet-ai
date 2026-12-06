@@ -2,7 +2,7 @@ name: smartbet_ai_new
 description: "SmartBet AI"
 publish_to: 'none'
 
-version: 1.2.5+84
+version: 1.2.5+85
 environment:
   sdk: ^3.12.2
 
@@ -30,3 +30,4 @@ flutter:
 
   assets:
     - assets/smartbet_app_icon.png
+    - assets/quote_lab_tipsaudit_v1.csv

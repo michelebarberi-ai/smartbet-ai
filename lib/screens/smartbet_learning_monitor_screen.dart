@@ -7,6 +7,10 @@ import '../widgets/smartbet_league_market_reliability_panel.dart';
 import '../services/smartbet_analysis_history_store.dart';
 import '../services/goalvdline_fourth_brain_validation_service.dart';
 import '../services/goalvdline_four_engine_study.dart';
+import '../services/goalvdline_engine_candidate_calibration.dart';
+import '../services/goalvdline_native_forecast_study.dart';
+import '../services/goalvdline_exact_score_study.dart';
+import '../services/smartbet_scorer_learning_service.dart';
 import '../services/smartbet_market_intelligence_audit_service.dart';
 import '../services/smartbet_paired_calibration_service.dart';
 import '../services/smartbet_cross_market_audit_service.dart';
@@ -35,6 +39,16 @@ class _SmartBetLearningMonitorScreenState
   String? _fourEngineError;
   String? _fourEngineLeague;
   String? _fourEngineMarket;
+  List<GoalVdLineEngineCandidateReport>? _calibrationCandidates;
+  List<GoalVdLineNativeForecast> _nativeForecasts=[];
+  List<GoalVdLineNativeSegment>? _nativeSegments;
+  String? _nativeError;
+  SmartBetAnalysisEngine? _nativeEngine;
+  String? _nativeMarket;
+  List<GoalVdLineExactScoreSnapshot> _exactSnapshots=[];
+  List<GoalVdLineExactScoreReport>? _exactReports;
+  List<SmartBetScorerLearningRecord> _scorerRecords=[];
+  String? _exactError,_scorerError;
   SmartBetWalkForwardReport? _report;
   SmartBetShadowOutcomeReport? _shadowReport;
   SmartBetLearningGateReport? _gateReport;
@@ -68,13 +82,38 @@ class _SmartBetLearningMonitorScreenState
       } catch (_) {
         studyError = 'Archivio confronto non leggibile; dati conservati.';
       }
+      List<GoalVdLineNativeForecast> native=[];
+      String? nativeError;
+      try { native=await GoalVdLineNativeForecastStudy.instance.read(); }
+      catch (_) { nativeError='Archivio individuale non leggibile; dati conservati.'; }
+      List<GoalVdLineExactScoreSnapshot> exact=[];
+      List<SmartBetScorerLearningRecord> scorers=[];
+      String? exactError,scorerError;
+      try{exact=await GoalVdLineExactScoreStudy.instance.read();}
+      catch(_){exactError='Archivio risultati esatti non leggibile.';}
+      try{
+        final scorerStore=SmartBetScorerLearningStore();
+        await scorerStore.initialize();
+        scorers=scorerStore.records;
+      }catch(_){scorerError='Archivio marcatori non leggibile.';}
       if (!mounted) return;
       setState(() {
+        _exactSnapshots=exact;
+        _exactReports=null;
+        _scorerRecords=scorers;
+        _exactError=exactError;
+        _scorerError=scorerError;
+        _nativeForecasts=native;
+        _nativeError=nativeError;
+        _nativeSegments=null;
+        _nativeEngine=null;
+        _nativeMarket=null;
         _records = _store.records;
         _fourEngineSnapshots = snapshots;
         _fourEngineError = studyError;
         _fourEngineLeague = null;
         _fourEngineMarket = null;
+        _calibrationCandidates = null;
         _loading = false;
       });
     } catch (e) {
@@ -429,6 +468,142 @@ class _SmartBetLearningMonitorScreenState
   String _number(double? value) =>
       value == null ? 'N/D' : value.toStringAsFixed(4);
 
+  Widget _exactAndScorersStudy() {
+    final now=DateTime.now().toUtc();
+    final known=_scorerRecords.where((r)=>r.isResolved &&
+      r.resolvedAt!.isBefore(now) && r.resolvedAt!.isAfter(r.kickoffAt) &&
+      r.predictedAt.isBefore(r.kickoffAt)).toList();
+    // Describe the recorded shortlist; don't treat players in the same fixture
+    // as independent matches, or claim a bookmaker market has been settled.
+    final unique={for(final r in known)r.key:r}.values.toList();
+    final fixtures=unique.map((r)=>r.fixtureId).toSet().length;
+    final hits=unique.where((r)=>r.scored).length;
+    final brier=unique.isEmpty?null:unique.fold<double>(0,(sum,r){
+      final d=r.originalProbability-(r.scored?1.0:0.0);return sum+d*d;
+    })/unique.length;
+    String pct(double p)=>(p*100).toStringAsFixed(1)+'%';
+    return Card(child:ExpansionTile(
+      title:const Text('Risultati esatti e marcatori'),
+      subtitle:const Text('Archivi e metriche separate · ricerca'),
+      childrenPadding:const EdgeInsets.all(14),children:[
+        Text('Risultati esatti: ${_exactSnapshots.length} distribuzioni archiviate'),
+        if(_exactError!=null)Text(_exactError!),
+        OutlinedButton(onPressed:_exactError!=null?null:(){
+          final reports=GoalVdLineExactScoreStudy.instance.evaluate(
+            snapshots:_exactSnapshots,outcomes:_records,asOf:DateTime.now().toUtc());
+          setState(()=>_exactReports=reports);
+        },child:const Text('Verifica risultati esatti')),
+        if(_exactReports!=null)...[
+          if(_exactReports!.isEmpty)const Text('Nessuna distribuzione con risultato verificato.'),
+          for(final r in _exactReports!.take(30))ListTile(contentPadding:EdgeInsets.zero,
+            title:Text('${r.country} · ${r.league} · ${r.source=='xg'?'xG':'Ripiego'}'),
+            subtitle:Text('${r.fixtures} partite · prima scelta ${r.topOne} · prime tre ${r.topThree}\n'
+              'Frequenze ${pct(r.topOne/r.fixtures)} / ${pct(r.topThree/r.fixtures)}\n'
+              'Probabilità medie ${pct(r.expectedTopOne)} / ${pct(r.expectedTopThree)}\n'
+              'Log loss ${r.logLoss.toStringAsFixed(3)}')),
+          if(_exactReports!.length>30)const Text('Mostrati i 30 segmenti più numerosi.'),
+        ],
+        const Text('Risultati esatti: valutazione descrittiva della distribuzione originale, non nuova calibrazione.'),
+        const Divider(),
+        Text('Marcatori individuali: ${_scorerRecords.length} stime registrate'),
+        if(_scorerError!=null)Text(_scorerError!),
+        Text('${unique.length} esiti giocatore verificati · $fixtures partite distinte'),
+        if(unique.isNotEmpty)Text('Gol osservati: $hits · frequenza ${pct(hits/unique.length)} · Brier ${brier!.toStringAsFixed(4)}'),
+        const Text('Solo giocatore singolo nei tempi regolamentari; nessuna verifica di mercati con sostituti o supplementari. '
+          'Giocatori della stessa partita non sono osservazioni indipendenti. '
+          'La calibrazione opzionale continua a usare partite distinte e cutoff temporale.'),
+      ]));
+  }
+
+  Widget _nativeStudy() {
+    final reports=_nativeSegments;
+    const names={SmartBetAnalysisEngine.smartBet:'SmartBet',
+      SmartBetAnalysisEngine.diego:'Diego',SmartBetAnalysisEngine.simulator:'Simulatore',
+      SmartBetAnalysisEngine.metaAi:'Meta'};
+    final markets=reports?.map((r)=>r.market).toSet().toList()??<String>[];
+    markets.sort();
+    final filtered=reports?.where((r)=>(_nativeEngine==null||r.engine==_nativeEngine)&&
+      (_nativeMarket==null||r.market==_nativeMarket)).toList()??<GoalVdLineNativeSegment>[];
+    String pct(double p)=>(p*100).toStringAsFixed(1)+'%';
+    return Card(child:ExpansionTile(
+      title:const Text('Apprendimento individuale dei motori'),
+      subtitle:Text('${_nativeForecasts.length} stime originali B85'),
+      childrenPadding:const EdgeInsets.all(14),children:[
+        const Text('Ogni motore è valutato anche senza gli altri. Solo esiti FT verificati. '
+          'Archivio distinto dalle selezioni ufficiali; non confrontare direttamente '
+          'motori con campioni diversi. Le correzioni sono sperimentali.'),
+        if(_nativeError!=null)Text(_nativeError!),
+        for(final e in names.entries) Text('${e.value}: ${_nativeForecasts.where((f)=>f.engine==e.key).length} stime'),
+        OutlinedButton(onPressed:_nativeError!=null?null:(){
+          final r=GoalVdLineNativeForecastStudy.instance.evaluate(
+            forecasts:_nativeForecasts,outcomes:_records,asOf:DateTime.now().toUtc());
+          setState((){_nativeSegments=r;_nativeEngine=null;_nativeMarket=null;});
+        },child:const Text('Valuta previsioni individuali')),
+        if(reports!=null)...[
+          if(reports.isEmpty)const Text('Nessuna previsione con esito verificato.'),
+          DropdownButtonFormField<SmartBetAnalysisEngine>(
+            initialValue:_nativeEngine,decoration:const InputDecoration(labelText:'Motore'),
+            items:[const DropdownMenuItem<SmartBetAnalysisEngine>(value:null,child:Text('Tutti')),
+              for(final e in names.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],
+            onChanged:(v)=>setState(()=>_nativeEngine=v)),
+          DropdownButtonFormField<String>(initialValue:_nativeMarket,
+            decoration:const InputDecoration(labelText:'Mercato'),
+            items:[const DropdownMenuItem<String>(value:null,child:Text('Tutti')),
+              for(final market in markets)DropdownMenuItem(value:market,child:Text(market))],
+            onChanged:(v)=>setState(()=>_nativeMarket=v)),
+          for(final r in filtered.take(30))ListTile(contentPadding:EdgeInsets.zero,
+            title:Text('${names[r.engine]} · ${r.country} · ${r.league} · ${r.market}'),
+            subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('${r.settled} partite · Brier ${r.brier.toStringAsFixed(4)}'),
+              Text('Media ${pct(r.mean)} · frequenza ${pct(r.frequency)}'),
+              Text('Training ${r.training} · test ${r.validation}'),
+              if(r.correction==null)const Text('Campione insufficiente per correzione')
+              else Text('Brier test ${r.baselineTestBrier!.toStringAsFixed(4)} → '
+                '${r.candidateTestBrier!.toStringAsFixed(4)} · candidato'),
+              Text(r.provenance,style:const TextStyle(fontSize:10)),
+            ])),
+          if(filtered.length>30)const Text('Filtra per motore e mercato per altri segmenti.'),
+        ],
+      ]));
+  }
+
+  Widget _candidateStudy() {
+    final reports=_calibrationCandidates;
+    const names=['SmartBet base','Diego base','Simulatore','Meta AI'];
+    return Card(child:ExpansionTile(
+      title:const Text('Apprendimento candidato · 4 motori'),
+      subtitle:const Text('Confronto temporale fuori campione · solo ricerca'),
+      childrenPadding:const EdgeInsets.all(14),children:[
+        const Text('Correzione separata per motore, campionato e mercato. '
+          'Minimo 100 partite/30 giorni di addestramento e 50/15 di verifica. '
+          'Nessuna modifica alle previsioni ufficiali.'),
+        OutlinedButton(onPressed:(){
+          final now=DateTime.now().toUtc();
+          final rows=GoalVdLineFourEngineStudy.instance.matched(
+            snapshots:_fourEngineSnapshots,outcomes:_records,asOf:now);
+          final next=const GoalVdLineEngineCandidateCalibration().evaluate(rows,asOf:now);
+          setState(()=>_calibrationCandidates=next);
+        },child:const Text('Verifica correzioni candidate')),
+        if(reports!=null)...[
+          Text('Segmenti: '+reports.length.toString()+' · campione sufficiente: '+
+            reports.where((r)=>r.enough).length.toString()),
+          for(final r in reports.take(30)) ListTile(
+            contentPadding:EdgeInsets.zero,
+            title:Text(r.country+' · '+r.league+' · '+r.market),
+            subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('Training '+r.training.toString()+' / test '+r.validation.toString()),
+              if(!r.enough) const Text('Campione insufficiente')
+              else for(var i=0;i<4;i++) Text(names[i]+': Brier '+
+                r.baselineBrier![i].toStringAsFixed(4)+' → '+
+                r.candidateBrier![i].toStringAsFixed(4)+' · correzione '+
+                (r.adjustments![i]*100).toStringAsFixed(1)+' punti'),
+            ])),
+          const Text('Un miglioramento su questo campione non dimostra superiorità stabile. '
+            'Nessuna promozione automatica.'),
+        ],
+      ]));
+  }
+
   Widget _fourEngineStudy() {
     final report = GoalVdLineFourEngineStudy.instance.evaluate(
       snapshots: _fourEngineSnapshots, outcomes: _records, asOf: DateTime.now());
@@ -655,6 +830,9 @@ class _SmartBetLearningMonitorScreenState
                 const SmartBetSimulationMonitorPanel(),
                 const SmartBetSimulationLearningPanel(),
                 _fourEngineStudy(),
+                _candidateStudy(),
+                _nativeStudy(),
+                _exactAndScorersStudy(),
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(

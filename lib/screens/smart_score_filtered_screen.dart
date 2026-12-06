@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../services/goalvdline_prematch_eligibility.dart';
+import '../widgets/add_to_personal_coupon_button.dart';
 
 import '../ai/smartcore.dart';
 import '../models/analysis_result.dart';
@@ -42,11 +45,24 @@ class _SmartScoreFilteredScreenState extends State<SmartScoreFilteredScreen> {
   int _analysisErrors = 0;
 
   static const int _batchSize = 3;
+  Timer? _expiryTimer;
+
+  bool _eligible(MatchModel match) => GoalVdLinePrematchEligibility.allows(match);
 
   @override
   void initState() {
     super.initState();
     _scanMatches();
+    _expiryTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted || !_results.any((r) => !_eligible(r.match))) return;
+      setState(() => _results.removeWhere((r) => !_eligible(r.match)));
+    });
+  }
+
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    super.dispose();
   }
 
   // ============================================================
@@ -89,7 +105,9 @@ class _SmartScoreFilteredScreenState extends State<SmartScoreFilteredScreen> {
     }
 
     try {
-      final matches = await _loadMatchesForDate();
+      final calendar = await _loadMatchesForDate();
+      final seen = <int>{};
+      final matches = calendar.where((m) => _eligible(m) && m.fixtureId > 0 && seen.add(m.fixtureId)).toList();
 
       if (!mounted) {
         return;
@@ -105,12 +123,13 @@ class _SmartScoreFilteredScreenState extends State<SmartScoreFilteredScreen> {
         }
 
         final end = (start + _batchSize).clamp(0, matches.length);
-        final batch = matches.sublist(start, end);
+        final batch = matches.sublist(start, end).where(_eligible).toList();
 
         final analyzedBatch = await Future.wait(
           batch.map((match) async {
             try {
               final analysis = await SmartCore.analyze(match);
+              if (!_eligible(match)) return null;
 
               return _FilteredMatch(match: match, analysis: analysis);
             } catch (_) {
@@ -127,11 +146,12 @@ class _SmartScoreFilteredScreenState extends State<SmartScoreFilteredScreen> {
             continue;
           }
 
-          if (item.analysis.smartScore >= widget.minimumSmartScore) {
+          if (_eligible(item.match) && item.analysis.smartScore >= widget.minimumSmartScore) {
             _results.add(item);
           }
         }
 
+        _results.removeWhere((r) => !_eligible(r.match));
         _results.sort(
           (a, b) => b.analysis.smartScore.compareTo(a.analysis.smartScore),
         );
@@ -261,6 +281,10 @@ class _SmartScoreFilteredScreenState extends State<SmartScoreFilteredScreen> {
   // ============================================================
 
   Future<void> _openAdvancedAnalysis(MatchModel match) async {
+    if (!_eligible(match)) {
+      setState(() => _results.removeWhere((r) => !_eligible(r.match)));
+      return;
+    }
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -315,6 +339,10 @@ class _SmartScoreFilteredScreenState extends State<SmartScoreFilteredScreen> {
         return;
       }
 
+      if (!_eligible(match)) {
+        setState(() => _results.removeWhere((r) => !_eligible(r.match)));
+        return;
+      }
       await Navigator.push(
         context,
         MaterialPageRoute(
@@ -520,6 +548,21 @@ class _SmartScoreFilteredScreenState extends State<SmartScoreFilteredScreen> {
               ],
             ),
 
+            const SizedBox(height: 8),
+            Wrap(spacing: 4, children: [
+              for (final entry in {'1': result.homeProbability, 'X': result.drawProbability, '2': result.awayProbability}.entries)
+                if (entry.value >= 0 && entry.value <= 100 && _eligible(match))
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(entry.key),
+                    AddToPersonalCouponButton(
+                      fixtureId: match.fixtureId.toString(), match: '${match.homeTeam} - ${match.awayTeam}',
+                      market: entry.key, source: 'Smart Score · pre-analisi',
+                      probability: entry.value.toDouble(), country: match.country,
+                      league: match.league, kickoffAt: DateTime.tryParse(match.date), compact: true,
+                      prematchOnly: true,
+                    ),
+                  ]),
+            ]),
             const SizedBox(height: 13),
 
             SizedBox(
@@ -600,7 +643,7 @@ class _SmartScoreFilteredScreenState extends State<SmartScoreFilteredScreen> {
 
           Text(
             '${_selectedDateLabel()} • '
-            '${_results.length} trovate',
+            '${_results.where((r) => _eligible(r.match)).length} trovate · solo da iniziare',
             style: const TextStyle(
               color: Colors.white54,
               fontSize: 12,
@@ -669,7 +712,7 @@ class _SmartScoreFilteredScreenState extends State<SmartScoreFilteredScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final visibleResults = _results.where(_matchesSearch).toList();
+    final visibleResults = _results.where((r) => _eligible(r.match) && _matchesSearch(r)).toList();
 
     return Scaffold(
       backgroundColor: const Color(0xFF111827),

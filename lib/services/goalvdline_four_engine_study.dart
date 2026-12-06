@@ -44,6 +44,13 @@ class GoalVdLineFourEngineSnapshot {
       );
 }
 
+class GoalVdLineFourEngineObservation {
+  final GoalVdLineFourEngineSnapshot snapshot;
+  final bool hit;
+  final DateTime knownAt;
+  const GoalVdLineFourEngineObservation(this.snapshot,this.hit,this.knownAt);
+}
+
 class GoalVdLineFourEngineSegment {
   final String country, league, market;
   final int fixtures, days, hits;
@@ -111,7 +118,7 @@ class GoalVdLineFourEngineStudy {
 
   /// Join only verified outcomes already known at cutoff. No network, no
   /// changes to the existing learning history or qualification flags.
-  List<GoalVdLineFourEngineSegment> evaluate({
+  List<GoalVdLineFourEngineObservation> matched({
     required Iterable<GoalVdLineFourEngineSnapshot> snapshots,
     required Iterable<SmartBetAnalysisRecord> outcomes,
     required DateTime asOf,
@@ -137,7 +144,7 @@ class GoalVdLineFourEngineStudy {
           old.country != r.country)) conflicts.add(r.fixtureId);
       scores.putIfAbsent(r.fixtureId, () => r);
     }
-    final groups = <(String, String, String), List<(GoalVdLineFourEngineSnapshot, bool)>>{};
+    final observations = <GoalVdLineFourEngineObservation>[];
     final seen = <String>{};
     for (final s in snapshots) {
       final r = scores[s.fixtureId];
@@ -147,8 +154,21 @@ class GoalVdLineFourEngineStudy {
       final hit = SmartBetAnalysisMarketSettlement.evaluate(
         market: s.market, homeGoals: r.actualHomeGoals!, awayGoals: r.actualAwayGoals!);
       if (hit == SmartBetAnalysisSettlement.unsupported) continue;
-      (groups[(s.country, s.league, s.market)] ??= []).add(
-        (s, hit == SmartBetAnalysisSettlement.correct));
+      observations.add(GoalVdLineFourEngineObservation(s,
+        hit == SmartBetAnalysisSettlement.correct,r.outcomeKnownBy!));
+    }
+    return observations;
+  }
+
+  List<GoalVdLineFourEngineSegment> evaluate({
+    required Iterable<GoalVdLineFourEngineSnapshot> snapshots,
+    required Iterable<SmartBetAnalysisRecord> outcomes,
+    required DateTime asOf,
+  }) {
+    final groups = <(String, String, String), List<(GoalVdLineFourEngineSnapshot, bool)>>{};
+    for (final row in matched(snapshots:snapshots,outcomes:outcomes,asOf:asOf)) {
+      final s=row.snapshot;
+      (groups[(s.country,s.league,s.market)] ??= []).add((s,row.hit));
     }
     final reports = <GoalVdLineFourEngineSegment>[];
     for (final e in groups.entries) {

@@ -31,6 +31,12 @@ void main() {
     );
   });
 
+  test('B85: CAF viene classificata in Africa, non in Europa', () {
+    expect(GoalVdLineCompetitionOrder.matchCompetitionLabel('Europe', 'CAF Champions League'),
+      'AFRICA · CAF Champions League');
+    expect(GoalVdLineCompetitionOrder.displayCountry('Europe', 'CAF Confederation Cup'), 'AFRICA');
+  });
+
   test('P22: ordine paesi prioritari e alias italiani/inglesi', () {
     final values = [
       'Sweden',

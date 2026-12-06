@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../widgets/add_to_personal_coupon_button.dart';
 import '../widgets/goalvdline_market_opportunity_panel.dart';
 import '../widgets/goalvdline_extra_markets_panel.dart';
+import '../widgets/goalvdline_quote_lab_link.dart';
 import '../services/goalvdline_extra_markets_service.dart';
 import '../services/goalvdline_extra_goal_catalog.dart';
 import '../services/goalvdline_extra_market_groups.dart';
@@ -22,6 +23,7 @@ import 'package:share_plus/share_plus.dart';
 import '../ai/smartcore.dart';
 import '../models/analysis_result.dart';
 import '../models/match_model.dart';
+import '../services/goalvdline_prematch_eligibility.dart';
 import '../repositories/match_repository.dart';
 import '../services/odds_service.dart';
 import '../services/goalvdline_quote_policy.dart';
@@ -293,7 +295,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   // Display-only sports forecasts; never used in coupon/share/system output.
   final List<_CombinationCandidate> _sportsOnlyPreview = [];
   // B79: informational scenarios ONLY. Never included in _results,
-  // system slips, sharing, saved personal coupons or AI accuracy metrics.
+  // system slips, sharing or official AI accuracy metrics. Personal saves are explicit only.
   final List<_SpecialMarketObservation> _specialMarketObservations = [];
   final List<_SpecialMarketObservation> _observationPageResults = [];
   int _minimumObservationProbability = 0;
@@ -1133,20 +1135,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
   // PARTITA NON INIZIATA
   // ============================================================
 
-  bool _isUpcoming(MatchModel match) {
-    final status = match.statusShort.trim().toUpperCase();
-
-    if (status.isNotEmpty && status != 'NS') {
-      return false;
-    }
-
-    try {
-      final kickoff = DateTime.parse(match.date).toLocal();
-      return kickoff.isAfter(DateTime.now());
-    } catch (_) {
-      return false;
-    }
-  }
+  bool _isUpcoming(MatchModel match) =>
+      GoalVdLinePrematchEligibility.allows(match);
 
   String get _systemRiskName {
     switch (_systemRisk) {
@@ -2347,6 +2337,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     if (chosenMarkets.isEmpty || !chosenMarkets.every(GoalVdLineExtraMarketGroups.isPossible)) return;
     final isHalf = chosenMarkets.first.startsWith('1T ') ||
         chosenMarkets.first.startsWith('2T ');
+    final researchMarkets = chosenMarkets.where(GoalVdLineExtraMarketsService.supportsHalfResearch).toList();
+    final useHalfResearch = researchMarkets.isNotEmpty;
     // Hidden families cannot be selected through a stale UI state.
     if (!GoalVdLineExtraMarketsService.visibleFamilies.any((f) =>
         GoalVdLineExtraMarketsService.marketFamilies[f]!
@@ -2425,7 +2417,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       final observations = <_SpecialMarketObservation>[];
       final archive = <GoalVdLineExtraObservation>[];
       List<GoalVdLineExtraObservation> researchHistory = const [];
-      if (isHalf) {
+      if (useHalfResearch) {
         try {
           researchHistory = await GoalVdLineExtraObservationStore.instance.read();
         } catch (error) {
@@ -2476,7 +2468,14 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     .where((value) => chosenMarkets.contains(value.market))
                     .toList()
                 : extraService.goalScenarios(analysis, chosenMarkets);
-            if (isHalf) {
+            if (useHalfResearch) {
+              List<GoalVdLineExtraMarketEstimate> researchEstimates(double homeShare, double awayShare, String evidence) => isHalf
+                  ? extraService.halfTimeScenarios(analysis, firstHalfShare: homeShare,
+                    awayFirstHalfShare: awayShare, empiricalEvidence: evidence)
+                    .where((value) => researchMarkets.contains(value.market)).toList()
+                  : extraService.goalScenarios(analysis, researchMarkets,
+                    firstHalfShare: homeShare, awayFirstHalfShare: awayShare,
+                    empiricalEvidence: evidence);
               final leagueHistory = researchByLeague[match.leagueId] ?? const <GoalVdLineExtraObservation>[];
               // Every eligible target is still pre-match at researchAsOf;
               // verified training outcomes predate that snapshot.
@@ -2486,10 +2485,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                     fixtureId: match.fixtureId, asOf: researchAsOf,
                   ));
               if (profile != null) {
-                shadowEstimates = extraService.halfTimeScenarios(
-                  analysis, firstHalfShare: profile.firstHalfShare,
-                  empiricalEvidence: profile.evidence,
-                ).where((value) => chosenMarkets.contains(value.market)).toList();
+                shadowEstimates = researchEstimates(profile.firstHalfShare,
+                  profile.firstHalfShare, profile.evidence);
               }
               final team = const GoalVdLineTeamHalfResearch().profile(
                 leagueHistory, homeId: match.homeTeamId, awayId: match.awayTeamId,
@@ -2497,10 +2494,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 asOf: researchAsOf, prior: profile?.firstHalfShare ?? 0.45,
               );
               if (team != null) {
-                teamEstimates = extraService.halfTimeScenarios(
-                  analysis, firstHalfShare: team.homeShare,
-                  awayFirstHalfShare: team.awayShare, empiricalEvidence: team.evidence,
-                ).where((value) => chosenMarkets.contains(value.market)).toList();
+                teamEstimates = researchEstimates(team.homeShare, team.awayShare, team.evidence);
               }
             }
           }
@@ -4604,6 +4598,24 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
     return 'Quota ${quote.odd.toStringAsFixed(2)} · ${quote.bookmaker} · ${age} min fa';
   }
 
+  Widget _saveObservation(MatchModel match, GoalVdLineExtraMarketEstimate estimate,
+      {bool compact = false}) {
+    final p = estimate.probabilityPercent;
+    if (p == null || !p.isFinite || p < 0 || p > 100 || !_isUpcoming(match)) {
+      return const SizedBox.shrink();
+    }
+    return AddToPersonalCouponButton(
+      fixtureId: match.fixtureId.toString(),
+      match: '${match.homeTeam} - ${match.awayTeam}',
+      country: match.country, league: match.league,
+      kickoffAt: DateTime.tryParse(match.date),
+      market: estimate.market,
+      source: 'Combinazioni AI · Sperimentale (non calibrata)',
+      probability: p, compact: compact,
+      experimental: true,
+    );
+  }
+
   String _observationKickoffLabel(MatchModel match) {
     final date = DateTime.tryParse(match.date)?.toLocal();
     if (date == null) return 'Orario N/D';
@@ -4710,6 +4722,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                   Text(_cachedObservationQuote(item.match, item.leading.market),
                       style: const TextStyle(
                         color: Colors.white70, fontSize: 10)),
+                  _saveObservation(item.match, item.leading),
                   if (!item.comparesAll)
                     ExpansionTile(
                       dense: true,
@@ -4793,6 +4806,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                                   style: const TextStyle(
                                     color: Colors.orangeAccent, fontSize: 11),
                                 ),
+                                _saveObservation(item.match, estimate, compact: true),
                               ],
                             ),
                           ),
@@ -4804,7 +4818,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             ),
           ),
         const Text(
-          '*Stime non calibrate. Nessuna selezione giocabile: '
+          '*Stime non calibrate. Salvabili solo manualmente per verifica personale: '
           'l’affidabilità richiede esiti verificati, calibrazione '
           'e quote reali riferite al mercato esatto.',
           style: TextStyle(color: Colors.orangeAccent, fontSize: 10),
@@ -5707,6 +5721,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               analysis: item.dualAnalysis!,
               localSelectionAuditStatus: item.auditorStatus,
             ),
+            match: item.match,
             fixtureId: item.match.fixtureId,
             smartBet: item.analysis,
             dual: item.dualAnalysis,
@@ -5838,7 +5853,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           ),
           const SizedBox(height: 10),
           GoalVdLineMarketOpportunityPanel(report: marketOpportunity),
-          GoalVdLineExtraMarketsPanel(analysis: result),
+          GoalVdLineExtraMarketsPanel(analysis: result, match: item.match),
+          GoalVdLineQuoteLabLink(match:item.match,italianBookmakerOnly:_italyScheduleOnly),
           const Divider(color: Colors.white12),
           Align(
             alignment: Alignment.centerRight,
@@ -6261,8 +6277,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               _outputModeSelector()
             else
               const Text(
-                'Solo osservazione: questo mercato non genera '
-                'schedine né sistemi automatici.',
+                'Solo osservazione: salvataggio personale manuale; '
+                'nessuna schedina o sistema automatico.',
                 key: Key('b79-no-special-coupon'),
                 style: TextStyle(
                   color: Colors.orangeAccent, fontSize: 11,

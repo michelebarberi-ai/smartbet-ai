@@ -306,6 +306,22 @@ void main() {
     expect(result.probability, greaterThanOrEqualTo(0.70));
   });
 
+  test('B85: outcomes known after first holdout prediction cannot train', () {
+    final first=DateTime.utc(2026,5,1);
+    final records=<SmartBetScorerLearningRecord>[];
+    for(var i=0;i<120;i++){
+      final kickoff=first.add(Duration(days:i));
+      final raw=_record(fixtureId:1000+i,probability:.8,kickoffAt:kickoff,
+        predictedAt:kickoff.subtract(const Duration(hours:8)));
+      records.add(raw.withResult(goals:i.isEven?1:0,
+        at:i<84?first.add(const Duration(days:150)):kickoff.add(const Duration(hours:3))));
+    }
+    final corrected=SmartBetScorerCalibrationService.evaluate(records:records,
+      startedAt:first.add(const Duration(days:180)),currentFixtureId:999,
+      originalProbability:.8,optedIn:true);
+    expect(corrected.applied,isFalse);
+  });
+
   test('niente autofeedback dalla stessa fixture', () {
     final sample = _record().withResult(
       goals: 0,

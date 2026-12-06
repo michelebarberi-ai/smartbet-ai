@@ -1,0 +1,18 @@
+# Quote Lab starter archive — TipsAudit / Pinnacle
+Source: https://github.com/tipsaudit/track-record-public at commit b54d7e88df3ee21f3e4ccb0bccb4be40701c309d (2026-12-06); source credit: https://tipsaudit.com. Published dataset license: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Adapted subset; not endorsed by source. No provider feed rights implied.
+Input: datasets/tipsaudit-predictions-all.csv, and dated public track snapshots listed below. Use only source id, kickoff, raw pin_open_home/draw/away and settled 1X2 result. The source defines pin_open as pre-match price recorded for the prediction, not necessarily opening. The archive's quoted_at is the timestamp of a pre-kickoff public snapshot carrying the same source record hash (not an exact bookmaker update timestamp); known_at is a later public snapshot with matching result and hash, not actual settlement time. Source hashes are matched, not cryptographically recomputed; source snapshot proofs were not independently verified. Require consistent kickoff, team order, league, pre-match unsettled and later settled non-void, matching selected price within rounding. Exclude duplicate identities, invalid odds, reversed teams, missing/discordant fields. Source rows come from a selected prediction ledger, not the population of football games. No source model probability used. Do not mix with other bookmakers, data feeds or opening/closing phases. Not an independently validated forecast or betting recommendation.
+Rows: 2588; distinct UTC fixture days: 69; fixtures 2026-07-03T12:00:00.000Z to 2026-11-27T14:20:00.000Z. Input CSV rows: 9663; eligible CSV rows: 9594. Snapshot selection approximately fortnightly, dates below. Sampling/coverage bias and conservative snapshot publication timing limit interpretation.
+
+- 2026-07-03T04-40-01Z: generated 2026-07-03T04:40:03+00:00; 68 first matching pre-event observations; 0 subsequent matching settled observations
+- 2026-07-16T04-40-01Z: generated 2026-07-16T04:40:03+00:00; 64 first matching pre-event observations; 68 subsequent matching settled observations
+- 2026-07-30T04-40-01Z: generated 2026-07-30T04:40:03+00:00; 178 first matching pre-event observations; 64 subsequent matching settled observations
+- 2026-08-13T04-40-01Z: generated 2026-08-13T04:40:04+00:00; 262 first matching pre-event observations; 177 subsequent matching settled observations
+- 2026-08-27T04-40-01Z: generated 2026-08-27T04:40:04+00:00; 89 first matching pre-event observations; 262 subsequent matching settled observations
+- 2026-09-10T04-40-01Z: generated 2026-09-10T04:40:05+00:00; 327 first matching pre-event observations; 89 subsequent matching settled observations
+- 2026-09-24T04-40-01Z: generated 2026-09-24T04:40:06+00:00; 38 first matching pre-event observations; 327 subsequent matching settled observations
+- 2026-10-08T04-40-01Z: generated 2026-10-08T04:40:07+00:00; 299 first matching pre-event observations; 32 subsequent matching settled observations
+- 2026-10-22T04-40-01Z: generated 2026-10-22T04:40:20+00:00; 493 first matching pre-event observations; 305 subsequent matching settled observations
+- 2026-11-05T05-40-01Z: generated 2026-11-05T05:40:22+00:00; 404 first matching pre-event observations; 493 subsequent matching settled observations
+- 2026-11-19T05-40-01Z: generated 2026-11-19T05:40:23+00:00; 366 first matching pre-event observations; 405 subsequent matching settled observations
+- 2026-12-03T05-40-01Z: generated 2026-12-03T05:40:11+00:00; 0 first matching pre-event observations; 366 subsequent matching settled observations
+- 2026-12-06T05-40-01Z: generated 2026-12-06T05:40:11+00:00; 0 first matching pre-event observations; 0 subsequent matching settled observations

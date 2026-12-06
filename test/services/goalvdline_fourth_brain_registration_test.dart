@@ -6,6 +6,7 @@ import 'package:smartbet_ai_new/services/diego_ai_service.dart';
 import 'package:smartbet_ai_new/services/dual_engine_analysis_service.dart';
 import 'package:smartbet_ai_new/services/goalvdline_central_learning_outbox.dart';
 import 'package:smartbet_ai_new/services/goalvdline_four_engine_study.dart';
+import 'package:smartbet_ai_new/services/goalvdline_native_forecast_study.dart';
 import 'package:smartbet_ai_new/services/smartbet_analysis_history_store.dart';
 import 'package:smartbet_ai_new/services/smartbet_analysis_registration_service.dart';
 
@@ -66,6 +67,32 @@ const smart = AnalysisResult(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('B85: SmartBet and simulator archive without Diego or Meta', () async {
+    final fixture=match();
+    final store=SmartBetAnalysisHistoryStore();
+    final service=SmartBetAnalysisRegistrationService(store:store);
+    final first=DateTime.utc(2026,11,18,10);
+    await service.registerSelection(match:fixture,smartBet:smart,
+      source:SmartBetAnalysisSource.analysis,recordedAt:first);
+    final study=GoalVdLineNativeForecastStudy.instance;
+    final initial=await study.read();
+    expect(initial,hasLength(24));
+    expect(initial.every((r)=>r.engine==SmartBetAnalysisEngine.smartBet ||
+      r.engine==SmartBetAnalysisEngine.simulator),isTrue);
+    await service.registerSelection(match:fixture,smartBet:smart,
+      source:SmartBetAnalysisSource.analysis,
+      recordedAt:first.add(const Duration(hours:1)));
+    final later=await study.read();
+    expect(later,hasLength(24));
+    expect(later.every((r)=>r.recordedAt==first),isTrue);
+    final known=DateTime.utc(2026,11,21);
+    await store.registerActualResult(fixtureId:fixture.fixtureId,
+      homeGoals:2,awayGoals:1,updatedAt:known);
+    expect(study.evaluate(forecasts:later,outcomes:store.records,asOf:known),isEmpty);
+    expect(study.evaluate(forecasts:later,outcomes:store.records,
+      asOf:known.add(const Duration(seconds:1))),hasLength(24));
+  });
+
   test('B67: registration captures fourth AI even without bookmaker pick',
       () async {
     final fixture = match();
@@ -110,6 +137,13 @@ void main() {
     expect(outbox.pendingCount, 7);
     expect(outbox.pendingDrafts.every((p) => p.engine == 'simulator'), isTrue);
 
+    final individual=GoalVdLineNativeForecastStudy.instance;
+    final native=await individual.read();
+    expect(native,hasLength(48));
+    expect(native.where((r)=>r.engine==SmartBetAnalysisEngine.smartBet),hasLength(12));
+    expect(native.where((r)=>r.engine==SmartBetAnalysisEngine.diego),hasLength(12));
+    expect(individual.evaluate(forecasts:native,outcomes:store.records,
+      asOf:DateTime.utc(2026,11,21)),isEmpty);
     final study = GoalVdLineFourEngineStudy.instance;
     final snapshots = await study.read();
     expect(snapshots, hasLength(12));
@@ -122,6 +156,8 @@ void main() {
     final report = study.evaluate(snapshots: snapshots, outcomes: store.records,
       asOf: asOf);
     expect(report, hasLength(12));
+    expect(individual.evaluate(forecasts:native,outcomes:store.records,
+      asOf:asOf.add(const Duration(seconds:1))),hasLength(48));
     expect(report.every((s) => s.fixtures == 1 && s.brier.length == 4 &&
       !s.researchSample), isTrue);
     expect(study.evaluate(snapshots: snapshots, outcomes: store.records,

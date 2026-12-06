@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../widgets/add_to_personal_coupon_button.dart';
+import '../services/goalvdline_prematch_eligibility.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/analysis_result.dart';
@@ -1481,6 +1483,25 @@ class _AnalysisDetailScreenState extends State<AnalysisDetailScreen> {
               // =================================================
               // ANALISI AI STRUTTURATA
               // =================================================
+              if (GoalVdLinePrematchEligibility.allows(match) && result.smartScore > 0) ...[
+                _sectionCard(title: 'SALVA MERCATI NELLA MIA SCHEDINA',
+                  child: Column(children: [
+                    for (final option in _registerMarkets)
+                      if (option.probability >= 0 && option.probability <= 100)
+                        Row(children: [
+                          Expanded(child: Text(option.label)),
+                          Text('${option.probability}%'),
+                          AddToPersonalCouponButton(
+                            fixtureId: match.fixtureId.toString(), match: _matchLabel,
+                            market: option.label, source: 'Analisi Partite · stima sportiva',
+                            probability: option.probability.toDouble(), country: match.country,
+                            league: match.league, kickoffAt: DateTime.tryParse(match.date),
+                            compact: true, prematchOnly: true,
+                          ),
+                        ]),
+                  ])),
+                const SizedBox(height: 16),
+              ],
               _buildAiAnalysis(result.explanation),
 
               const SizedBox(height: 30),

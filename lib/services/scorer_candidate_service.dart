@@ -122,7 +122,7 @@ class ScorerCandidateService {
 
   final http.Client _client;
 
-  static const Set<int> _scorerBetIds = {92, 218, 231};
+  // Unknown provider IDs are not evidence of an anytime scorer market.
 
   void dispose() {
     _client.close();
@@ -752,12 +752,12 @@ class ScorerCandidateService {
           for (final rawBet in bets) {
             if (rawBet is! Map) continue;
 
-            final betId = _toInt(rawBet['id']);
-            final betName = rawBet['name']?.toString().toLowerCase() ?? '';
+            final betName = rawBet['name']?.toString().trim().toLowerCase() ?? '';
 
-            final isScorerMarket =
-                _scorerBetIds.contains(betId) ||
-                betName.contains('anytime goal scorer');
+            final isScorerMarket = const {
+              'anytime goal scorer','anytime goalscorer','anytime scorer',
+              'to score anytime','goalscorer anytime',
+            }.contains(betName);
 
             if (!isScorerMarket) {
               continue;
@@ -811,9 +811,7 @@ class ScorerCandidateService {
 
     for (final item in odds) {
       final matches =
-          item.normalizedName == wanted ||
-          item.normalizedName.contains(wanted) ||
-          wanted.contains(item.normalizedName);
+          item.normalizedName == wanted;
 
       if (!matches) {
         continue;

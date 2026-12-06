@@ -71,6 +71,7 @@ class SmartBetAnalysisMarketSettlement {
 
     if (comboParts.length > 1) {
       var hasUnsupported = false;
+      var hasWrong = false;
 
       for (final rawPart in comboParts) {
         final part = _expandComboToken(rawPart);
@@ -82,7 +83,7 @@ class SmartBetAnalysisMarketSettlement {
         );
 
         if (result == SmartBetAnalysisSettlement.wrong) {
-          return SmartBetAnalysisSettlement.wrong;
+          hasWrong = true;
         }
 
         if (result == SmartBetAnalysisSettlement.unsupported) {
@@ -92,7 +93,15 @@ class SmartBetAnalysisMarketSettlement {
 
       return hasUnsupported
           ? SmartBetAnalysisSettlement.unsupported
-          : SmartBetAnalysisSettlement.correct;
+          : hasWrong ? SmartBetAnalysisSettlement.wrong : SmartBetAnalysisSettlement.correct;
+    }
+
+    // Canonical saved exact score. No inference for a bare ambiguous score.
+    final exact = RegExp(r'^RISULTATO ESATTO (\d{1,2})\s*[-:]\s*(\d{1,2})$')
+        .firstMatch(normalized);
+    if (exact != null) {
+      return _result(homeGoals == int.parse(exact.group(1)!) &&
+          awayGoals == int.parse(exact.group(2)!));
     }
 
     final totalGoals = homeGoals + awayGoals;

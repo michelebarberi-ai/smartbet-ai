@@ -1,24 +1,30 @@
 import 'package:flutter/material.dart';
 
 import '../models/analysis_result.dart';
+import '../models/match_model.dart';
+import '../services/goalvdline_prematch_eligibility.dart';
+import 'add_to_personal_coupon_button.dart';
 import '../services/goalvdline_extra_markets_service.dart';
 
 /// Three extra families, deliberately shadow-only until verified samples
 /// and genuine market prices are available. No new API requests or AI calls.
 class GoalVdLineExtraMarketsPanel extends StatelessWidget {
   final AnalysisResult? analysis;
+  final MatchModel? match;
   final GoalVdLineVerifiedCountSample? cornersSample;
   final GoalVdLineVerifiedCountSample? shotsSample;
 
   const GoalVdLineExtraMarketsPanel({
     super.key,
     this.analysis,
+    this.match,
     this.cornersSample,
     this.shotsSample,
   });
 
   @override
   Widget build(BuildContext context) {
+    final fixture = match;
     const service = GoalVdLineExtraMarketsService();
     final half = analysis == null
         ? const <GoalVdLineExtraMarketEstimate>[]
@@ -82,6 +88,17 @@ class GoalVdLineExtraMarketsPanel extends StatelessWidget {
                             : const Color(0xFF9EE3CC),
                       ),
                     ),
+                    if (fixture != null && GoalVdLinePrematchEligibility.allows(fixture) &&
+                        item.probabilityPercent != null && item.probabilityPercent!.isFinite &&
+                        item.probabilityPercent! >= 0 && item.probabilityPercent! <= 100)
+                      AddToPersonalCouponButton(
+                        fixtureId: fixture.fixtureId.toString(),
+                        match: '${fixture.homeTeam} - ${fixture.awayTeam}',
+                        market: item.market, source: 'Altri · Sperimentale (non calibrata)',
+                        probability: item.probabilityPercent, country: fixture.country,
+                        league: fixture.league, kickoffAt: DateTime.tryParse(fixture.date),
+                        compact: true, experimental: true,
+                      ),
                   ],
                 ),
               ),
@@ -140,9 +157,9 @@ class GoalVdLineExtraMarketsPanel extends StatelessWidget {
           ),
           children: [
             const Text(
-              'Questi nuovi mercati sono in osservazione. Puoi consultarli, '
-              'ma non selezionarli per le schedine fino alla validazione '
-              'con risultati verificati, quote reali e calibrazione.',
+              'Questi nuovi mercati sono in osservazione. Le stime disponibili '
+              'si possono salvare manualmente per verifica personale, '
+              'senza entrare nelle schedine automatiche.',
               style: TextStyle(color: Colors.orangeAccent, fontSize: 10),
             ),
             const SizedBox(height: 10),

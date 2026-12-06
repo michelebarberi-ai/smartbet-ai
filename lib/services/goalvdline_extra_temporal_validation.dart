@@ -61,6 +61,13 @@ class GoalVdLineExtraTemporalValidation {
     }
     final rows = unique.values.toList()
       ..sort((a, b) => a.kickoff.compareTo(b.kickoff));
+    if (rows.map((r)=>r.version).toSet().length > 1 ||
+        rows.map((r)=>r.fixtureId).toSet().length != rows.length) {
+      return const GoalVdLineExtraTemporalReport(
+        trainingCount: 0, testCount: 0, trainingDays: 0, testDays: 0,
+        status: 'Selezionare una sola versione e partite distinte',
+      );
+    }
     final days = rows.map(_day).toSet().toList()..sort();
     if (days.length < 21 || rows.length < 150) {
       return const GoalVdLineExtraTemporalReport(

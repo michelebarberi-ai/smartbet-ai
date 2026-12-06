@@ -5,6 +5,8 @@ import '../widgets/goalvdline_coupon_risk_notice.dart';
 import '../services/personal_coupon_review_service.dart';
 import '../services/smartbet_analysis_history_store.dart';
 import '../widgets/personal_coupon_match_tile.dart';
+import '../services/goalvdline_native_forecast_study.dart';
+import '../services/goalvdline_intelligent_review_service.dart';
 
 class PersonalCouponsScreen extends StatefulWidget {
   const PersonalCouponsScreen({super.key});
@@ -17,6 +19,20 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
   final history = SmartBetAnalysisHistoryStore.instance;
   final reviewService = const PersonalCouponReviewService();
   bool _refreshing = false;
+  Map<int,List<GoalVdLineNativeForecast>> _nativeByFixture={};
+  bool _nativeLoading=true;
+  String? _nativeError;
+
+  Future<void> _loadNative() async {
+    try {
+      final data=await GoalVdLineNativeForecastStudy.instance.read();
+      final index=<int,List<GoalVdLineNativeForecast>>{};
+      for(final f in data){(index[f.fixtureId]??=[]).add(f);}
+      if(mounted)setState((){_nativeByFixture=index;_nativeLoading=false;_nativeError=null;});
+    } catch (_) {
+      if(mounted)setState((){_nativeLoading=false;_nativeError='Archivio individuale non leggibile.';});
+    }
+  }
 
   Future<void> _editMarket(PersonalCoupon coupon, PersonalSelection pick) async {
     final controller = TextEditingController(text: pick.currentMarket);
@@ -85,6 +101,7 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
         history: history.records,
       );
       final updated = await store.registerVerifiedResults(report.scores);
+      await _loadNative();
       if (!mounted) return;
       final message = [
         'Risultati aggiornati: $updated selezioni.',
@@ -128,6 +145,7 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
     super.initState();
     store.initialize();
     history.initialize();
+    _loadNative();
   }
 
   Future<String?> _askName({String? initial}) async {
@@ -226,6 +244,39 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
     );
   }
 
+  Widget _intelligentReview(PersonalSelection pick,List<SmartBetAnalysisRecord> records) {
+    final r=const GoalVdLineIntelligentReviewService().review(pick:pick,
+      forecasts:_nativeByFixture[int.tryParse(pick.fixtureId)]??const [],
+      history:records,asOf:DateTime.now().toUtc());
+    String label(PersonalPickReviewStatus s)=>switch(s){
+      PersonalPickReviewStatus.correct=>'Corretta',PersonalPickReviewStatus.wrong=>'Errata',
+      PersonalPickReviewStatus.pending=>'In attesa',PersonalPickReviewStatus.unsupported=>'Non verificabile',
+      PersonalPickReviewStatus.disputed=>'Dati discordanti',};
+    String pct(double p)=>(p*100).toStringAsFixed(1)+'%';
+    Widget row(GoalVdLineReviewedForecast f)=>Padding(padding:const EdgeInsets.symmetric(vertical:3),
+      child:Text('${f.engine.name} · ${f.market} · ${pct(f.probability)} · '
+        '${f.hit==null?'Esito N/D':f.hit!?'Corretto':'Errato'}',style:const TextStyle(fontSize:11)));
+    return ExpansionTile(key:const Key('b85-intelligent-review'),tilePadding:EdgeInsets.zero,
+      title:const Text('Revisione intelligente',style:TextStyle(fontSize:13)),
+      childrenPadding:const EdgeInsets.all(8),children:[
+        Text('Mercato originale: ${pick.market} · ${label(r.originalStatus)}'),
+        if(r.manual)Text('Scelta modificata: ${pick.currentMarket} · ${label(r.selectedStatus)}'),
+        if(r.savedProbability!=null)Text('Stima salvata: ${pct(r.savedProbability!)}'),
+        if(r.savedSquaredError!=null)Text('Errore quadratico osservato: ${r.savedSquaredError!.toStringAsFixed(4)}'),
+        if(r.conflictingScore)const Text('Esiti discordanti: confronto sospeso.',style:TextStyle(color:Colors.orangeAccent)),
+        if(!r.preMatchSaved)const Text('Salvataggio pre-match non documentato: nessuna attribuzione ai motori.'),
+        if(_nativeLoading)const Text('Caricamento archivio…'),
+        if(_nativeError!=null)Text(_nativeError!),
+        if(r.sameMarket.isEmpty)const Text('Stime originali dei motori sul mercato: N/D')
+        else ...[const Text('Stime native disponibili prima del salvataggio'),for(final f in r.sameMarket)row(f)],
+        if(r.otherMarkets.isNotEmpty)ExpansionTile(title:const Text('Altri mercati già analizzati'),
+          children:[for(final f in r.otherMarkets)row(f)]),
+        const Text('Confronto descrittivo, non prova di sovrastima sistematica. '
+          'Le stime native possono differire dalla selezione ufficiale; nessuna alternativa viene ricostruita a posteriori.',
+          style:TextStyle(fontSize:10,color:Colors.white54)),
+      ]);
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -293,7 +344,8 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
                       'Esiti: ${summary.correct} corretti · '
                       '${summary.wrong} errati · '
                       '${summary.pending} in attesa'
-                      '${summary.unsupported == 0 ? '' : ' · ${summary.unsupported} da verificare'}',
+                      '${summary.unsupported == 0 ? '' : ' · ${summary.unsupported} da verificare'}'
+                      '${summary.disputed == 0 ? '' : ' · ${summary.disputed} discordanti'}',
                       style: const TextStyle(fontSize: 11),
                     ),
                 ],
@@ -315,6 +367,7 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
                     selection: pick,
                     archivedMatch: _archivedMatch(pick),
                     review: reviewService.review(pick, records),
+                    intelligentReview: _intelligentReview(pick, records),
                     repeatedAcrossCoupons: reviewService.repeatedInCoupons(
                       pick, repeated,
                     ),
