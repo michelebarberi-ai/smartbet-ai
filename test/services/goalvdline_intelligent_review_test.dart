@@ -52,6 +52,8 @@ void main(){
       actualHomeGoals:2,actualAwayGoals:0,firstSeenAt:saved,lastSeenAt:saved,
       resolvedAt:known);
     final r=svc.review(pick:pick,forecasts:[f('1')],history:[record],asOf:now);
+    expect(const PersonalCouponReviewService().review(pick,[record]).status,
+      PersonalPickReviewStatus.disputed);
     expect(r.conflictingScore,isTrue);
     expect(r.originalStatus,PersonalPickReviewStatus.disputed);
     expect(r.sameMarket,isEmpty);

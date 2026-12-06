@@ -150,6 +150,26 @@ class PersonalCouponReviewService {
     PersonalSelection selection,
     Iterable<SmartBetAnalysisRecord> records,
   ) {
+    final id = int.tryParse(selection.fixtureId);
+    final pairs = <(int,int)>{};
+    final savedHome = selection.verifiedHomeGoals;
+    final savedAway = selection.verifiedAwayGoals;
+    if (savedHome != null && savedAway != null && savedHome >= 0 &&
+        savedAway >= 0 && selection.scoreVerifiedAt != null) {
+      pairs.add((savedHome,savedAway));
+    }
+    for (final r in records) {
+      final h=r.actualHomeGoals, a=r.actualAwayGoals, known=r.outcomeKnownBy;
+      if (id!=null && r.fixtureId==id && h!=null && a!=null &&
+          h>=0 && a>=0 && known!=null && known.isAfter(r.matchDate) &&
+          r.status!=SmartBetAnalysisStatus.pending &&
+          (selection.kickoffAt==null || r.matchDate==selection.kickoffAt)) {
+        pairs.add((h,a));
+      }
+    }
+    if (pairs.length>1) {
+      return const PersonalPickReview(PersonalPickReviewStatus.disputed,null);
+    }
     final score = verifiedScore(selection, records);
     if (score == null) {
       return const PersonalPickReview(PersonalPickReviewStatus.pending, null);

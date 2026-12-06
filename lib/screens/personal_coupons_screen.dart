@@ -19,14 +19,16 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
   final history = SmartBetAnalysisHistoryStore.instance;
   final reviewService = const PersonalCouponReviewService();
   bool _refreshing = false;
-  List<GoalVdLineNativeForecast> _native=[];
+  Map<int,List<GoalVdLineNativeForecast>> _nativeByFixture={};
   bool _nativeLoading=true;
   String? _nativeError;
 
   Future<void> _loadNative() async {
     try {
       final data=await GoalVdLineNativeForecastStudy.instance.read();
-      if(mounted)setState((){_native=data;_nativeLoading=false;_nativeError=null;});
+      final index=<int,List<GoalVdLineNativeForecast>>{};
+      for(final f in data){(index[f.fixtureId]??=[]).add(f);}
+      if(mounted)setState((){_nativeByFixture=index;_nativeLoading=false;_nativeError=null;});
     } catch (_) {
       if(mounted)setState((){_nativeLoading=false;_nativeError='Archivio individuale non leggibile.';});
     }
@@ -244,7 +246,8 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
 
   Widget _intelligentReview(PersonalSelection pick,List<SmartBetAnalysisRecord> records) {
     final r=const GoalVdLineIntelligentReviewService().review(pick:pick,
-      forecasts:_native,history:records,asOf:DateTime.now().toUtc());
+      forecasts:_nativeByFixture[int.tryParse(pick.fixtureId)]??const [],
+      history:records,asOf:DateTime.now().toUtc());
     String label(PersonalPickReviewStatus s)=>switch(s){
       PersonalPickReviewStatus.correct=>'Corretta',PersonalPickReviewStatus.wrong=>'Errata',
       PersonalPickReviewStatus.pending=>'In attesa',PersonalPickReviewStatus.unsupported=>'Non verificabile',
@@ -341,7 +344,8 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
                       'Esiti: ${summary.correct} corretti · '
                       '${summary.wrong} errati · '
                       '${summary.pending} in attesa'
-                      '${summary.unsupported == 0 ? '' : ' · ${summary.unsupported} da verificare'}',
+                      '${summary.unsupported == 0 ? '' : ' · ${summary.unsupported} da verificare'}'
+                      '${summary.disputed == 0 ? '' : ' · ${summary.disputed} discordanti'}',
                       style: const TextStyle(fontSize: 11),
                     ),
                 ],
