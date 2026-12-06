@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../models/analysis_result.dart';
+import '../models/match_model.dart';
+import '../services/goalvdline_prematch_eligibility.dart';
+import 'add_to_personal_coupon_button.dart';
 import '../services/dual_engine_analysis_service.dart';
 import '../services/goalvdline_third_brain_service.dart';
 import '../services/goalvdline_fourth_brain_service.dart';
@@ -15,6 +18,7 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
   final String selectedMarket;
   final int? selectedProbability;
   final Widget? auditDetails;
+  final MatchModel? match;
 
   const GoalVdLineThreeBrainsExpansion({
     super.key,
@@ -24,6 +28,7 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
     required this.selectedMarket,
     this.selectedProbability,
     this.auditDetails,
+    this.match,
   });
 
   @override
@@ -68,6 +73,7 @@ class _GoalVdLineThreeBrainsExpansionState
     required String summary, required String detail,
     required Map<String, double> markets, List<Widget> details = const [],
   }) {
+    final match = widget.match;
     final ranked = markets.entries.toList()..sort((a,b) {
       final order = b.value.compareTo(a.value);
       return order != 0 ? order : a.key.compareTo(b.key);
@@ -103,7 +109,21 @@ class _GoalVdLineThreeBrainsExpansionState
           _note(ranked.isEmpty ? 'Nessuna stima disponibile per questo motore.'
               : '${ranked.length} mercati · stime sportive'),
           for (final entry in ranked)
-            _readout(_market(entry.key), _pct(entry.value), color: color),
+            Row(children: [
+              Expanded(child: _readout(_market(entry.key), _pct(entry.value), color: color)),
+              if (match != null && match.fixtureId == widget.fixtureId &&
+                  GoalVdLinePrematchEligibility.allows(match) &&
+                  entry.value.isFinite && entry.value >= 0 && entry.value <= 1)
+                AddToPersonalCouponButton(
+                  fixtureId: match.fixtureId.toString(),
+                  match: '${match.homeTeam} - ${match.awayTeam}',
+                  market: entry.key, source: engine >= 3
+                    ? '$name · Sperimentale (non calibrata)' : '$name · stima di base',
+                  probability: entry.value * 100, country: match.country,
+                  league: match.league, kickoffAt: DateTime.tryParse(match.date),
+                  compact: true, experimental: engine >= 3, prematchOnly: true,
+                ),
+            ]),
         ],
         ),
       ),
