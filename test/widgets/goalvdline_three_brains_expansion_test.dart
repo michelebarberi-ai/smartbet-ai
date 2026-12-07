@@ -51,6 +51,24 @@ void main() {
     expect(find.textContaining('quote non entrano'), findsOneWidget);
   });
 
+  testWidgets('B86: detail panel opens with explicit non-verified selection',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(
+        child: GoalVdLineThreeBrainsExpansion(
+          fixtureId: 19, smartBet: smart(), dual: null,
+          selectedMarket: '2', selectedProbability: 63,
+          initiallyExpanded: true, selectionVerified: false,
+        ),
+      )),
+    ));
+    for (final engine in [1, 2, 3, 4]) {
+      expect(find.byKey(Key('b84-engine-$engine')), findsOneWidget);
+    }
+    expect(find.textContaining('Stima sportiva non verificata'), findsOneWidget);
+    expect(find.textContaining('Selezione ufficiale ·'), findsNothing);
+  });
+
   testWidgets('B63: no valid expected goals shows no fake prediction',
       (tester) async {
     await tester.pumpWidget(MaterialApp(
