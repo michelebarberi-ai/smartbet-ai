@@ -4,6 +4,7 @@ import 'package:smartbet_ai_new/models/match_model.dart';
 import 'package:smartbet_ai_new/services/goalvdline_quote_lab.dart';
 import 'package:smartbet_ai_new/services/goalvdline_quote_lab_cached_input.dart';
 import 'package:smartbet_ai_new/services/goalvdline_quote_lab_monitor.dart';
+import 'package:smartbet_ai_new/services/goalvdline_quote_lab_monitor_resolver.dart';
 import 'package:smartbet_ai_new/services/odds_service.dart';
 
 void main(){
@@ -31,6 +32,36 @@ void main(){
   Map<String,dynamic> score(int id,{String status='FT',int h=0,int a=1,DateTime? date})=> {
     'fixture':{'id':id,'date':(date??kickoff).toIso8601String(),'status':{'short':status}},
     'score':{'fulltime':{'home':h,'away':a}},'goals':{'home':9,'away':9}};
+  test('bounded result refresh respects consent, delay, cooldown and rotates',()async{
+    final monitor=GoalVdLineQuoteLabMonitor();
+    var calls=0;
+    final batches=<List<int>>[];
+    final resolver=GoalVdLineQuoteLabMonitorResolver(monitor:monitor,
+      coolingDown:()=>false,fetch:(ids)async{
+        calls++;batches.add(ids);
+        return [if(ids.contains(21))score(21)];
+      });
+    final finished=kickoff.add(const Duration(hours:4));
+    await resolver.refresh(now:finished);
+    expect(calls,0);
+    await monitor.setEnabled(true);
+    final inputs=[for(var id=1;id<=21;id++)input(id)];
+    expect(await monitor.capture(inputs,{for(final i in inputs)i.fixtureId:estimate(i)},at:at),21);
+    await resolver.refresh(now:kickoff);
+    expect(calls,0);
+    await resolver.refresh(now:finished);
+    expect(calls,1);expect(batches.first,hasLength(20));
+    await resolver.refresh(now:finished.add(const Duration(minutes:14)));
+    expect(calls,1);
+    await resolver.refresh(now:finished.add(const Duration(minutes:15)));
+    expect(calls,2);expect(batches.last.first,21);
+    expect((await monitor.read()).where((r)=>r.outcome!=null).single.fixtureId,21);
+    final s=QuoteLabMonitorStats.evaluate(await monitor.read());
+    expect(s.historicalHits,1);expect(s.historicalCompared,1);
+    expect(s.historicalBrier,isNotNull);
+    expect(QuoteLabMonitorStats.band((await monitor.read()).first),'2,00–2,99');
+  });
+
   test('consent, immutable first pre-match observation, coverage and paired metrics',()async{
     final monitor=GoalVdLineQuoteLabMonitor();
     final i=input(1), j=input(2);
