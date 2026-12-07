@@ -23,7 +23,9 @@ jobs:
         run: printf 'FOOTBALL_DATA_API_KEY=ci-placeholder\n' > .env
       - name: Resolve dependencies
         run: flutter pub get
-      - name: Check web compilation only
-        run: flutter build web --release --no-pub
+      - name: Run isolated responsive preview widget tests
+        run: flutter test --no-pub test/widgets/goalvdline_web_preview_test.dart
+      - name: Check isolated web compilation only
+        run: flutter build web --release --no-pub --target lib/main_web_preview.dart
       - name: Verify build output exists
         run: test -s build/web/index.html
