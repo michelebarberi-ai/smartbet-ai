@@ -11,3 +11,5 @@ Base immutata: release/b85-testflight (148029083f3798286aacafd9ff2e1fe011437f11)
 - B86: acquisizione locale prospettica dei nuovi mercati nativi con provenienza B86_EXT, stesso catalogo del pannello, deduplicazione e risultati verificati tramite archivio esistente. Nessuna modifica alle previsioni ufficiali né invio centrale. Calibrazione e modifica adattiva dei pesi Meta restano da qualificare con dati reali.
 
 - B86: dettaglio Analisi Partite con stato di verifica in evidenza, pannello quattro motori e Quote Lab in alto, dettagli 1X2 e lista salvataggio mercati espandibili, terminologia italiana. Nessuna modifica ai controlli sportivi. Verifica Render: servizio smartbet-ai non sospeso; nessun errore trovato nei log filtrati del 6/7 dicembre, causa del fallback non accertata. Nessun deploy o cambio piano.
+
+- Candidata 1.2.5+86: numerazione e workflow protetto; test di regressione delle release mantenuti. Nessun caricamento autorizzato in questo commit. Validazione su iPhone, test specifici feed Quote Lab e vantaggio statistico ancora da verificare; causa dell'indisponibilità backend non accertata.
