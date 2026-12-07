@@ -57,6 +57,25 @@ void main(){
     expect(q.odds.values,[1.8,3.5,4.5]);
     expect(q.updatedAt,now.subtract(const Duration(minutes:10)));
   });
+  test('B87 research accepts provider cadence, without weakening collection', () {
+    final twoHours = now.subtract(const Duration(hours:2));
+    final book = market(time:twoHours);
+    const best = BestOdd(outcome:'1',odd:1.8,bookmakerId:6,bookmakerName:'Test book');
+    MatchOdds tuple(BookmakerOdds b, {List<BookmakerOdds> others = const []}) =>
+      MatchOdds(fixtureId:9,referenceMarket:b,bestHome:best,bestDraw:best,
+        bestAway:best,bookmakerCount:1,singleBookMarkets:others);
+    expect(GoalVdLineQuoteLabCachedInput.fromMarket(match:fixture(),market:book,now:now),isNull);
+    final input = GoalVdLineQuoteLabCachedInput.fromResearchMarket(match:fixture(),
+      market:tuple(market(time:now.subtract(const Duration(hours:5))),others:[book]),now:now);
+    expect(input?.updatedAt,twoHours);
+    expect(input?.odds.values,[1.8,3.5,4.5]);
+    expect(GoalVdLineQuoteLabCachedInput.fromResearchMarket(match:fixture(),
+      market:tuple(market(time:now.subtract(const Duration(hours:4)))),now:now),isNull);
+    expect(GoalVdLineQuoteLabCachedInput.fromResearchMarket(match:fixture(),
+      market:tuple(market(time:now.add(const Duration(seconds:1)))),now:now),isNull);
+    expect(GoalVdLineQuoteLabCachedInput.fromResearchMarket(match:fixture(status:'1H'),
+      market:tuple(book),now:now),isNull);
+  });
   test('reject stale, future, incomplete, unidentifiable, or live snapshot',(){
     GoalVdLineQuoteLabCachedInput? read(BookmakerOdds? m,{MatchModel? match})=>
       GoalVdLineQuoteLabCachedInput.fromMarket(match:match??fixture(),market:m,now:now);

@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:smartbet_ai_new/services/goalvdline_quote_policy.dart';
 import 'package:smartbet_ai_new/services/odds_service.dart';
+import 'package:smartbet_ai_new/models/match_model.dart';
+import 'package:smartbet_ai_new/services/goalvdline_quote_lab_cached_input.dart';
 import 'package:smartbet_ai_new/services/smartbet_sports_market_selector.dart';
 
 Map<String, Object> fixture(String bookmaker, int id, String homeOdd) => {
@@ -24,6 +26,36 @@ Map<String, Object> fixture(String bookmaker, int id, String homeOdd) => {
 
 void main() {
   setUp(OddsService.clearCache);
+
+  test('B87: real parser exposes dated single-book terna to Quote Lab', () async {
+    final now=DateTime.utc(2026,12,7,9,25);
+    final stale=now.subtract(const Duration(hours:5));
+    final recent=now.subtract(const Duration(hours:2));
+    final service=OddsService(now:()=>now,client:MockClient((_) async =>
+      http.Response(jsonEncode({
+        'errors': <String,Object>{},
+        'response': [
+          {...fixture('Bet365',5,'2.10'),'update':stale.toIso8601String()},
+          {...fixture('Sisal',8,'1.80'),'update':recent.toIso8601String()},
+        ],
+      }),200)));
+    final match=MatchModel(fixtureId:920087,homeTeamId:1,awayTeamId:2,
+      homeTeam:'Casa',awayTeam:'Ospite',league:'Serie A',leagueId:135,
+      country:'Italy',countryCode:'IT',date:'2026-12-07T20:00:00Z',
+      statusShort:'NS',leagueType:'domestic',isEuropeanCup:false,
+      isFriendly:false,isNational:false,aiWeight:0.8,smartScore:0,
+      homeWin:0,draw:0,awayWin:0,valueBet:'',odd:0);
+    final feed=await service.getFixtureMarketOdds(fixtureId:match.fixtureId,
+      italianBookmakerOnly:true);
+    expect(feed?.matchWinner?.referenceMarket.bookmakerName,'Bet365');
+    expect(feed?.matchWinner?.singleBookMarkets,hasLength(2));
+    final research=GoalVdLineQuoteLabCachedInput.fromResearchMarket(
+      match:match,market:feed?.matchWinner,now:now);
+    expect(research?.bookmaker,'Sisal #8');
+    expect(research?.updatedAt,recent);
+    expect(research?.odds.values,[1.80,3.10,4.00]);
+    service.dispose();
+  });
 
   test('B47: when Sisal is missing, read actual quote from another bookmaker',
       () async {

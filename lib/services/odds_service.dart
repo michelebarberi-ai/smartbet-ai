@@ -83,6 +83,7 @@ class BookmakerOdds {
 class MatchOdds {
   final int fixtureId;
   final BookmakerOdds referenceMarket;
+  final List<BookmakerOdds> singleBookMarkets;
   final BestOdd bestHome;
   final BestOdd bestDraw;
   final BestOdd bestAway;
@@ -91,6 +92,7 @@ class MatchOdds {
   const MatchOdds({
     required this.fixtureId,
     required this.referenceMarket,
+    this.singleBookMarkets = const [],
     required this.bestHome,
     required this.bestDraw,
     required this.bestAway,
@@ -1007,6 +1009,7 @@ class OddsService {
           matchWinner = MatchOdds(
             fixtureId: fixtureId,
             referenceMarket: referenceMarket,
+            singleBookMarkets: List.unmodifiable(finalMarkets),
             bestHome: bestHome,
             bestDraw: bestDraw,
             bestAway: bestAway,

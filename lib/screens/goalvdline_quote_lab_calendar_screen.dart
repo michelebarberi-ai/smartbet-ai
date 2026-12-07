@@ -52,6 +52,7 @@ class _GoalVdLineQuoteLabCalendarScreenState
   final _done = <int>{};
   final _inputs = <int, GoalVdLineQuoteLabCachedInput>{};
   final _estimates = <int, QuoteLabEstimate>{};
+  final _failures = <int, String>{};
   int _progress = 0;
   int _total = 0;
 
@@ -74,7 +75,7 @@ class _GoalVdLineQuoteLabCalendarScreenState
     (_league == null || _competition(m) == _league)).toList();
 
   void _reset() {
-    _done.clear(); _inputs.clear(); _estimates.clear();
+    _done.clear(); _inputs.clear(); _estimates.clear(); _failures.clear();
     _progress = 0; _total = 0; _error = null;
   }
 
@@ -118,14 +119,17 @@ class _GoalVdLineQuoteLabCalendarScreenState
     setState(() { _busy = true; _error = null; _progress = 0; _total = pending.length; });
     final acquired = <GoalVdLineQuoteLabCachedInput>[];
     final completed = <int>{};
+    final failures = <int,String>{};
     try {
       final csv = await rootBundle.loadString(GoalVdLineQuoteLabStarter.asset);
       if (!mounted) return;
       for (final match in pending) {
         if (!mounted) return;
         if (!GoalVdLinePrematchEligibility.allows(match)) continue;
-        var input = GoalVdLineQuoteLabCachedInput.fromCache(match,
-          italianBookmakerOnly: _italian);
+        var input = GoalVdLineQuoteLabCachedInput.fromResearchMarket(
+          match: match, now: DateTime.now(),
+          market: OddsService.peekCachedFixtureOdds(fixtureId: match.fixtureId,
+            italianBookmakerOnly: _italian)?.matchWinner);
         if (input == null) {
           final market = await _odds.getFixtureMarketOdds(fixtureId: match.fixtureId,
             italianBookmakerOnly: _italian);
@@ -137,8 +141,11 @@ class _GoalVdLineQuoteLabCalendarScreenState
             setState(() => _error = 'Limite del feed raggiunto. Analisi parziale; nessun tentativo automatico.');
             break;
           }
-          input = GoalVdLineQuoteLabCachedInput.fromMarket(match: match,
-            market: market?.matchWinner?.referenceMarket, now: DateTime.now());
+          input = GoalVdLineQuoteLabCachedInput.fromResearchMarket(match: match,
+            market: market?.matchWinner, now: DateTime.now());
+          if (input == null) failures[match.fixtureId] =
+            GoalVdLineQuoteLabCachedInput.researchFailure(match: match,
+              market: market?.matchWinner, now: DateTime.now(), diagnostic: diagnostic);
         }
         if (input != null) acquired.add(input);
         completed.add(match.fixtureId);
@@ -148,6 +155,8 @@ class _GoalVdLineQuoteLabCalendarScreenState
       if (!mounted) return;
       setState(() {
         _done.addAll(completed);
+        _failures.addAll(failures);
+        for (final input in acquired) { _failures.remove(input.fixtureId); }
         for (final input in acquired) {
           _inputs[input.fixtureId] = input;
         }
@@ -197,8 +206,13 @@ class _GoalVdLineQuoteLabCalendarScreenState
         Text('Partite future: ${eligible.length} · esaminate: ${checked.length} · quote complete: $count'),
         FilledButton.icon(onPressed: _busy || remaining == 0 ? null : _runBatch,
           icon: const Icon(Icons.analytics_outlined),
-          label: Text('Analizza ${remaining < batchSize ? remaining : batchSize} partite')),
-        const Text('Blocchi fino a 20 partite per contenere le richieste API. Nessuna analisi dei motori sportivi.'),
+          label: Text(remaining == 0 ? 'Analisi completata' : 'Analizza ${remaining < batchSize ? remaining : batchSize} partite')),
+        if (!_busy && checked.any((m) => _failures.containsKey(m.fixtureId)))
+          OutlinedButton(onPressed: () {
+            setState(() { _done.removeAll(_failures.keys); _failures.clear(); });
+            _runBatch();
+          }, child: const Text('Riprova quote mancanti (rispetta la cache del feed)')),
+        const Text('Blocchi fino a 20 partite. Il feed pre-partita aggiorna indicativamente ogni 3 ore; per la ricerca accettiamo rilevazioni entro 4 ore. Non sono quote in tempo reale.'),
         if (_busy) ...[
           LinearProgressIndicator(value: _total > 0 ? _progress / _total : null),
           Text('Elaborazione in corso · $_progress/$_total'),
@@ -215,6 +229,7 @@ class _GoalVdLineQuoteLabCalendarScreenState
                 Text(_competition(match)),
                 if (_inputs[match.fixtureId] case final input?) ...[
                   Text(input.bookmaker),
+                  Text('Aggiornamento feed: ${input.updatedAt.toLocal().toString().substring(0,16)}'),
                   Text('Quote: ${input.odds.values.map((q) => q.toStringAsFixed(2)).join(' / ')}'),
                   if (_estimates[match.fixtureId] case final estimate?) ...[
                     Text('Implicite: ${_triple(estimate.baseline)}'),
@@ -222,7 +237,7 @@ class _GoalVdLineQuoteLabCalendarScreenState
                     Text(estimate.frequency == null ? 'Campione insufficiente' :
                       'Frequenze storiche: ${_triple(estimate.frequency!)}'),
                   ],
-                ] else const Text('Terna 1X2 completa e recente non disponibile'),
+                ] else Text(_failures[match.fixtureId] ?? 'Terna 1X2 non disponibile'),
               ]),
               trailing: _inputs.containsKey(match.fixtureId) ? const Icon(Icons.chevron_right) : null,
               onTap: _inputs[match.fixtureId] == null ? null : () =>
