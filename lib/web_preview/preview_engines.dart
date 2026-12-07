@@ -1,0 +1,89 @@
+import 'package:flutter/material.dart';
+import 'preview_research.dart';
+
+/// Synthetic display only; no actual models, no real forecasts.
+class PreviewEngineRow {
+  final String name;
+  final double? value;
+  const PreviewEngineRow(this.name,this.value);
+  bool get available=>value!=null&&value!.isFinite&&value!>=0&&value!<=1;
+}
+const previewEngineNames=['SmartBet AI','Diego AI','Simulatore AI','Meta AI'];
+const previewMarkets=['1','X','2','Over 1.5','Under 4.5','Gol'];
+List<PreviewEngineRow> previewEngineRows(String fixtureId,String market){
+  const cases=<String,Map<String,List<double?>>>{
+    'demo-a':{
+      '1':[.48,.42,.46,.45],'X':[.27,.30,.29,.29],'2':[.25,.28,.25,.26],
+      'Over 1.5':[.76,.70,.74,.73],'Under 4.5':[.89,.84,.86,.86],
+      'Gol':[.51,.64,.56,.57],
+    },
+    'demo-b':{'1':[.58,.55,null,null],'X':[.23,.25,null,null],
+      '2':[.19,.20,null,null],'Over 1.5':[.72,null,null,null]},
+    'demo-d':{'1':[.34,.33,.32,.33],'X':[.27,.30,.29,.29],
+      '2':[.39,.37,.39,.38]},
+  };
+  final values=cases[fixtureId]?[market];
+  return List.unmodifiable(List.generate(previewEngineNames.length,(i)=>
+    PreviewEngineRow(previewEngineNames[i],values==null?null:values[i])));
+}
+/// Spread excludes the aggregator and never imputes missing values.
+double? previewSpread(List<PreviewEngineRow> rows){
+  final values=rows.where((r)=>r.name!='Meta AI'&&r.available).map((r)=>r.value!).toList()..sort();
+  return values.length<2?null:values.last-values.first;
+}
+
+class PreviewEngineComparison extends StatefulWidget {
+  final PreviewFixture? initial;
+  const PreviewEngineComparison({super.key,this.initial});
+  @override
+  State<PreviewEngineComparison> createState()=>_PreviewEngineComparisonState();
+}
+class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
+  late PreviewFixture _fixture;
+  String _market='1';
+  @override
+  void initState(){super.initState();_fixture=widget.initial??previewFixtures.first;}
+  String _pct(double p)=>'${(p*100).toStringAsFixed(1)}%';
+  @override
+  Widget build(BuildContext context){
+    final rows=previewEngineRows(_fixture.id,_market);
+    final coverage=rows.where((r)=>r.name!='Meta AI'&&r.available).length;
+    final spread=previewSpread(rows);
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Confronto motori AI',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+      const Text('Valori inventati per verificare la grafica. I quattro motori reali non sono collegati.'),
+      const SizedBox(height:12),
+      DropdownButton<String>(key:const Key('web-engine-fixture'),isExpanded:true,value:_fixture.id,
+        items:[for(final f in previewFixtures)DropdownMenuItem(value:f.id,child:Text(f.label,overflow:TextOverflow.ellipsis))],
+        onChanged:(v){if(v!=null)setState(()=>_fixture=previewFixtures.firstWhere((f)=>f.id==v));}),
+      Wrap(spacing:8,runSpacing:4,children:[
+        for(final market in previewMarkets)ChoiceChip(label:Text(market),selected:_market==market,
+          onSelected:(_)=>setState(()=>_market=market)),
+      ]),
+      const SizedBox(height:16),
+      LayoutBuilder(builder:(context,c){
+        final columns=c.maxWidth>=620?2:1;
+        final width=(c.maxWidth-12*(columns-1))/columns;
+        return Wrap(spacing:12,runSpacing:12,children:[
+          for(final row in rows)SizedBox(width:width,child:Card(child:Padding(
+            padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(row.name,style:const TextStyle(fontWeight:FontWeight.bold)),
+              Text(row.available?_pct(row.value!):'N/D',style:const TextStyle(fontSize:28)),
+              if(row.available)LinearProgressIndicator(value:row.value,color:const Color(0xFF34D399)),
+              Text(row.name=='Meta AI'?'Aggregatore · non indipendente':row.available?'Stima dimostrativa':'Dato non disponibile'),
+            ])))),
+        ]);
+      }),
+      const SizedBox(height:16),
+      Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Copertura e divergenza',style:TextStyle(fontWeight:FontWeight.bold)),
+        Text('Motori di base disponibili: $coverage/3'),
+        Text(spread==null?'Scostamento non calcolabile':'Scostamento massimo demo: ${(spread*100).toStringAsFixed(1)} pp'),
+        const Text('L’accordo non dimostra l’accuratezza. Nessun dato mancante viene sostituito.'),
+        const Text('Validazione storica: N/D · Nessuna selezione ufficiale'),
+      ]))),
+      const SizedBox(height:8),
+      const Text('Quote Lab resta uno studio indipendente: non partecipa al confronto o all’aggregazione dei motori.'),
+    ]);
+  }
+}

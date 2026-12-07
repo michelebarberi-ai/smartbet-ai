@@ -16,3 +16,6 @@ W02 passed (47815545253). Separate minimal Flutter package omits mobile assets, 
 
 ## W04 — interactive synthetic calendar and research UI
 W03 passed 47818883262. W04 adds explicitly fictional teams and data, day/competition/text filters, calendar-to-detail navigation, normalized market probabilities, illustrative historical counts with minimum sample/day gate, missing-data state and empty prospective metrics. No real data, prediction, API, persisted records or betting execution. Tests for navigation, filtering and missing/insufficient evidence. Remote identity and licensing gates remain open. No deployment or cost.
+
+## W05 — four-engine comparison interface (synthetic only)
+W04 corrected and passed 47819703108. W05 displays four cards with six illustrative markets, fixture selection, constituent coverage and spread excluding Meta, explicit missing values and no implied historical performance. Quote Lab remains independent. All values are invented for layout tests, not actual forecasts. Production engine integration, network identity, data licensing and safe backend access remain open. No deployment, no cost, no mobile code changes.

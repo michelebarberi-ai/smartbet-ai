@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'preview_research.dart';
+import 'preview_engines.dart';
 
 const _night=Color(0xFF0B1929);
 const _panel=Color(0xFF152C40);
@@ -66,7 +67,7 @@ class _PreviewShellState extends State<_PreviewShell>{
                 0=>_dashboard(),
                 1=>_calendar(),
                 2=>_quoteLab(),
-                3=>_engines(),
+                3=>PreviewEngineComparison(initial:_selectedFixture),
                 4=>_info('Archivio personale','Nessun dato registrato. La sincronizzazione con iPhone richiede un account protetto e un archivio separato.',Icons.history),
                 _=>_info('Accesso e privacy','Questa anteprima è isolata. Prima di ospitarla con dati reali saranno necessari autenticazione, autorizzazioni e controllo delle richieste API.',Icons.lock_outline),
               },
@@ -93,10 +94,10 @@ class _PreviewShellState extends State<_PreviewShell>{
     _selectedFixture=fixture;_section=2;
   }));
   Widget _engines()=>_tiles([
-    _tile('SmartBet AI','1° motore','Modulo previsto',Icons.psychology_outlined),
-    _tile('Diego AI','2° motore','Modulo previsto',Icons.psychology_outlined),
-    _tile('Simulatore AI','3° motore','Modulo previsto',Icons.memory),
-    _tile('Meta AI','4° motore','Modulo previsto',Icons.hub_outlined),
+    _tile('SmartBet AI','1° motore','Modulo previsto',Icons.psychology_outlined,onTap:()=>_select(3)),
+    _tile('Diego AI','2° motore','Modulo previsto',Icons.psychology_outlined,onTap:()=>_select(3)),
+    _tile('Simulatore AI','3° motore','Modulo previsto',Icons.memory,onTap:()=>_select(3)),
+    _tile('Meta AI','4° motore','Modulo previsto',Icons.hub_outlined,onTap:()=>_select(3)),
   ]);
   Widget _quoteLab()=>PreviewQuoteStudy(initial:_selectedFixture);
   Widget _tiles(List<Widget> children)=>LayoutBuilder(builder:(context,c){

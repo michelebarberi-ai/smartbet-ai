@@ -2,8 +2,42 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartbet_ai_new/web_preview/goalvdline_web_preview.dart';
 import 'package:smartbet_ai_new/web_preview/preview_research.dart';
+import 'package:smartbet_ai_new/web_preview/preview_engines.dart';
 
 void main(){
+  test('W05 spread excludes Meta and preserves unavailable values',(){
+    final rows=previewEngineRows('demo-a','1');
+    expect(rows.length,4);
+    expect(previewSpread(rows),closeTo(.06,1e-12));
+    expect(previewSpread([...rows.take(3),const PreviewEngineRow('Meta AI',.99)]),closeTo(.06,1e-12));
+    final partial=previewEngineRows('demo-b','1');
+    expect(partial.where((r)=>r.available).length,2);
+    expect(previewSpread(partial),closeTo(.03,1e-12));
+    expect(previewSpread(previewEngineRows('demo-b','Over 1.5')),isNull);
+    expect(previewEngineRows('demo-c','1').every((r)=>!r.available),isTrue);
+  });
+  testWidgets('W05 engine comparison switches market without real data',(tester)async{
+    tester.view.physicalSize=const Size(1280,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const GoalVdLineWebPreview());
+    await tester.tap(find.descendant(of:find.byType(NavigationRail),matching:find.text('Motori AI')));
+    await tester.pumpAndSettle();
+    expect(find.text('Confronto motori AI'),findsOneWidget);
+    expect(find.text('Motori di base disponibili: 3/3'),findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip,'Gol'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scostamento massimo demo: 13.0 pp'),findsOneWidget);
+    await tester.tap(find.byKey(const Key('web-engine-fixture')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Città Nord – Valle Sud').last);
+    await tester.pumpAndSettle();
+    expect(find.text('N/D'),findsNWidgets(4));
+    expect(find.text('Scostamento non calcolabile'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   test('W04 demo normalization and missing/insufficient evidence',(){
     final first=previewFixtures.first;
     expect(first.baseline!.reduce((a,b)=>a+b),closeTo(1,1e-12));
