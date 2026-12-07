@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../widgets/add_to_personal_coupon_button.dart';
+import '../widgets/goalvdline_three_brains_expansion.dart';
+import '../widgets/goalvdline_quote_lab_link.dart';
 import '../services/goalvdline_prematch_eligibility.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -1139,12 +1141,24 @@ class _AnalysisDetailScreenState extends State<AnalysisDetailScreen> {
   Widget build(BuildContext context) {
     final match = widget.match;
     final result = widget.result;
+    final comparison = widget.engineComparison;
+    final verified = result.hasVerifiedSportsAudit && !result.hasSportsAuditVeto &&
+        comparison != null && comparison.smartBetMarket != 'N/D' &&
+        comparison.smartBetProbability != null;
+    final market = verified ? comparison.smartBetMarket :
+        (comparison?.statisticalSmartBetMarket ?? result.prediction);
+    final probability = verified ? comparison.smartBetProbability :
+        comparison?.statisticalSmartBetProbability;
+    final dual = DualEngineAnalysis(smartBet: result, diego: widget.diegoAnalysis,
+      comparison: comparison ?? const DualEngineComparison(
+        status: DualEngineAgreement.unavailable, smartBetMarket: 'N/D',
+        diegoMarket: 'N/D'));
 
     return Scaffold(
       backgroundColor: const Color(0xFF111827),
       appBar: AppBar(
         backgroundColor: const Color(0xFF111827),
-        title: const Text('SmartBet + DiegoAI'),
+        title: const Text('Analisi partita GoalVdLine'),
       ),
       body: AnimatedBuilder(
         animation: _bankroll,
@@ -1231,16 +1245,23 @@ class _AnalysisDetailScreenState extends State<AnalysisDetailScreen> {
                 const SizedBox(height: 16),
               ],
 
-              if (widget.engineComparison != null) ...[
-                _engineComparisonSection(widget.engineComparison!),
-                const SizedBox(height: 16),
-              ],
+              GoalVdLineThreeBrainsExpansion(
+                fixtureId: match.fixtureId, match: match,
+                smartBet: result, dual: dual, selectedMarket: market,
+                selectedProbability: probability == null ? null : (probability * 100).round(),
+                selectionVerified: verified,
+                initiallyExpanded: true,
+                auditDetails: comparison == null ? null : _engineComparisonSection(comparison),
+              ),
+              const SizedBox(height: 16),
+              GoalVdLineQuoteLabLink(match: match, italianBookmakerOnly: false),
+              const SizedBox(height: 16),
 
               // =================================================
               // QUOTE GOL
               // =================================================
               _sectionCard(
-                title: 'QUOTE GOL',
+                title: 'PROBABILITÀ MERCATI GOL',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

@@ -19,6 +19,8 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
   final int? selectedProbability;
   final Widget? auditDetails;
   final MatchModel? match;
+  final bool selectionVerified;
+  final bool initiallyExpanded;
 
   const GoalVdLineThreeBrainsExpansion({
     super.key,
@@ -29,6 +31,8 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
     this.selectedProbability,
     this.auditDetails,
     this.match,
+    this.selectionVerified = true,
+    this.initiallyExpanded = false,
   });
 
   @override
@@ -38,8 +42,14 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
 
 class _GoalVdLineThreeBrainsExpansionState
     extends State<GoalVdLineThreeBrainsExpansion> {
-  bool _expanded = false;
+  late bool _expanded;
   String? _comparisonMarket;
+
+  @override
+  void initState() {
+    super.initState();
+    _expanded = widget.initiallyExpanded;
+  }
 
   String _pct(double value) =>
       '${(value * 100).toStringAsFixed(1).replaceAll('.', ',')}%';
@@ -226,7 +236,9 @@ class _GoalVdLineThreeBrainsExpansionState
         children: [
           _engineCard(
             engine: 1, name: '1° SmartBet AI', color: Colors.greenAccent,
-            summary: smartValid ? 'Selezione ufficiale · ${_market(selected)}' : 'Dati insufficienti',
+            summary: !smartValid ? 'Dati insufficienti' : widget.selectionVerified
+                ? 'Selezione ufficiale · ${_market(selected)}'
+                : 'Stima sportiva non verificata · ${_market(selected)}',
             detail: smartValid && smartProbability != null ? '$smartProbability%' : 'N/D',
             markets: smartMarkets,
             details: [_note('Catalogo statistico di base: può differire dalla selezione ufficiale adattata.')],
@@ -297,7 +309,9 @@ class _GoalVdLineThreeBrainsExpansionState
           _readout('Meta', meta == null ? 'N/D' : _pct(meta.probability)),
           if (comparisonMarket == selected && smartProbability != null &&
               (smartSame == null || (smartSame * 100 - smartProbability).abs() > 0.5))
-            _note('Selezione ufficiale SmartBet: $smartProbability% · distinta dalla distribuzione di base.'),
+            _note(widget.selectionVerified
+              ? 'Selezione ufficiale SmartBet: $smartProbability% · distinta dalla distribuzione di base.'
+              : 'Stima sportiva SmartBet non verificata: $smartProbability% · distinta dalla distribuzione di base.'),
           if (meta != null)
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
@@ -336,7 +350,7 @@ class _GoalVdLineThreeBrainsExpansionState
     clipBehavior: Clip.antiAlias,
     child: ExpansionTile(
       key: Key('b63-three-brains-tile-${widget.fixtureId}'),
-      initiallyExpanded: false,
+      initiallyExpanded: widget.initiallyExpanded,
       onExpansionChanged: (value) => setState(() => _expanded = value),
       tilePadding: const EdgeInsets.symmetric(horizontal: 12),
       childrenPadding: EdgeInsets.zero,
