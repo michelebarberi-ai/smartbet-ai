@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/match_model.dart';
 import 'smartbet_analysis_history_store.dart';
 import 'smartbet_analysis_market_settlement.dart';
+import 'smartbet_market_probability_service.dart';
 
 /// Separate research archive: never write native probabilities into official
 /// selections or the central outbox. First observation wins per engine and market.
@@ -22,8 +23,12 @@ class GoalVdLineNativeForecast {
     league.trim().isNotEmpty && provenance.trim().isNotEmpty &&
     recordedAt.isBefore(kickoff) && probability.isFinite &&
     probability>=0 && probability<=1 &&
-    const {'1','X','2','1X','X2','12','GOAL','NO GOAL',
-      'OVER 1.5','UNDER 1.5','OVER 2.5','UNDER 2.5'}.contains(market);
+    (const {'1','X','2','1X','X2','12','GOAL','NO GOAL',
+      'OVER 1.5','UNDER 1.5','OVER 2.5','UNDER 2.5'}.contains(market) ||
+      (provenance.startsWith('B86_EXT_') &&
+       SmartBetMarketProbabilityService.extendedMarkets.contains(market) &&
+       SmartBetAnalysisMarketSettlement.evaluate(market:market,homeGoals:0,awayGoals:0)
+         != SmartBetAnalysisSettlement.unsupported));
   Map<String,dynamic> toJson()=>{'schema':schema,'engine':engine.name,
     'fixture':fixtureId,'country':country,'league':league,'market':market,
     'provenance':provenance,'kickoff':kickoff.toUtc().toIso8601String(),

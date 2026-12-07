@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smartbet_ai_new/models/analysis_result.dart';
 import 'package:smartbet_ai_new/models/match_model.dart';
 import 'package:smartbet_ai_new/services/diego_ai_service.dart';
+import 'package:smartbet_ai_new/services/diego_ai_market_probability_service.dart';
 import 'package:smartbet_ai_new/services/dual_engine_analysis_service.dart';
 import 'package:smartbet_ai_new/services/goalvdline_central_learning_outbox.dart';
 import 'package:smartbet_ai_new/services/goalvdline_four_engine_study.dart';
@@ -38,6 +39,11 @@ class _NativeDiego implements DiegoAiAnalysis {
   double get expectedAwayGoals => 1.0;
   @override
   int get dataConfidence => 75;
+  @override
+  List<DiegoAiMarketProbability> get markets => const [
+    DiegoAiMarketProbability(market: 'UNDER 4.5', probability: 0.75),
+    DiegoAiMarketProbability(market: 'OVER 4.5', probability: 0.25),
+  ];
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       super.noSuchMethod(invocation);
@@ -76,21 +82,28 @@ void main() {
       source:SmartBetAnalysisSource.analysis,recordedAt:first);
     final study=GoalVdLineNativeForecastStudy.instance;
     final initial=await study.read();
-    expect(initial,hasLength(24));
+    final original=initial.where((r)=>!r.provenance.startsWith('B86_EXT_')).toList();
+    expect(original,hasLength(24));
+    final extended=initial.where((r)=>r.provenance.startsWith('B86_EXT_')).toList();
+    expect(extended, isNotEmpty);
+    expect(extended.where((r)=>r.market=='UNDER 4.5').map((r)=>r.engine).toSet(),
+      {SmartBetAnalysisEngine.smartBet, SmartBetAnalysisEngine.simulator});
     expect(initial.every((r)=>r.engine==SmartBetAnalysisEngine.smartBet ||
       r.engine==SmartBetAnalysisEngine.simulator),isTrue);
     await service.registerSelection(match:fixture,smartBet:smart,
       source:SmartBetAnalysisSource.analysis,
       recordedAt:first.add(const Duration(hours:1)));
     final later=await study.read();
-    expect(later,hasLength(24));
+    expect(later,hasLength(initial.length));
+    expect(later.where((r)=>!r.provenance.startsWith('B86_EXT_')),hasLength(24));
+    expect(later.map((r)=>r.key).toSet(),initial.map((r)=>r.key).toSet());
     expect(later.every((r)=>r.recordedAt==first),isTrue);
     final known=DateTime.utc(2026,11,21);
     await store.registerActualResult(fixtureId:fixture.fixtureId,
       homeGoals:2,awayGoals:1,updatedAt:known);
     expect(study.evaluate(forecasts:later,outcomes:store.records,asOf:known),isEmpty);
     expect(study.evaluate(forecasts:later,outcomes:store.records,
-      asOf:known.add(const Duration(seconds:1))),hasLength(24));
+      asOf:known.add(const Duration(seconds:1))),hasLength(initial.length));
   });
 
   test('B67: registration captures fourth AI even without bookmaker pick',
@@ -139,9 +152,18 @@ void main() {
 
     final individual=GoalVdLineNativeForecastStudy.instance;
     final native=await individual.read();
-    expect(native,hasLength(48));
-    expect(native.where((r)=>r.engine==SmartBetAnalysisEngine.smartBet),hasLength(12));
-    expect(native.where((r)=>r.engine==SmartBetAnalysisEngine.diego),hasLength(12));
+    final original=native.where((r)=>!r.provenance.startsWith('B86_EXT_')).toList();
+    expect(original,hasLength(48));
+    expect(original.where((r)=>r.engine==SmartBetAnalysisEngine.smartBet),hasLength(12));
+    expect(original.where((r)=>r.engine==SmartBetAnalysisEngine.diego),hasLength(12));
+    final extended=native.where((r)=>r.provenance.startsWith('B86_EXT_')).toList();
+    final under=extended.where((r)=>r.market=='UNDER 4.5').toList();
+    expect(under,hasLength(4));
+    expect(under.map((r)=>r.engine).toSet(),{
+      SmartBetAnalysisEngine.smartBet,SmartBetAnalysisEngine.diego,
+      SmartBetAnalysisEngine.simulator,SmartBetAnalysisEngine.metaAi});
+    expect(under.every((r)=>r.valid),isTrue);
+    expect(under.singleWhere((r)=>r.engine==SmartBetAnalysisEngine.diego).probability,0.75);
     expect(individual.evaluate(forecasts:native,outcomes:store.records,
       asOf:DateTime.utc(2026,11,21)),isEmpty);
     final study = GoalVdLineFourEngineStudy.instance;
@@ -157,7 +179,7 @@ void main() {
       asOf: asOf);
     expect(report, hasLength(12));
     expect(individual.evaluate(forecasts:native,outcomes:store.records,
-      asOf:asOf.add(const Duration(seconds:1))),hasLength(48));
+      asOf:asOf.add(const Duration(seconds:1))),hasLength(native.length));
     expect(report.every((s) => s.fixtures == 1 && s.brier.length == 4 &&
       !s.researchSample), isTrue);
     expect(study.evaluate(snapshots: snapshots, outcomes: store.records,

@@ -4,6 +4,7 @@ import 'diego_ai_service.dart';
 import 'goalvdline_third_brain_service.dart';
 import 'smartbet_analysis_history_store.dart';
 import 'smartbet_analysis_market_settlement.dart';
+import 'smartbet_market_probability_service.dart';
 import 'smartbet_market_ease_index_service.dart';
 import 'goalvdline_four_engine_study.dart';
 import 'package:flutter/foundation.dart';
@@ -79,6 +80,56 @@ class GoalVdLineFourthBrainService {
   static const expandedMarkets = <String>[
     ...markets, '1X', 'X2', '12', 'OVER 1.5', 'UNDER 1.5',
   ];
+
+  // B86: extended comparison catalogue, kept separate from historical
+  // B85 registration until the expanded forecasts have prospective evidence.
+  static const comparisonMarkets = <String>[
+    ...expandedMarkets,
+    ...SmartBetMarketProbabilityService.extendedMarkets,
+  ];
+
+  static bool _settleable(String market) =>
+      SmartBetAnalysisMarketSettlement.evaluate(
+        market: market, homeGoals: 0, awayGoals: 0) !=
+        SmartBetAnalysisSettlement.unsupported;
+
+  static Map<String, double> smartBetComparisonMarkets(AnalysisResult analysis) {
+    final result = Map<String, double>.of(smartBetMarkets(analysis, expanded: true));
+    final h = analysis.expectedHomeGoals, a = analysis.expectedAwayGoals;
+    if (analysis.smartScore <= 0 || !h.isFinite || !a.isFinite ||
+        h <= 0 || a <= 0 || h > 12 || a > 12) return result;
+    for (final market in SmartBetMarketProbabilityService.extendedMarkets) {
+      if (!_settleable(market)) continue;
+      final p = SmartBetMarketProbabilityService.probabilityFor(analysis, market) / 100.0;
+      if (_valid(p)) result.putIfAbsent(market, () => p);
+    }
+    return result;
+  }
+
+  static Map<String, double> diegoComparisonMarkets(DiegoAiAnalysis analysis) {
+    final result = Map<String, double>.of(diegoMarkets(analysis, expanded: true));
+    final h = analysis.expectedHomeGoals, a = analysis.expectedAwayGoals;
+    if (!h.isFinite || !a.isFinite || h <= 0 || a <= 0 || h > 12 || a > 12) {
+      return result;
+    }
+    for (final item in analysis.markets) {
+      final market = normalizeAnalysisMarket(item.market);
+      final p = item.probability;
+      if (_valid(p)) result.putIfAbsent(market, () => p);
+    }
+    return result;
+  }
+
+  static Map<String, double> simulatorComparisonMarkets(GoalVdLineThirdBrainReport? report) {
+    if (report == null) return {};
+    return {
+      for (final item in report.markets)
+        if (_valid(item.probability))
+          (item.market == 'HOME SCORES' ? 'CASA SEGNA' :
+            item.market == 'AWAY SCORES' ? 'OSPITE SEGNA' :
+            normalizeAnalysisMarket(item.market)): item.probability,
+    };
+  }
 
   static void _addDoubleChance(Map<String, double> result, List<double> triple) {
     if (!_fullDistribution(triple)) return;
@@ -181,6 +232,7 @@ class GoalVdLineFourthBrainService {
     Map<String, double> simulator = const {},
     String? simulatorInputSource,
     bool expanded = false,
+    bool nativeComparison = false,
     Iterable<SmartBetAnalysisRecord> historicalRecords =
         const <SmartBetAnalysisRecord>[],
   }) {
@@ -213,7 +265,9 @@ class GoalVdLineFourthBrainService {
             records: history, asOf: clock);
 
     final results = <GoalVdLineFourthBrainForecast>[];
-    for (final market in expanded ? expandedMarkets : markets) {
+    for (final market in nativeComparison ? comparisonMarkets :
+        (expanded ? expandedMarkets : markets)) {
+      if (nativeComparison && !_settleable(market)) continue;
       final smartP = smartBet[market], diegoP = diego[market];
       if (!_valid(smartP) || !_valid(diegoP)) continue;
 
@@ -221,7 +275,7 @@ class GoalVdLineFourthBrainService {
       // BOTH engines have sufficient historical data for the same segment.
       double smartParentWeight = 0.5;
       var qualified = false;
-      if (evidence != null) {
+      if (evidence != null && (!nativeComparison || expandedMarkets.contains(market))) {
         double? scoreFor(SmartBetAnalysisEngine engine) {
           for (final entry in evidence.entries) {
             final segment = entry.evidence;

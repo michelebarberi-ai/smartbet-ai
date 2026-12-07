@@ -14,6 +14,7 @@ import 'smartbet_simulation_shadow_store.dart';
 import 'goalvdline_central_learning_outbox.dart';
 import 'smartbet_third_brain_capture_service.dart';
 import 'goalvdline_fourth_brain_service.dart';
+import 'goalvdline_third_brain_service.dart';
 import 'goalvdline_native_forecast_study.dart';
 import 'goalvdline_quote_lab_local_archive.dart';
 
@@ -222,6 +223,54 @@ class SmartBetAnalysisRegistrationService {
         });
     } catch(error) {
       debugPrint('B85 native research unavailable: $error');
+    }
+
+    // B86: record genuinely new full-time markets before kickoff using the
+    // same input adapters as the UI. Separate provenance; no official history
+    // or central outbox mutation and no calibrated selection promotion.
+    try {
+      final kickoff = DateTime.tryParse(match.date);
+      final status = match.statusShort.trim().toUpperCase();
+      if (kickoff != null && nativeClock.isBefore(kickoff) &&
+          (status.isEmpty || status == 'NS')) {
+        final diego = nativeDiego?.match.fixtureId == match.fixtureId ? nativeDiego : null;
+        final simulation = const GoalVdLineThirdBrainService().evaluate(
+          smartBet: smartBet, diego: diego);
+        final a = GoalVdLineFourthBrainService.smartBetComparisonMarkets(smartBet);
+        final b = diego == null ? <String,double>{} :
+          GoalVdLineFourthBrainService.diegoComparisonMarkets(diego);
+        final c = GoalVdLineFourthBrainService.simulatorComparisonMarkets(simulation);
+        final origin = simulation == null ? null :
+          simulation.sharesDiegoInputs ? 'diego' : 'smartBet';
+        final report = const GoalVdLineFourthBrainService().evaluate(
+          fixtureId: match.fixtureId,country: match.country,league: match.league,
+          kickoffAt: kickoff,asOf: nativeClock,smartBet: a,diego: b,simulator: c,
+          simulatorInputSource: origin,nativeComparison: true,expanded: true);
+        Map<String,double> extended(Map<String,double> values) => {
+          for (final entry in values.entries)
+            if (GoalVdLineFourthBrainService.comparisonMarkets.contains(entry.key) &&
+                !GoalVdLineFourthBrainService.expandedMarkets.contains(entry.key))
+              entry.key:entry.value,
+        };
+        await GoalVdLineNativeForecastStudy.instance.capture(
+          match:match,recordedAt:nativeClock,
+          distributions:{
+            SmartBetAnalysisEngine.smartBet:extended(a),
+            SmartBetAnalysisEngine.diego:extended(b),
+            SmartBetAnalysisEngine.simulator:extended(c),
+            SmartBetAnalysisEngine.metaAi:extended({
+              for(final f in report.forecasts) f.market:f.probability,
+            }),
+          },
+          provenance:{
+            SmartBetAnalysisEngine.smartBet:'B86_EXT_SMARTBET_V1',
+            SmartBetAnalysisEngine.diego:'B86_EXT_DIEGO_V1',
+            SmartBetAnalysisEngine.simulator:'B86_EXT_SIM_${origin??'NONE'}_V1',
+            SmartBetAnalysisEngine.metaAi:'B86_EXT_META_${origin??'NONE'}_V1',
+          });
+      }
+    } catch(error) {
+      debugPrint('B86 extended native research unavailable: $error');
     }
 
     if (comparison == null || !hasDiegoChoice) return;

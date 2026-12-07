@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../widgets/add_to_personal_coupon_button.dart';
+import '../widgets/goalvdline_three_brains_expansion.dart';
+import '../widgets/goalvdline_quote_lab_link.dart';
 import '../services/goalvdline_prematch_eligibility.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -1018,7 +1020,7 @@ class _AnalysisDetailScreenState extends State<AnalysisDetailScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Prediction Confidence: ${analysis.predictionConfidence}/100',
+                  'Confidenza previsione: ${analysis.predictionConfidence}/100',
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
@@ -1026,7 +1028,7 @@ class _AnalysisDetailScreenState extends State<AnalysisDetailScreen> {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  'Data Confidence: ${analysis.dataConfidence}/100',
+                  'Qualità dei dati: ${analysis.dataConfidence}/100',
                   style: const TextStyle(color: Colors.white70),
                 ),
                 const SizedBox(height: 5),
@@ -1139,12 +1141,24 @@ class _AnalysisDetailScreenState extends State<AnalysisDetailScreen> {
   Widget build(BuildContext context) {
     final match = widget.match;
     final result = widget.result;
+    final comparison = widget.engineComparison;
+    final verified = result.hasVerifiedSportsAudit && !result.hasSportsAuditVeto &&
+        comparison != null && comparison.smartBetMarket != 'N/D' &&
+        comparison.smartBetProbability != null;
+    final market = verified ? comparison.smartBetMarket :
+        (comparison?.statisticalSmartBetMarket ?? result.prediction);
+    final probability = verified ? comparison.smartBetProbability :
+        comparison?.statisticalSmartBetProbability;
+    final dual = DualEngineAnalysis(smartBet: result, diego: widget.diegoAnalysis,
+      comparison: comparison ?? const DualEngineComparison(
+        status: DualEngineAgreement.unavailable, smartBetMarket: 'N/D',
+        diegoMarket: 'N/D'));
 
     return Scaffold(
       backgroundColor: const Color(0xFF111827),
       appBar: AppBar(
         backgroundColor: const Color(0xFF111827),
-        title: const Text('SmartBet + DiegoAI'),
+        title: const Text('Analisi partita GoalVdLine'),
       ),
       body: AnimatedBuilder(
         animation: _bankroll,
@@ -1186,11 +1200,44 @@ class _AnalysisDetailScreenState extends State<AnalysisDetailScreen> {
 
               const SizedBox(height: 20),
 
+              if (!result.hasVerifiedSportsAudit || result.hasSportsAuditVeto) ...[
+                _sectionCard(
+                  title: 'STATO VERIFICA SPORTIVA',
+                  child: Text(
+                    result.hasSportsAuditVeto
+                      ? 'Auditor: selezione non approvata. Le stime non sono una selezione verificata.'
+                      : 'Analisi non verificata dal backend. Le stime restano preliminari.',
+                    style: const TextStyle(color: Colors.orangeAccent),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              GoalVdLineThreeBrainsExpansion(
+                fixtureId: match.fixtureId, match: match,
+                smartBet: result, dual: dual, selectedMarket: market,
+                selectedProbability: probability == null ? null : (probability * 100).round(),
+                selectionVerified: verified,
+                initiallyExpanded: true,
+                auditDetails: comparison == null ? null : _engineComparisonSection(comparison),
+              ),
+              const SizedBox(height: 16),
+              GoalVdLineQuoteLabLink(match: match, italianBookmakerOnly: false),
+              const SizedBox(height: 16),
+
+              Card(
+                color: const Color(0xFF1F2937),
+                child: ExpansionTile(
+                  key: const Key('b86-detailed-native-engines'),
+                  title: const Text('Dettagli SmartBet e Diego',
+                    style: TextStyle(color: Colors.white)),
+                  subtitle: const Text('Distribuzioni 1X2 e qualità dei dati',
+                    style: TextStyle(color: Colors.white60)),
+                  children: [
               // =================================================
               // PRONOSTICO
               // =================================================
               _sectionCard(
-                title: 'SMARTBET AI • PRONOSTICO',
+                title: 'SMARTBET AI • STIMA 1X2',
                 child: Column(
                   children: [
                     Text(
@@ -1230,17 +1277,16 @@ class _AnalysisDetailScreenState extends State<AnalysisDetailScreen> {
                 _diegoAiUnavailableSection(),
                 const SizedBox(height: 16),
               ],
-
-              if (widget.engineComparison != null) ...[
-                _engineComparisonSection(widget.engineComparison!),
-                const SizedBox(height: 16),
-              ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
 
               // =================================================
               // QUOTE GOL
               // =================================================
               _sectionCard(
-                title: 'QUOTE GOL',
+                title: 'PROBABILITÀ MERCATI GOL',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1484,8 +1530,11 @@ class _AnalysisDetailScreenState extends State<AnalysisDetailScreen> {
               // ANALISI AI STRUTTURATA
               // =================================================
               if (GoalVdLinePrematchEligibility.allows(match) && result.smartScore > 0) ...[
-                _sectionCard(title: 'SALVA MERCATI NELLA MIA SCHEDINA',
-                  child: Column(children: [
+                Card(color: const Color(0xFF1F2937), child: ExpansionTile(
+                  key: const Key('b86-save-market-list'),
+                  title: const Text('Salva mercati nella mia schedina',
+                    style: TextStyle(color: Colors.white)),
+                  children: [
                     for (final option in _registerMarkets)
                       if (option.probability >= 0 && option.probability <= 100)
                         Row(children: [

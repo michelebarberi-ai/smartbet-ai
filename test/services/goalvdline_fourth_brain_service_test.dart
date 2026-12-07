@@ -4,6 +4,7 @@ import 'package:smartbet_ai_new/models/analysis_result.dart';
 import 'package:smartbet_ai_new/models/match_model.dart';
 import 'package:smartbet_ai_new/services/diego_ai_service.dart';
 import 'package:smartbet_ai_new/services/goalvdline_fourth_brain_service.dart';
+import 'package:smartbet_ai_new/services/goalvdline_native_forecast_study.dart';
 import 'package:smartbet_ai_new/services/smartbet_analysis_history_store.dart';
 
 const brain = GoalVdLineFourthBrainService();
@@ -110,6 +111,46 @@ SmartBetAnalysisRecord historyRecord({
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('B86 extended research is prospective, versioned and first observation wins', () async {
+    final study = GoalVdLineNativeForecastStudy();
+    final engine = SmartBetAnalysisEngine.smartBet;
+    Future<void> save(DateTime at, double p, String provenance) => study.capture(
+      match: fixture(), recordedAt: at,
+      distributions: {engine: {'UNDER 4.5': p, 'CASA SEGNA PRIMA': 0.6}},
+      provenance: {engine: provenance});
+    await save(now, 0.8, 'B85_SMARTBET_NATIVE');
+    expect(await study.read(), isEmpty);
+    await save(now, 0.8, 'B86_EXT_SMARTBET_V1');
+    await save(now.add(const Duration(hours: 1)), 0.9, 'B86_EXT_SMARTBET_V1');
+    await save(kickoff, 0.7, 'B86_EXT_SMARTBET_V1');
+    final rows = await study.read();
+    expect(rows, hasLength(1));
+    expect(rows.single.market, 'UNDER 4.5');
+    expect(rows.single.probability, 0.8);
+    expect(rows.single.provenance, 'B86_EXT_SMARTBET_V1');
+  });
+
+  test('B86: native comparison includes genuine extended full-time markets', () {
+    final catalog = GoalVdLineFourthBrainService.smartBetComparisonMarkets(smart());
+    final under = catalog['UNDER 4.5']!;
+    expect(under, greaterThan(0));
+    expect(under + catalog['OVER 4.5']!, closeTo(1, 0.02));
+    expect(catalog.containsKey('CASA SEGNA PRIMA'), isFalse);
+    expect(GoalVdLineFourthBrainService.smartBetComparisonMarkets(smart(score: 0)), isEmpty);
+    final report = brain.evaluate(fixtureId: 200, country: 'Italy', league: 'Serie A',
+      kickoffAt: kickoff, asOf: now, expanded: true, nativeComparison: true,
+      smartBet: catalog, diego: const {'UNDER 4.5': 0.75},
+      simulator: const {'UNDER 4.5': 0.80}, simulatorInputSource: 'smartBet');
+    final forecast = report.forecasts.single;
+    expect(forecast.market, 'UNDER 4.5');
+    expect(forecast.probability, closeTo(under * 0.375 + 0.75 * 0.5 + 0.80 * 0.125, 1e-10));
+    expect(forecast.evidenceQualified, isFalse);
+    expect(forecast.allowedForLiveSelection, isFalse);
+    expect(brain.evaluate(fixtureId: 200, country: 'Italy', league: 'Serie A',
+      kickoffAt: kickoff, asOf: now, expanded: true, nativeComparison: true,
+      smartBet: catalog, diego: const {'CASA SEGNA PRIMA': 0.5}).forecasts, isEmpty);
+  });
 
   test('B67: combines only identical full-time markets and never enables picks', () {
     final report = evaluate();

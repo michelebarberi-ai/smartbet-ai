@@ -19,6 +19,8 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
   final int? selectedProbability;
   final Widget? auditDetails;
   final MatchModel? match;
+  final bool selectionVerified;
+  final bool initiallyExpanded;
 
   const GoalVdLineThreeBrainsExpansion({
     super.key,
@@ -29,6 +31,8 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
     this.selectedProbability,
     this.auditDetails,
     this.match,
+    this.selectionVerified = true,
+    this.initiallyExpanded = false,
   });
 
   @override
@@ -38,8 +42,14 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
 
 class _GoalVdLineThreeBrainsExpansionState
     extends State<GoalVdLineThreeBrainsExpansion> {
-  bool _expanded = false;
+  late bool _expanded;
   String? _comparisonMarket;
+
+  @override
+  void initState() {
+    super.initState();
+    _expanded = widget.initiallyExpanded;
+  }
 
   String _pct(double value) =>
       '${(value * 100).toStringAsFixed(1).replaceAll('.', ',')}%';
@@ -157,29 +167,10 @@ class _GoalVdLineThreeBrainsExpansionState
     // Recompute the fourth estimate from current parents, never reuse a
     // stored shadow record as a current forecast.
     final selected = normalizeAnalysisMarket(widget.selectedMarket);
-    final smartMarkets = GoalVdLineFourthBrainService.smartBetMarkets(smart, expanded: true);
-    final diegoMarkets = <String, double>{
-      if (diego != null) ...GoalVdLineFourthBrainService.diegoMarkets(diego, expanded: true),
-    };
-    // Diego's extended catalogue is computed by its own match engine;
-    // do not display zero placeholders from an invalid xG grid.
-    if (diego != null && diego.expectedHomeGoals.isFinite &&
-        diego.expectedAwayGoals.isFinite && diego.expectedHomeGoals > 0 &&
-        diego.expectedAwayGoals > 0) {
-      for (final item in diego.markets) {
-        final market = normalizeAnalysisMarket(item.market);
-        final p = item.probability;
-        if (p.isFinite && p >= 0 && p <= 1) {
-          diegoMarkets.putIfAbsent(market, () => p);
-        }
-      }
-    }
-    final simMarkets = <String, double>{
-      for (final item in simulation?.markets ?? const <GoalVdLineThirdBrainMarket>[])
-        item.market: item.probability,
-    };
-    if (simMarkets.containsKey('HOME SCORES')) simMarkets['CASA SEGNA'] = simMarkets.remove('HOME SCORES')!;
-    if (simMarkets.containsKey('AWAY SCORES')) simMarkets['OSPITE SEGNA'] = simMarkets.remove('AWAY SCORES')!;
+    final smartMarkets = GoalVdLineFourthBrainService.smartBetComparisonMarkets(smart);
+    final diegoMarkets = diego == null ? <String, double>{} :
+        GoalVdLineFourthBrainService.diegoComparisonMarkets(diego);
+    final simMarkets = GoalVdLineFourthBrainService.simulatorComparisonMarkets(simulation);
     final allMarkets = {selected, ...smartMarkets.keys, ...diegoMarkets.keys, ...simMarkets.keys};
     final comparisonMarket = allMarkets.contains(_comparisonMarket) ? _comparisonMarket! : selected;
     final kickoff = diego == null ? null : DateTime.tryParse(diego.match.date);
@@ -187,10 +178,10 @@ class _GoalVdLineThreeBrainsExpansionState
         const GoalVdLineFourthBrainService().evaluate(
           fixtureId: widget.fixtureId, country: diego.match.country,
           league: diego.match.league, kickoffAt: kickoff,
-          asOf: DateTime.now(), expanded: true,
+          asOf: DateTime.now(), expanded: true, nativeComparison: true,
           smartBet: smartMarkets,
-          diego: GoalVdLineFourthBrainService.diegoMarkets(diego, expanded: true),
-          simulator: GoalVdLineFourthBrainService.simulatorMarkets(simulation, expanded: true),
+          diego: diegoMarkets,
+          simulator: simMarkets,
           simulatorInputSource: simulation == null ? null :
             simulation.sharesDiegoInputs ? 'diego' : 'smartBet',
           historicalRecords: SmartBetAnalysisHistoryStore.instance.records,
@@ -206,6 +197,10 @@ class _GoalVdLineThreeBrainsExpansionState
     final simulatorSame = simMarkets[comparisonMarket];
     final smartSame = smartMarkets[comparisonMarket];
     final diegoSame = diegoMarkets[comparisonMarket];
+    final comparable = [smartSame, diegoSame, simulatorSame]
+        .whereType<double>().toList()..sort();
+    final spread = comparable.length >= 2
+        ? (comparable.last - comparable.first) * 100 : null;
     final metaMarkets = <String, double>{
       for (final forecast in currentMeta?.forecasts ?? const <GoalVdLineFourthBrainForecast>[])
         forecast.market: forecast.probability,
@@ -222,7 +217,9 @@ class _GoalVdLineThreeBrainsExpansionState
         children: [
           _engineCard(
             engine: 1, name: '1° SmartBet AI', color: Colors.greenAccent,
-            summary: smartValid ? 'Selezione ufficiale · ${_market(selected)}' : 'Dati insufficienti',
+            summary: !smartValid ? 'Dati insufficienti' : widget.selectionVerified
+                ? 'Selezione ufficiale · ${_market(selected)}'
+                : 'Stima sportiva non verificata · ${_market(selected)}',
             detail: smartValid && smartProbability != null ? '$smartProbability%' : 'N/D',
             markets: smartMarkets,
             details: [_note('Catalogo statistico di base: può differire dalla selezione ufficiale adattata.')],
@@ -277,13 +274,25 @@ class _GoalVdLineThreeBrainsExpansionState
               DropdownMenuItem(value: market, child: Text(_market(market)))],
             onChanged: (value) => setState(() => _comparisonMarket = value),
           ),
+          if (spread != null)
+            _readout('Divergenza fra ${comparable.length} stime disponibili',
+                '${spread.toStringAsFixed(1).replaceAll('.', ',')} punti'),
+          if (comparable.length < 3)
+            _note('Confronto parziale: non tutti i motori espongono questo mercato.'),
+          if (meta != null)
+            _note(meta.evidenceQualified
+                ? 'Sintesi Meta: pesi storici esplorativi.'
+                : 'Sintesi Meta: pesi base, storico insufficiente.'),
+          _note('Concordanza delle stime non equivale ad accuratezza verificata.'),
           _readout('SmartBet · base', smartSame == null ? 'N/D' : _pct(smartSame)),
           _readout('Diego', diegoSame == null ? 'N/D' : _pct(diegoSame)),
           _readout('Simulatore', simulatorSame == null ? 'N/D' : _pct(simulatorSame)),
           _readout('Meta', meta == null ? 'N/D' : _pct(meta.probability)),
           if (comparisonMarket == selected && smartProbability != null &&
               (smartSame == null || (smartSame * 100 - smartProbability).abs() > 0.5))
-            _note('Selezione ufficiale SmartBet: $smartProbability% · distinta dalla distribuzione di base.'),
+            _note(widget.selectionVerified
+              ? 'Selezione ufficiale SmartBet: $smartProbability% · distinta dalla distribuzione di base.'
+              : 'Stima sportiva SmartBet non verificata: $smartProbability% · distinta dalla distribuzione di base.'),
           if (meta != null)
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
@@ -322,7 +331,7 @@ class _GoalVdLineThreeBrainsExpansionState
     clipBehavior: Clip.antiAlias,
     child: ExpansionTile(
       key: Key('b63-three-brains-tile-${widget.fixtureId}'),
-      initiallyExpanded: false,
+      initiallyExpanded: widget.initiallyExpanded,
       onExpansionChanged: (value) => setState(() => _expanded = value),
       tilePadding: const EdgeInsets.symmetric(horizontal: 12),
       childrenPadding: EdgeInsets.zero,
