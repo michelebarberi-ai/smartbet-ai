@@ -1,0 +1,29 @@
+name: GoalVdLine Web compile-only preview
+on:
+  push:
+    branches: [feature/goalvdline-web-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: goalvdline-web-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile-web:
+    name: Compile Flutter Web (no deploy, dummy environment)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Replace local config with non-secret placeholder
+        run: printf 'FOOTBALL_DATA_API_KEY=ci-placeholder\n' > .env
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Check web compilation only
+        run: flutter build web --release --no-pub
+      - name: Verify build output exists
+        run: test -s build/web/index.html
