@@ -206,6 +206,10 @@ class _GoalVdLineThreeBrainsExpansionState
     final simulatorSame = simMarkets[comparisonMarket];
     final smartSame = smartMarkets[comparisonMarket];
     final diegoSame = diegoMarkets[comparisonMarket];
+    final comparable = [smartSame, diegoSame, simulatorSame]
+        .whereType<double>().toList()..sort();
+    final spread = comparable.length >= 2
+        ? (comparable.last - comparable.first) * 100 : null;
     final metaMarkets = <String, double>{
       for (final forecast in currentMeta?.forecasts ?? const <GoalVdLineFourthBrainForecast>[])
         forecast.market: forecast.probability,
@@ -277,6 +281,16 @@ class _GoalVdLineThreeBrainsExpansionState
               DropdownMenuItem(value: market, child: Text(_market(market)))],
             onChanged: (value) => setState(() => _comparisonMarket = value),
           ),
+          if (spread != null)
+            _readout('Divergenza fra ${comparable.length} stime disponibili',
+                '${spread.toStringAsFixed(1).replaceAll('.', ',')} punti'),
+          if (comparable.length < 3)
+            _note('Confronto parziale: non tutti i motori espongono questo mercato.'),
+          if (meta != null)
+            _note(meta.evidenceQualified
+                ? 'Sintesi Meta: pesi storici esplorativi.'
+                : 'Sintesi Meta: pesi base, storico insufficiente.'),
+          _note('Concordanza delle stime non equivale ad accuratezza verificata.'),
           _readout('SmartBet · base', smartSame == null ? 'N/D' : _pct(smartSame)),
           _readout('Diego', diegoSame == null ? 'N/D' : _pct(diegoSame)),
           _readout('Simulatore', simulatorSame == null ? 'N/D' : _pct(simulatorSame)),

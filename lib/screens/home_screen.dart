@@ -17,7 +17,6 @@ import '../widgets/menu_grid.dart';
 import '../widgets/goalvdline_central_learning_consent_card.dart';
 import 'analysis_history_screen.dart';
 import 'smartbet_learning_monitor_screen.dart';
-import 'goalvdline_quote_lab_screen.dart';
 import 'settings_screen.dart';
 
 String _smartBetGreeting() {
@@ -678,13 +677,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
                       _directComparisonCard(comparisonStats),
                       const SizedBox(height: 14),
-                      SizedBox(width: double.infinity, child: OutlinedButton.icon(
-                        key: const Key('b85-quote-lab'),
-                        onPressed: () => Navigator.push(context, MaterialPageRoute(
-                          builder: (_) => const GoalVdLineQuoteLabScreen())),
-                        icon: const Icon(Icons.calculate_outlined),
-                        label: const Text('QUOTE LAB · RICERCA INDIPENDENTE'),
-                      )),
 
                       const SizedBox(height: 14),
                       SizedBox(

@@ -7,6 +7,7 @@ import '../screens/create_ai_coupon_screen.dart';
 import '../screens/live_analysis_screen.dart';
 import '../screens/prediction_screen.dart';
 import '../screens/scorers_screen.dart';
+import '../screens/goalvdline_quote_lab_calendar_screen.dart';
 
 class MenuGrid extends StatelessWidget {
   const MenuGrid({super.key});
@@ -86,6 +87,13 @@ class MenuGrid extends StatelessWidget {
             MaterialPageRoute(builder: (_) => const PredictionScreen()),
           );
         },
+      ),
+      _MenuItem(
+        icon: Icons.science_outlined,
+        title: 'Quote Lab\nRicerca 1X2',
+        color: const Color(0xFF27E887),
+        onTap: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => const GoalVdLineQuoteLabCalendarScreen())),
       ),
     ];
 
