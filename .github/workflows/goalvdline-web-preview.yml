@@ -25,7 +25,23 @@ jobs:
         run: flutter pub get
       - name: Run isolated responsive preview widget tests
         run: flutter test --no-pub test/widgets/goalvdline_web_preview_test.dart
-      - name: Check isolated web compilation only
-        run: flutter build web --release --no-pub --target lib/main_web_preview.dart
-      - name: Verify build output exists
-        run: test -s build/web/index.html
+      - name: Test local access gate
+        run: node --test web_preview_host/preview_server.test.js
+      - name: Package minimal isolated project (no mobile assets or configuration)
+        run: |
+          PREVIEW_DIR="$RUNNER_TEMP/goalvdline-isolated"
+          mkdir -p "$PREVIEW_DIR/lib/web_preview"
+          cp web_preview_host/pubspec.preview.yaml "$PREVIEW_DIR/pubspec.yaml"
+          cp lib/main_web_preview.dart "$PREVIEW_DIR/lib/main_web_preview.dart"
+          cp lib/web_preview/goalvdline_web_preview.dart "$PREVIEW_DIR/lib/web_preview/"
+          cp -R web "$PREVIEW_DIR/web"
+          cd "$PREVIEW_DIR"
+          flutter pub get
+          flutter build web --release --no-pub --no-web-resources-cdn --target lib/main_web_preview.dart
+          test -s build/web/index.html
+          test ! -e build/web/assets/assets/quote_lab_tipsaudit_v1.csv
+          test ! -e build/web/assets/assets/smartbet_app_icon.png
+          test ! -e build/web/assets/.env
+          if find build/web -type f \( -name '*.csv' -o -name '.env*' \) | grep -q .; then
+            echo "Unexpected research data or environment file"; exit 1
+          fi

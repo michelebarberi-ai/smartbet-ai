@@ -1,0 +1,10 @@
+name: goalvdline_isolated_preview
+publish_to: 'none'
+version: 0.1.0+3
+environment:
+  sdk: ^3.12.2
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  uses-material-design: true
