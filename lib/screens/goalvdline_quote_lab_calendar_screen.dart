@@ -10,6 +10,9 @@ import '../services/goalvdline_quote_lab_starter.dart';
 import '../services/italy_schedule_filter.dart';
 import '../services/odds_service.dart';
 import 'goalvdline_quote_lab_screen.dart';
+import 'goalvdline_quote_lab_monitor_screen.dart';
+import '../services/goalvdline_quote_lab_monitor.dart';
+import 'dart:math' as math;
 
 typedef _Batch = ({String csv, List<GoalVdLineQuoteLabCachedInput> inputs});
 Map<int, QuoteLabEstimate> _studyBatch(_Batch batch) {
@@ -46,6 +49,8 @@ class _GoalVdLineQuoteLabCalendarScreenState
   late bool _italian;
   bool _busy = false;
   bool _sufficientOnly = false;
+  bool _sortDeviation = false;
+  String? _monitorMessage;
   String? _error;
   String? _league;
   List<MatchModel> _matches = [];
@@ -68,7 +73,8 @@ class _GoalVdLineQuoteLabCalendarScreenState
     }
   }
 
-  String _competition(MatchModel m) => '${m.country} · ${m.league}';
+  // Presentation only; do not alter engine competition filters or weights.
+  String _competition(MatchModel m) => '${m.league.toUpperCase().startsWith('AFC ') ? 'Asia' : m.country} · ${m.league}';
   List<MatchModel> get _eligible => _matches.where((m) =>
     GoalVdLinePrematchEligibility.allows(m) &&
     (!_italian || widget.initialMatch != null || ItalyScheduleFilter.allows(m)) &&
@@ -76,7 +82,7 @@ class _GoalVdLineQuoteLabCalendarScreenState
 
   void _reset() {
     _done.clear(); _inputs.clear(); _estimates.clear(); _failures.clear();
-    _progress = 0; _total = 0; _error = null;
+    _progress = 0; _total = 0; _error = null; _monitorMessage = null;
   }
 
   Future<void> _load() async {
@@ -152,8 +158,17 @@ class _GoalVdLineQuoteLabCalendarScreenState
         setState(() => _progress++);
       }
       final estimates = await compute(_studyBatch, (csv: csv, inputs: acquired));
+      String? monitorMessage;
+      try {
+        final monitor=GoalVdLineQuoteLabMonitor.instance;
+        if(await monitor.enabled()){
+          final added=await monitor.capture(acquired,estimates,at:DateTime.now());
+          monitorMessage='Registro prospettico: $added nuove osservazioni.';
+        }
+      }catch(_){monitorMessage='Registro non aggiornato; analisi visualizzata comunque.';}
       if (!mounted) return;
       setState(() {
+        _monitorMessage=monitorMessage;
         _done.addAll(completed);
         _failures.addAll(failures);
         for (final input in acquired) { _failures.remove(input.fixtureId); }
@@ -173,18 +188,49 @@ class _GoalVdLineQuoteLabCalendarScreenState
   String _triple(List<double> values) =>
       '1 ${_pct(values[0])} · X ${_pct(values[1])} · 2 ${_pct(values[2])}';
 
+  double _deviation(int id){
+    final e=_estimates[id];final f=e?.frequency;
+    if(e==null||f==null)return -1;
+    return List.generate(3,(i)=>(f[i]-e.baseline[i]).abs()).reduce(math.max);
+  }
+  String _wilson(double p,int n){
+    if(n<=0)return 'N/D';
+    const z=1.96;final d=1+z*z/n;
+    final center=(p+z*z/(2*n))/d;
+    final half=z*math.sqrt(p*(1-p)/n+z*z/(4*n*n))/d;
+    return '${_pct(math.max(0.0,center-half))}–${_pct(math.min(1.0,center+half))}';
+  }
+  Widget _comparison(QuoteLabEstimate e){
+    final f=e.frequency!;
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Mercato (grigio) / frequenze storiche (verde)'),
+      for(var i=0;i<3;i++) ...[
+        Text('${['1','X','2'][i]} · ${_pct(e.baseline[i])} / ${_pct(f[i])} · ${((f[i]-e.baseline[i])*100).toStringAsFixed(1)} pp'),
+        LinearProgressIndicator(value:e.baseline[i],color:Colors.grey,backgroundColor:Colors.white12),
+        const SizedBox(height:3),
+        LinearProgressIndicator(value:f[i],color:Colors.greenAccent,backgroundColor:Colors.white12),
+        Text('Intervallo Wilson 95%: ${_wilson(f[i],e.sampleSize)}',style:const TextStyle(fontSize:11)),
+      ],
+      const Text('Intervalli descrittivi: assumono osservazioni indipendenti, non sono previsioni validate.',style:TextStyle(fontSize:11)),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final eligible = _eligible;
     final leagues = _matches.where((m) => !_italian || ItalyScheduleFilter.allows(m))
       .map(_competition).toSet().toList()..sort();
     final checked = eligible.where((m) => _done.contains(m.fixtureId)).toList();
+    if(_sortDeviation)checked.sort((a,b)=>_deviation(b.fixtureId).compareTo(_deviation(a.fixtureId)));
     final count = checked.where((m) => _estimates.containsKey(m.fixtureId)).length;
     final remaining = eligible.length - checked.length;
     return Scaffold(appBar: AppBar(title: const Text('Quote Lab')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Ricerca indipendente 1X2 · quote recuperate automaticamente.'),
         const Text('Archivio iniziale TipsAudit/Pinnacle: 2.588 partite. Confronto esplorativo tra fonti; nessun effetto sui motori AI.'),
+        OutlinedButton.icon(onPressed:_busy?null:()=>Navigator.push(context,
+          MaterialPageRoute<void>(builder:(_)=>const GoalVdLineQuoteLabMonitorScreen())),
+          icon:const Icon(Icons.insights),label:const Text('Monitoraggio Quote Lab')),
         if (widget.initialMatch == null) ...[
           OutlinedButton.icon(onPressed: _busy ? null : _chooseDate,
             icon: const Icon(Icons.calendar_today),
@@ -218,6 +264,10 @@ class _GoalVdLineQuoteLabCalendarScreenState
           Text('Elaborazione in corso · $_progress/$_total'),
         ],
         if (_error != null) Text(_error!, style: const TextStyle(color: Colors.orangeAccent)),
+        if(_monitorMessage!=null)Text(_monitorMessage!),
+        SwitchListTile(value:_sortDeviation,title:const Text('Ordina per scostamento storico'),
+          subtitle:const Text('Differenza assoluta, non graduatoria di affidabilità.'),
+          onChanged:(v)=>setState(()=>_sortDeviation=v)),
         SwitchListTile(value: _sufficientOnly,
           title: const Text('Solo campione sufficiente'),
           onChanged: (v) => setState(() => _sufficientOnly = v)),
@@ -236,6 +286,10 @@ class _GoalVdLineQuoteLabCalendarScreenState
                     Text('Campione: ${estimate.sampleSize} partite · ${estimate.days} giorni'),
                     Text(estimate.frequency == null ? 'Campione insufficiente' :
                       'Frequenze storiche: ${_triple(estimate.frequency!)}'),
+                    if(estimate.frequency!=null) ...[
+                      Text('Campione sopra soglia: ${estimate.sampleSize} / ${estimate.days} giorni. Studio esplorativo.'),
+                      _comparison(estimate),
+                    ],
                   ],
                 ] else Text(_failures[match.fixtureId] ?? 'Terna 1X2 non disponibile'),
               ]),

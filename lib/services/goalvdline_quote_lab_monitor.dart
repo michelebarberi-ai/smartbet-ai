@@ -63,12 +63,13 @@ class QuoteLabMonitorRow {
 
 class QuoteLabMonitorStats {
   final int registered, resolved, compared, days, rankCompared, marketHits, candidateHits,
-    different, differentCandidateHits, differentMarketHits;
-  final double? marketBrier, candidateBrier;
+    different, differentCandidateHits, differentMarketHits, historicalHits, historicalCompared;
+  final double? marketBrier, candidateBrier, historicalBrier;
   const QuoteLabMonitorStats({required this.registered,required this.resolved,
     required this.compared,required this.days,required this.rankCompared,required this.marketHits,
     required this.candidateHits,required this.different,required this.differentCandidateHits,
-    required this.differentMarketHits,required this.marketBrier,required this.candidateBrier});
+    required this.differentMarketHits,required this.marketBrier,required this.candidateBrier,
+    required this.historicalHits,required this.historicalCompared,required this.historicalBrier});
   static int? uniqueTop(List<double> v){
     final ix=[0,1,2]..sort((a,b)=>v[b].compareTo(v[a]));
     return (v[ix[0]]-v[ix[1]]).abs()<1e-10?null:ix.first;
@@ -77,6 +78,7 @@ class QuoteLabMonitorStats {
     final seen=<int>{};final days=<String>{};
     var registered=0;var resolved=0;var compared=0;var ranks=0;var mh=0;var ch=0;
     var different=0;var dh=0;var dm=0;var base=0.0;var candidate=0.0;
+    var historical=0.0;var historicalHits=0;var historicalCompared=0;
     for(final r in rows){
       if(!r.valid||!seen.add(r.fixtureId))continue;
       registered++;
@@ -90,8 +92,10 @@ class QuoteLabMonitorStats {
       for(var i=0;i<3;i++){
         final a=b[i]-(y==i?1:0), c=p[i]-(y==i?1:0);
         base+=a*a;candidate+=c*c;
+        final f=r.frequency![i]-(y==i?1:0);historical+=f*f;
       }
-      final m=uniqueTop(b), c=uniqueTop(p);
+      final m=uniqueTop(b), c=uniqueTop(p), f=uniqueTop(r.frequency!);
+      if(m!=null&&c!=null&&f!=null){historicalCompared++;if(f==y)historicalHits++;}
       if(m==null||c==null)continue;
       ranks++;
       if(m==y)mh++;
@@ -101,9 +105,16 @@ class QuoteLabMonitorStats {
     return QuoteLabMonitorStats(registered:registered,resolved:resolved,compared:compared,
       days:days.length,rankCompared:ranks,marketHits:mh,candidateHits:ch,
       different:different,differentCandidateHits:dh,differentMarketHits:dm,
-      marketBrier:compared==0?null:base/compared,candidateBrier:compared==0?null:candidate/compared);
+      marketBrier:compared==0?null:base/compared,candidateBrier:compared==0?null:candidate/compared,
+      historicalHits:historicalHits,historicalCompared:historicalCompared,
+      historicalBrier:compared==0?null:historical/compared);
   }
   bool get minimumEvidence=>compared>=100&&days>=30;
+  static const bands=['<1,50','1,50–1,99','2,00–2,99','≥3,00'];
+  static String band(QuoteLabMonitorRow r){
+    final q=r.odds.values.reduce((a,b)=>a<b?a:b);
+    return q<1.5?bands[0]:q<2?bands[1]:q<3?bands[2]:bands[3];
+  }
 }
 
 class GoalVdLineQuoteLabMonitor {
