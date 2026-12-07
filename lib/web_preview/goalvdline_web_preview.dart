@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'preview_research.dart';
 
 const _night=Color(0xFF0B1929);
 const _panel=Color(0xFF152C40);
@@ -28,6 +29,7 @@ class _PreviewShell extends StatefulWidget{
 }
 class _PreviewShellState extends State<_PreviewShell>{
   int _section=0;
+  PreviewFixture? _selectedFixture;
   void _select(int index)=>setState(()=>_section=index);
   @override
   Widget build(BuildContext context){
@@ -87,22 +89,16 @@ class _PreviewShellState extends State<_PreviewShell>{
     const SizedBox(height:24),
     _info('Monitoraggio statistico','Confronto tra probabilità implicite e dati storici. Le metriche saranno disponibili dopo osservazioni verificate.',Icons.bar_chart),
   ]);
-  Widget _calendar()=>_info('Calendario partite','Nessuna partita caricata. Il calendario sarà collegato al feed soltanto dopo la verifica delle licenze e della sicurezza.',Icons.calendar_today);
+  Widget _calendar()=>PreviewCalendar(onOpen:(fixture)=>setState((){
+    _selectedFixture=fixture;_section=2;
+  }));
   Widget _engines()=>_tiles([
     _tile('SmartBet AI','1° motore','Modulo previsto',Icons.psychology_outlined),
     _tile('Diego AI','2° motore','Modulo previsto',Icons.psychology_outlined),
     _tile('Simulatore AI','3° motore','Modulo previsto',Icons.memory),
     _tile('Meta AI','4° motore','Modulo previsto',Icons.hub_outlined),
   ]);
-  Widget _quoteLab()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    _tiles([
-      _tile('Osservazioni','—','Nessuna registrazione',Icons.list_alt),
-      _tile('Risultati verificati','—','Nessun risultato',Icons.check_circle_outline),
-      _tile('Errore Brier','N/D','Evidenza insufficiente',Icons.insights),
-    ]),
-    const SizedBox(height:16),
-    _info('Confronto indipendente 1X2','Il laboratorio confronterà le terne dello stesso bookmaker con uno storico qualificato. Le frequenze storiche non sono probabilità validate.',Icons.science_outlined),
-  ]);
+  Widget _quoteLab()=>PreviewQuoteStudy(initial:_selectedFixture);
   Widget _tiles(List<Widget> children)=>LayoutBuilder(builder:(context,c){
     final columns=c.maxWidth>=800?3:c.maxWidth>=500?2:1;
     final width=(c.maxWidth-12*(columns-1))/columns;

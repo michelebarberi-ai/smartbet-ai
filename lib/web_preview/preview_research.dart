@@ -1,0 +1,135 @@
+import 'package:flutter/material.dart';
+
+/// Deliberately fictitious teams, odds and historical counts.
+/// No API, persistence, real fixtures, advice or actual forecast.
+class PreviewFixture {
+  final String id, home, away, competition, time;
+  final int day;
+  final List<double>? odds;
+  final List<int>? historical;
+  final int days;
+  const PreviewFixture(this.id,this.home,this.away,this.competition,this.time,
+    this.day,this.odds,this.historical,this.days);
+  String get label=>'$home – $away';
+  int get samples=>historical?.fold(0,(a,b)=>a+b)??0;
+  bool get sufficient=>samples>=100&&days>=30;
+  List<double>? get baseline{
+    final q=odds;
+    if(q==null||q.length!=3||q.any((x)=>!x.isFinite||x<=1))return null;
+    final inv=q.map((x)=>1/x).toList();
+    final total=inv.reduce((a,b)=>a+b);
+    if(total<1-1e-6||total>1.5)return null;
+    return inv.map((x)=>x/total).toList();
+  }
+  List<double>? get frequency=>sufficient&&historical!=null?
+    historical!.map((n)=>n/samples).toList():null;
+}
+const previewFixtures=[
+  PreviewFixture('demo-a','Aurora FC','Borgo FC','Lega dimostrativa A','15:00',0,
+    [2.10,3.30,3.60],[72,44,44],38),
+  PreviewFixture('demo-b','Porto Blu','Stella Verde','Lega dimostrativa A','18:00',0,
+    [1.70,3.80,5.00],[25,10,8],14),
+  PreviewFixture('demo-c','Città Nord','Valle Sud','Lega dimostrativa B','20:45',0,null,null,0),
+  PreviewFixture('demo-d','Riva FC','Collina FC','Lega dimostrativa B','17:30',1,
+    [2.75,3.20,2.50],[48,42,60],35),
+];
+
+class PreviewCalendar extends StatefulWidget {
+  final ValueChanged<PreviewFixture> onOpen;
+  const PreviewCalendar({super.key,required this.onOpen});
+  @override
+  State<PreviewCalendar> createState()=>_PreviewCalendarState();
+}
+class _PreviewCalendarState extends State<PreviewCalendar>{
+  int _day=0;
+  String _league='';
+  String _query='';
+  @override
+  Widget build(BuildContext context){
+    final rows=previewFixtures.where((r)=>r.day==_day&&
+      (_league.isEmpty||r.competition==_league)&&
+      r.label.toLowerCase().contains(_query.trim().toLowerCase())).toList();
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Calendario partite',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+      const Text('Esempi inventati · non corrispondono al calendario reale.'),
+      const SizedBox(height:12),
+      Wrap(spacing:8,children:[
+        for(var i=0;i<2;i++)ChoiceChip(label:Text(i==0?'Giorno demo 1':'Giorno demo 2'),
+          selected:_day==i,onSelected:(_)=>setState(()=>_day=i)),
+      ]),
+      DropdownButton<String>(isExpanded:true,value:_league,
+        items:const [
+          DropdownMenuItem(value:'',child:Text('Tutte le competizioni')),
+          DropdownMenuItem(value:'Lega dimostrativa A',child:Text('Lega dimostrativa A')),
+          DropdownMenuItem(value:'Lega dimostrativa B',child:Text('Lega dimostrativa B')),
+        ],onChanged:(v)=>setState(()=>_league=v??'')),
+      TextField(key:const Key('web-demo-search'),onChanged:(v)=>setState(()=>_query=v),
+        decoration:const InputDecoration(labelText:'Cerca squadra demo',prefixIcon:Icon(Icons.search))),
+      const SizedBox(height:12),
+      Text('${rows.length} partite dimostrative'),
+      if(rows.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('Nessuna partita corrisponde ai filtri.')),
+      for(final r in rows)Card(child:ListTile(
+        title:Text(r.label),subtitle:Text('${r.time} · ${r.competition}\n'
+          '${r.odds==null?'Quote mancanti':'Terna dimostrativa disponibile'}'),
+        trailing:const Icon(Icons.chevron_right),onTap:()=>widget.onOpen(r))),
+    ]);
+  }
+}
+
+class PreviewQuoteStudy extends StatefulWidget{
+  final PreviewFixture? initial;
+  const PreviewQuoteStudy({super.key,this.initial});
+  @override
+  State<PreviewQuoteStudy> createState()=>_PreviewQuoteStudyState();
+}
+class _PreviewQuoteStudyState extends State<PreviewQuoteStudy>{
+  late PreviewFixture _selected;
+  @override
+  void initState(){super.initState();_selected=widget.initial??previewFixtures.first;}
+  String _pct(double p)=>'${(100*p).toStringAsFixed(1)}%';
+  @override
+  Widget build(BuildContext context){
+    final r=_selected;
+    final p=r.baseline;
+    final f=r.frequency;
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Confronto indipendente 1X2',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+      const Text('Solo simulazione di interfaccia: quote, conteggi e risultati storici inventati. Non usare per decisioni reali.'),
+      const SizedBox(height:12),
+      DropdownButton<String>(key:const Key('web-demo-fixture'),isExpanded:true,value:r.id,
+        items:[for(final item in previewFixtures)
+          DropdownMenuItem(value:item.id,child:Text(item.label,overflow:TextOverflow.ellipsis))],
+        onChanged:(v){if(v!=null)setState(()=>_selected=previewFixtures.firstWhere((x)=>x.id==v));}),
+      if(p==null)const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Terna mancante: nessuna analisi.')))
+      else Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(r.label,style:const TextStyle(fontWeight:FontWeight.bold)),
+          const Text('Fonte: bookmaker dimostrativo'),
+          Text('Quote demo: ${r.odds!.map((q)=>q.toStringAsFixed(2)).join(' / ')}'),
+          Text('Campione demo: ${r.samples} partite · ${r.days} giorni'),
+          if(f==null)const Text('Campione insufficiente: frequenze non mostrate.'),
+          const SizedBox(height:12),
+          const Text('Mercato (grigio) · frequenza demo (verde)'),
+          for(var i=0;i<3;i++) ...[
+            const SizedBox(height:10),
+            Text('${['1','X','2'][i]} · ${_pct(p[i])}${f==null?'':' / ${_pct(f[i])}'}'),
+            LinearProgressIndicator(value:p[i],color:Colors.grey),
+            if(f!=null) ...[
+              const SizedBox(height:4),
+              LinearProgressIndicator(value:f[i],color:const Color(0xFF34D399)),
+              Text('Scostamento descrittivo: ${((f[i]-p[i])*100).toStringAsFixed(1)} pp'),
+            ],
+          ],
+        ]))),
+      const SizedBox(height:12),
+      const Card(child:Padding(padding:EdgeInsets.all(16),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('Monitoraggio prospettico',style:TextStyle(fontWeight:FontWeight.bold)),
+          Text('Osservazioni reali: 0 · Risultati verificati: 0'),
+          Text('Brier mercato / candidato: N/D'),
+          Text('Evidenza insufficiente'),
+          Text('Nessuna registrazione o verifica automatica attiva nell’anteprima.'),
+        ]))),
+    ]);
+  }
+}
