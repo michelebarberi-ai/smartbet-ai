@@ -11,7 +11,7 @@ class PreviewFixture {
   const PreviewFixture(this.id,this.home,this.away,this.competition,this.time,
     this.day,this.odds,this.historical,this.days);
   String get label=>'$home – $away';
-  int get samples=>historical?.fold(0,(a,b)=>a+b)??0;
+  int get samples=>historical?.fold<int>(0,(a,b)=>a+b)??0;
   bool get sufficient=>samples>=100&&days>=30;
   List<double>? get baseline{
     final q=odds;
