@@ -129,7 +129,7 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
       if(_archiveMode=='csv' && csv.isEmpty)throw const FormatException('Inserisci uno storico CSV valido.');
       final cached=widget.cachedInput;
       if(cached!=null && (!DateTime.now().isBefore(cached.kickoff) ||
-          DateTime.now().difference(cached.updatedAt)>=const Duration(minutes:30))){
+          DateTime.now().difference(cached.updatedAt)>=GoalVdLineQuoteLabCachedInput.researchMaxAge)){
         throw const FormatException('Quote della partita scadute: riapri dal dettaglio.');
       }
       final odds=QuoteLabOdds(_number(_home.text),_number(_draw.text),_number(_away.text));
@@ -201,7 +201,7 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
           Text(widget.cachedInput!.matchLabel,style:const TextStyle(fontWeight:FontWeight.bold)),
           Text('Bookmaker quote: '+widget.cachedInput!.bookmaker),
           Text('Quote pre-match già in cache · aggiornamento feed UTC: '+widget.cachedInput!.updatedAt.toIso8601String()),
-          const Text('Terna dello stesso bookmaker; non sono quote di apertura o chiusura certificate.'),
+          const Text('Rilevazione pre-partita del feed (massimo 4 ore), non in tempo reale. Raccolta locale: resta il limite di 30 minuti. Non è una quota di apertura o chiusura certificata.'),
         ],
         if(!_useStarter) TextField(controller:_book,enabled:!_busy,readOnly:widget.cachedInput!=null,
           decoration:const InputDecoration(labelText:'Fonte / bookmaker (identico allo storico)'),
