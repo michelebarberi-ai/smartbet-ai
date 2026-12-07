@@ -5,3 +5,5 @@ Base immutata: release/b85-testflight (148029083f3798286aacafd9ff2e1fe011437f11)
 - Da completare: test UI con feed simulato, copertura catalogo nativo Meta/SmartBet/Diego/Simulatore e apprendimento prospettico versionato, audit sportivo, interfaccia compatta, validazione completa e numerazione 86. Nessun upload in questa tranche; nessun nuovo servizio o costo.
 
 - Analisi Partite: riuso pannello dei quattro motori aperto nel dettaglio, confronto sullo stesso mercato, distinzione tra stima non verificata e selezione ufficiale; accesso Quote Lab; rinomina delle probabilità gol. Verifica backend non aggirata. Da testare su dispositivo.
+
+- B86: estensione confronto ai mercati nativi a tempo pieno verificabili nel catalogo comune, compreso Under 4.5; i nuovi mercati usano pesi base esplorativi, senza riutilizzare lo storico delle selezioni ufficiali come calibrazione. Registrazione prospettica estesa ancora da completare. Test mirato aggiunto.

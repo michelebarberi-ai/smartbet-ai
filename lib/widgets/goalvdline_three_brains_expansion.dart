@@ -167,7 +167,7 @@ class _GoalVdLineThreeBrainsExpansionState
     // Recompute the fourth estimate from current parents, never reuse a
     // stored shadow record as a current forecast.
     final selected = normalizeAnalysisMarket(widget.selectedMarket);
-    final smartMarkets = GoalVdLineFourthBrainService.smartBetMarkets(smart, expanded: true);
+    final smartMarkets = GoalVdLineFourthBrainService.smartBetComparisonMarkets(smart);
     final diegoMarkets = <String, double>{
       if (diego != null) ...GoalVdLineFourthBrainService.diegoMarkets(diego, expanded: true),
     };
@@ -197,10 +197,10 @@ class _GoalVdLineThreeBrainsExpansionState
         const GoalVdLineFourthBrainService().evaluate(
           fixtureId: widget.fixtureId, country: diego.match.country,
           league: diego.match.league, kickoffAt: kickoff,
-          asOf: DateTime.now(), expanded: true,
+          asOf: DateTime.now(), expanded: true, nativeComparison: true,
           smartBet: smartMarkets,
-          diego: GoalVdLineFourthBrainService.diegoMarkets(diego, expanded: true),
-          simulator: GoalVdLineFourthBrainService.simulatorMarkets(simulation, expanded: true),
+          diego: diegoMarkets,
+          simulator: simMarkets,
           simulatorInputSource: simulation == null ? null :
             simulation.sharesDiegoInputs ? 'diego' : 'smartBet',
           historicalRecords: SmartBetAnalysisHistoryStore.instance.records,

@@ -111,6 +111,27 @@ SmartBetAnalysisRecord historyRecord({
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('B86: native comparison includes genuine extended full-time markets', () {
+    final catalog = GoalVdLineFourthBrainService.smartBetComparisonMarkets(smart());
+    final under = catalog['UNDER 4.5']!;
+    expect(under, greaterThan(0));
+    expect(under + catalog['OVER 4.5']!, closeTo(1, 0.02));
+    expect(catalog.containsKey('CASA SEGNA PRIMA'), isFalse);
+    expect(GoalVdLineFourthBrainService.smartBetComparisonMarkets(smart(score: 0)), isEmpty);
+    final report = brain.evaluate(fixtureId: 200, country: 'Italy', league: 'Serie A',
+      kickoffAt: kickoff, asOf: now, expanded: true, nativeComparison: true,
+      smartBet: catalog, diego: const {'UNDER 4.5': 0.75},
+      simulator: const {'UNDER 4.5': 0.80}, simulatorInputSource: 'smartBet');
+    final forecast = report.forecasts.single;
+    expect(forecast.market, 'UNDER 4.5');
+    expect(forecast.probability, closeTo(under * 0.375 + 0.75 * 0.5 + 0.80 * 0.125, 1e-10));
+    expect(forecast.evidenceQualified, isFalse);
+    expect(forecast.allowedForLiveSelection, isFalse);
+    expect(brain.evaluate(fixtureId: 200, country: 'Italy', league: 'Serie A',
+      kickoffAt: kickoff, asOf: now, expanded: true, nativeComparison: true,
+      smartBet: catalog, diego: const {'CASA SEGNA PRIMA': 0.5}).forecasts, isEmpty);
+  });
+
   test('B67: combines only identical full-time markets and never enables picks', () {
     final report = evaluate();
     expect(report.forecasts, hasLength(1));
