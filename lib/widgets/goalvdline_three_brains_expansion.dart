@@ -168,28 +168,9 @@ class _GoalVdLineThreeBrainsExpansionState
     // stored shadow record as a current forecast.
     final selected = normalizeAnalysisMarket(widget.selectedMarket);
     final smartMarkets = GoalVdLineFourthBrainService.smartBetComparisonMarkets(smart);
-    final diegoMarkets = <String, double>{
-      if (diego != null) ...GoalVdLineFourthBrainService.diegoMarkets(diego, expanded: true),
-    };
-    // Diego's extended catalogue is computed by its own match engine;
-    // do not display zero placeholders from an invalid xG grid.
-    if (diego != null && diego.expectedHomeGoals.isFinite &&
-        diego.expectedAwayGoals.isFinite && diego.expectedHomeGoals > 0 &&
-        diego.expectedAwayGoals > 0) {
-      for (final item in diego.markets) {
-        final market = normalizeAnalysisMarket(item.market);
-        final p = item.probability;
-        if (p.isFinite && p >= 0 && p <= 1) {
-          diegoMarkets.putIfAbsent(market, () => p);
-        }
-      }
-    }
-    final simMarkets = <String, double>{
-      for (final item in simulation?.markets ?? const <GoalVdLineThirdBrainMarket>[])
-        item.market: item.probability,
-    };
-    if (simMarkets.containsKey('HOME SCORES')) simMarkets['CASA SEGNA'] = simMarkets.remove('HOME SCORES')!;
-    if (simMarkets.containsKey('AWAY SCORES')) simMarkets['OSPITE SEGNA'] = simMarkets.remove('AWAY SCORES')!;
+    final diegoMarkets = diego == null ? <String, double>{} :
+        GoalVdLineFourthBrainService.diegoComparisonMarkets(diego);
+    final simMarkets = GoalVdLineFourthBrainService.simulatorComparisonMarkets(simulation);
     final allMarkets = {selected, ...smartMarkets.keys, ...diegoMarkets.keys, ...simMarkets.keys};
     final comparisonMarket = allMarkets.contains(_comparisonMarket) ? _comparisonMarket! : selected;
     final kickoff = diego == null ? null : DateTime.tryParse(diego.match.date);

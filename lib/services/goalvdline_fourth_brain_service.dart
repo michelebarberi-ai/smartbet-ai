@@ -106,6 +106,31 @@ class GoalVdLineFourthBrainService {
     return result;
   }
 
+  static Map<String, double> diegoComparisonMarkets(DiegoAiAnalysis analysis) {
+    final result = Map<String, double>.of(diegoMarkets(analysis, expanded: true));
+    final h = analysis.expectedHomeGoals, a = analysis.expectedAwayGoals;
+    if (!h.isFinite || !a.isFinite || h <= 0 || a <= 0 || h > 12 || a > 12) {
+      return result;
+    }
+    for (final item in analysis.markets) {
+      final market = normalizeAnalysisMarket(item.market);
+      final p = item.probability;
+      if (_valid(p)) result.putIfAbsent(market, () => p);
+    }
+    return result;
+  }
+
+  static Map<String, double> simulatorComparisonMarkets(GoalVdLineThirdBrainReport? report) {
+    if (report == null) return {};
+    return {
+      for (final item in report.markets)
+        if (_valid(item.probability))
+          (item.market == 'HOME SCORES' ? 'CASA SEGNA' :
+            item.market == 'AWAY SCORES' ? 'OSPITE SEGNA' :
+            normalizeAnalysisMarket(item.market)): item.probability,
+    };
+  }
+
   static void _addDoubleChance(Map<String, double> result, List<double> triple) {
     if (!_fullDistribution(triple)) return;
     final sum = triple.reduce((a, b) => a + b);
