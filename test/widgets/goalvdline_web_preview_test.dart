@@ -3,8 +3,45 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smartbet_ai_new/web_preview/goalvdline_web_preview.dart';
 import 'package:smartbet_ai_new/web_preview/preview_research.dart';
 import 'package:smartbet_ai_new/web_preview/preview_engines.dart';
+import 'package:smartbet_ai_new/web_preview/preview_archive.dart';
 
 void main(){
+  test('W06 preserves originals, detects conflicts and retains tombstones',(){
+    final merged=previewMerge(demoLocalArchive,demoIncomingArchive);
+    expect(merged.added,1);
+    expect(merged.unchanged,1);
+    expect(merged.updated,0);
+    expect(merged.conflicts.length,2);
+    expect(merged.records.length,4);
+    expect(merged.records.firstWhere((r)=>r.id=='demo-note-b').revision,2);
+    expect(merged.records.firstWhere((r)=>r.id=='demo-note-deleted').deleted,isTrue);
+    final repeated=previewMerge(merged.records,demoIncomingArchive);
+    expect(repeated.added,0);
+    expect(repeated.conflicts.length,2);
+    expect(()=>previewMerge(demoLocalArchive,[demoIncomingArchive.first,demoIncomingArchive.first]),throwsFormatException);
+    expect(()=>previewMerge(demoLocalArchive,[const DemoArchiveRecord('real-id','Not allowed',1)]),throwsFormatException);
+    expect(demoLocalArchive.length,3);
+  });
+  testWidgets('W06 archive conflict preview and reset',(tester)async{
+    tester.view.physicalSize=const Size(1280,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const GoalVdLineWebPreview());
+    await tester.tap(find.descendant(of:find.byType(NavigationRail),matching:find.text('Storico')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sincronizzazione reale disattivata'),findsOneWidget);
+    await tester.tap(find.byKey(const Key('demo-sync-run')));
+    await tester.pumpAndSettle();
+    expect(find.text('Conflitti da esaminare: 2'),findsOneWidget);
+    expect(find.text('Sovrascritture automatiche: 0'),findsOneWidget);
+    await tester.ensureVisible(find.text('Azzera simulazione'));
+    await tester.tap(find.text('Azzera simulazione'));
+    await tester.pumpAndSettle();
+    expect(find.text('Conflitti da esaminare: 2'),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
+
   test('W05 spread excludes Meta and preserves unavailable values',(){
     final rows=previewEngineRows('demo-a','1');
     expect(rows.length,4);

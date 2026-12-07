@@ -19,3 +19,6 @@ W03 passed 47818883262. W04 adds explicitly fictional teams and data, day/compet
 
 ## W05 — four-engine comparison interface (synthetic only)
 W04 corrected and passed 47819703108. W05 displays four cards with six illustrative markets, fixture selection, constituent coverage and spread excluding Meta, explicit missing values and no implied historical performance. Quote Lab remains independent. All values are invented for layout tests, not actual forecasts. Production engine integration, network identity, data licensing and safe backend access remain open. No deployment, no cost, no mobile code changes.
+
+## W06 — non-destructive archive merge prototype
+W05 passed 47820622251. A memory-only fictional archive comparison detects exact duplicate records, adds new IDs, retains deleted tombstones, rejects invalid/duplicate batches atomically, and leaves divergent content as explicit unresolved conflicts regardless of revision. No production account, data transfer, storage, mobile schema migration, API or database. Before actual sync: separate authenticated account namespace, explicit opt-in/import scope, server-assigned revision and transactional compare-and-swap, tombstone retention policy, encrypted transit, backup/export and rollback tests. No deployment or new costs.

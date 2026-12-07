@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'preview_research.dart';
 import 'preview_engines.dart';
+import 'preview_archive.dart';
 
 const _night=Color(0xFF0B1929);
 const _panel=Color(0xFF152C40);
@@ -68,7 +69,7 @@ class _PreviewShellState extends State<_PreviewShell>{
                 1=>_calendar(),
                 2=>_quoteLab(),
                 3=>PreviewEngineComparison(initial:_selectedFixture),
-                4=>_info('Archivio personale','Nessun dato registrato. La sincronizzazione con iPhone richiede un account protetto e un archivio separato.',Icons.history),
+                4=>const PreviewArchive(),
                 _=>_info('Accesso e privacy','Questa anteprima è isolata. Prima di ospitarla con dati reali saranno necessari autenticazione, autorizzazioni e controllo delle richieste API.',Icons.lock_outline),
               },
             ]),
