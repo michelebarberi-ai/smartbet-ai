@@ -42,6 +42,47 @@ void main() {
     expect(study.ranges['1X']!.upper, closeTo(.75, 1e-8));
   });
 
+  test('Al-Gharafa – Al-Nassr screenshot: Bet365 and Betfair', () {
+    IntermarketQuoteGroup g(List<String> labels,List<double> odds) =>
+      IntermarketQuoteGroup(labels,odds);
+    IntermarketSnapshot fixture(int id,List<List<double>> base,
+      List<List<double>> other,Map<int,List<double>> handicaps) {
+      final names=['','OVER 2.5','OVER 3.5','OVER 4.5','CASA OVER 1.5',
+        'CASA OVER 2.5','OSPITE OVER 1.5','OSPITE OVER 2.5'];
+      return IntermarketSnapshot(fixtureId: 1,bookmakerId:id,
+        bookmaker:'Demo $id',updatedAt:at,
+        pairs:{for(var i=0;i<base.length;i++)
+          IntermarketMarket.values[i]:IntermarketPair(base[i][0],base[i][1])},
+        additional:{
+          '1X2':g(['1','X','2'],other[0]),
+          for(var i=1;i<other.length;i++)
+            names[i]:g([names[i],names[i].replaceFirst('OVER','UNDER')],other[i]),
+          for(final e in handicaps.entries)
+            'HCP EURO CASA ${e.key}':g([
+              'HCP EURO CASA ${e.key} 1','HCP EURO CASA ${e.key} X',
+              'HCP EURO CASA ${e.key} 2'],e.value),
+        });
+    }
+    final snapshots=[
+      fixture(8,[[1.62,2.20],[1.07,7.50],[1.53,2.38],[1.03,10]],
+        [[7,6.25,1.27],[1.25,3.75],[1.67,2.10],[2.50,1.50],
+          [3.50,1.28],[8,1.06],[1.20,4.33],[1.62,2.20]],
+        {-1:[19,11,1.08],1:[4,4.50,1.57],2:[2.25,4.33,2.38],
+          3:[1.53,5,3.75],4:[1.25,7,7]}),
+      fixture(3,[[1.53,2.38],[1.06,8.50],[1.44,2.63],[1.03,10]],
+        [[8.50,6,1.20],[1.22,3.80],[1.65,2.20],[2.55,1.50],
+          [3.25,1.29],[8.50,1.05],[1.17,4.50],[1.62,2.20]],
+        {1:[3.75,4.50,1.57],2:[2.20,4.20,2.40]}),
+    ];
+    for(final s in snapshots){
+      expect(engine.analyze(s).unavailable,isNotNull);
+      final study=engine.analyze(s,marginEnvelope:true);
+      expect(study.unavailable,isNull);
+      expect(study.ranges,isNotEmpty);
+      expect(study.ranges['1X'],isNotNull);
+    }
+  });
+
   test('margin study is saved distinctly from exact and historical research', () {
     final r = PersonalResearchObservation(fixtureId: '1', match: 'A – B',
       market: '1X', method: 'IntermarketMargin', bookmaker: 'Demo',
