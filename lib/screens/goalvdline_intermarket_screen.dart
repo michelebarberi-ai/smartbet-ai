@@ -27,7 +27,8 @@ List<_BookStudy> _analyzeBooks(List<IntermarketSnapshot> snapshots){
 }
 _BookStudy _studyBook(IntermarketSnapshot s){
   final study=const GoalVdLineIntermarket().analyze(s);
-  final expanded=const GoalVdLineIntermarketConstraints().analyze(s);
+  const constraints=GoalVdLineIntermarketConstraints();
+  var expanded=constraints.analyze(s);
   final ranges=<String,IntermarketRange>{};
   bool consistent=expanded.unavailable==null&&(!s.complete||study.coherent);
   String canonical(String name)=>switch(name){
@@ -41,6 +42,14 @@ _BookStudy _studyBook(IntermarketSnapshot s){
   }
   if(study.coherent)study.ranges.forEach(addRange);
   if(expanded.unavailable==null)expanded.ranges.forEach(addRange);
+  // Never intersect exact base constraints with relaxed margin bounds.
+  if(!consistent){
+    final relaxed=constraints.analyze(s,marginEnvelope:true);
+    expanded=relaxed;
+    ranges.clear();
+    consistent=relaxed.unavailable==null;
+    if(consistent)relaxed.ranges.forEach(addRange);
+  }
   return _BookStudy(s,study,expanded,Map.unmodifiable(ranges),consistent);
 }
 class _FixtureStudy{
@@ -126,6 +135,41 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
   @override
   void dispose(){_stop=true;_odds.dispose();super.dispose();}
   String _pct(double p)=>'${(p*100).toStringAsFixed(1)}%';
+  String _competition(MatchModel m)=>'${m.league.toUpperCase().startsWith('AFC ')?'Asia':m.country} · ${m.league}';
+  // One latest eligible snapshot per bookmaker. Each complete market is
+  // normalized separately. The spread describes source disagreement only.
+  Widget _summary(_FixtureStudy result){
+    final latest=<int,IntermarketSnapshot>{};
+    for(final book in result.books){
+      final s=book.snapshot,old=latest[s.bookmakerId];
+      if(old==null||s.updatedAt.isAfter(old.updatedAt))latest[s.bookmakerId]=s;
+    }
+    final values=<String,List<double>>{};
+    void add(String name,double p)=>(values[name]??=[]).add(p);
+    const names={IntermarketMarket.bothScore:'GOAL',IntermarketMarket.over15:'OVER 1.5',
+      IntermarketMarket.homeScores:'CASA SEGNA',IntermarketMarket.awayScores:'OSPITE SEGNA'};
+    for(final s in latest.values){
+      final seen=<String>{};
+      for(final e in s.pairs.entries){if(e.value.valid){final name=names[e.key]!;seen.add(name);add(name,e.value.normalized);}}
+      for(final g in s.additional.values){if(g.valid){for(final e in g.normalized.entries){
+        if(seen.add(e.key))add(e.key,e.value);
+      }}}
+    }
+    const display=['1','X','2','GOAL','OVER 1.5','OVER 2.5','OVER 3.5','UNDER 4.5','CASA SEGNA','OSPITE SEGNA','CASA OVER 1.5','OSPITE OVER 1.5'];
+    return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('Sintesi delle quote · ${latest.length} bookmaker',style:const TextStyle(fontWeight:FontWeight.bold)),
+      const Text('Probabilità implicite normalizzate · dispersione tra fonti, non previsione o intervallo di confidenza.'),
+      const SizedBox(height:8),
+      for(final name in display)if(values.containsKey(name))...[
+        Row(children:[Expanded(child:Text(name)),Text(values[name]!.length==1?_pct(values[name]!.single):
+          '${_pct(values[name]!.reduce((a,b)=>math.min(a,b)))} – ${_pct(values[name]!.reduce((a,b)=>math.max(a,b)))}')]),
+        Text('${values[name]!.length} fonti',style:Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height:4),
+      ],
+      Text('Incroci matematici: ${result.books.where((b)=>b.informative).length} rilevazioni informative; ${result.books.where((b)=>!b.consistent).length} discordanti.'),
+      const Text('La verifica storica resta separata: nessuna frequenza storica viene dedotta da queste sole quote.'),
+    ])));
+  }
   String _label(IntermarketMarket m)=>switch(m){
     IntermarketMarket.bothScore=>'Gol / No Gol',
     IntermarketMarket.over15=>'Over / Under 1.5',
@@ -165,7 +209,7 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
           if(!_onlyInformative||_results[m.fixtureId]!.informative)
             Card(child:ListTile(
               title:Text(m.homeTeam+' – '+m.awayTeam),
-              subtitle:Text(m.country+' · '+m.league+'\n'+_results[m.fixtureId]!.status+
+              subtitle:Text(_competition(m)+'\n'+_results[m.fixtureId]!.status+
                 ' · '+_results[m.fixtureId]!.sources.toString()+' fonti'),
               leading:Icon(_results[m.fixtureId]!.informative?Icons.analytics_outlined:Icons.info_outline),
               trailing:const Icon(Icons.chevron_right),
@@ -177,10 +221,14 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
     Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>Scaffold(
       appBar:AppBar(title:Text(match.homeTeam+' – '+match.awayTeam)),
       body:ListView(padding:const EdgeInsets.all(16),children:[
-        Text(match.country+' · '+match.league),Text(result.status),
-        Text(result.diagnostic),
+        Text(_competition(match)),Text(result.status),
+        if(result.books.isNotEmpty)_summary(result),
+        ExpansionTile(title:const Text('Diagnostica del feed'),children:[Text(result.diagnostic)]),
         if(result.sources>result.books.length)Text('Mostrate ${result.books.length} fonti su ${result.sources}.'),
-        for(final b in result.books)_snapshot(b,match),
+        for(final b in result.books)Card(child:ExpansionTile(
+          title:Text(b.snapshot.bookmaker),
+          subtitle:Text(!b.consistent?'Vincoli discordanti':b.expanded.marginEnvelope?'Intervalli con ipotesi sul margine':b.informative?'Incroci disponibili':'Dati parziali'),
+          children:[_snapshot(b,match)])),
       ]))));
   }
   Widget _snapshot(_BookStudy b,MatchModel match){
@@ -203,16 +251,16 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
           Text('Esiti normalizzati disponibili: '+expanded.inputs.toString()),
           if(expanded.unavailable!=null)Text(expanded.unavailable!,style:const TextStyle(color:Colors.amberAccent))
           else ...[
-            const Text('Intervalli esterni deducibili: non sono stime puntuali né verifica globale di fattibilità.'),
+            Text(expanded.marginEnvelope?'Intervalli esterni con ipotesi di margine non negativo per esito; non sono previsioni, intervalli di confidenza o prova di fattibilità globale.':'Intervalli esterni deducibili: non sono stime puntuali né verifica globale di fattibilità.'),
             for(final e in expanded.ranges.entries)Padding(padding:const EdgeInsets.symmetric(vertical:3),
               child:Row(children:[Expanded(child:Text(e.key)),Text(_pct(e.value.lower)+' – '+_pct(e.value.upper))])),
           ],
           const Divider(),
         ],
         if(b.groups<2)const Text('Un solo gruppo completo: non costituisce un incrocio tra mercati.'),
-        if(study.unavailable!=null)Text(study.unavailable!,style:const TextStyle(color:Colors.amberAccent)),
+        if(study.unavailable!=null)Text('Analisi esatta di base: ${study.unavailable!}',style:const TextStyle(color:Colors.amberAccent)),
         if(!consistent)const Text('Contraddizioni nei vincoli: salvataggio sospeso.',style:TextStyle(color:Colors.amberAccent)),
-        if(study.coherent&&consistent)...[
+        if(study.coherent&&consistent&&!expanded.marginEnvelope)...[
           const Text('Vincoli matematici compatibili',style:TextStyle(fontWeight:FontWeight.bold)),
           for(final entry in study.ranges.entries)
             Padding(padding:const EdgeInsets.symmetric(vertical:4),
@@ -226,7 +274,7 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
               fixtureId:s.fixtureId.toString(),
               match:match.homeTeam+' – '+
                 match.awayTeam,
-              market:e.key,method:'Intermarket',bookmaker:s.bookmaker,
+              market:e.key,method:expanded.marginEnvelope?'IntermarketMargin':'Intermarket',bookmaker:s.bookmaker,
               country:match.country,
               league:match.league,
               kickoffAt:DateTime.parse(match.date),
