@@ -31,7 +31,7 @@ Map<String,IntermarketQuoteGroup> parseIntermarketAdditional(List<dynamic> bets)
     if(![1,5,9,16,17].contains(id))continue;
     final rows=<String,Map<String,double>>{},labels=<String,List<String>>{};
     for(final v in bet['values'] as List){
-      if(v is! Map)continue;
+      if(v is! Map||v['suspended']==true)continue;
       final odd=double.tryParse(v['odd'].toString());
       if(odd==null||!odd.isFinite||odd<=1||odd>1000)continue;
       final value=(v['value']?.toString()??'').trim().toLowerCase().replaceAll(',','.').replaceAll(RegExp(r'\s+'),' ');
@@ -131,27 +131,56 @@ class GoalVdLineIntermarket {
   }
 }
 
+/// Numeric diagnostics only. Never retain the raw provider payload.
+class IntermarketFeedDiagnostics {
+  int rows=0,matchingRows=0,missingIdentity=0,wrongIdentity=0;
+  int missingTime=0,stale=0,futureTime=0,books=0,filtered=0,invalidBooks=0;
+  int incomplete=0,ambiguous=0,accepted=0;
+  String get summary=>[
+    'Righe feed: $rows · fixture corrispondenti: $matchingRows',
+    if(missingIdentity>0)'Identità fixture mancante: $missingIdentity',
+    if(wrongIdentity>0)'Fixture diversa: $wrongIdentity',
+    if(missingTime>0)'Aggiornamento non verificabile: $missingTime',
+    if(stale>0)'Aggiornamento oltre 4 ore: $stale',
+    if(futureTime>0)'Aggiornamento futuro: $futureTime',
+    'Bookmaker ricevuti: $books · filtrati: $filtered',
+    if(invalidBooks>0)'Bookmaker senza dati validi: $invalidBooks',
+    if(incomplete>0)'Nessun gruppo completo e valido: $incomplete',
+    if(ambiguous>0)'Rilevazioni discordanti: $ambiguous',
+    'Rilevazioni ammesse: $accepted',
+  ].join(' · ');
+}
+
 /// Strict provider IDs and complementary prices from a single feed row/book.
 /// Never combine books, timestamps, half-time, integer or handicap lines.
 class IntermarketFeedParser {
   const IntermarketFeedParser();
   List<IntermarketSnapshot> parse({required Iterable<dynamic> rows,required int fixtureId,
-    required DateTime now,required bool Function(String) allowsBookmaker}){
+    required DateTime now,required bool Function(String) allowsBookmaker,IntermarketFeedDiagnostics? diagnostics}){
     final result=<IntermarketSnapshot>[];
     for(final row in rows){
-      if(row is! Map)continue;
+      if(diagnostics!=null)diagnostics.rows++;
+      if(row is! Map){if(diagnostics!=null)diagnostics.missingIdentity++;continue;}
       final fixture=row['fixture'];
-      if(fixture is! Map||int.tryParse(fixture['id'].toString())!=fixtureId)continue;
+      final idFromRow=fixture is Map?int.tryParse(fixture['id'].toString()):null;
+      if(idFromRow==null){if(diagnostics!=null)diagnostics.missingIdentity++;continue;}
+      if(idFromRow!=fixtureId){if(diagnostics!=null)diagnostics.wrongIdentity++;continue;}
+      if(diagnostics!=null)diagnostics.matchingRows++;
       final stamp=row['update']?.toString()??'';
-      if(!RegExp(r'(Z|[+-]\d\d:\d\d)$',caseSensitive:false).hasMatch(stamp))continue;
-      final at=DateTime.tryParse(stamp)?.toUtc();
-      if(at==null||at.isAfter(now)||now.difference(at)>=const Duration(hours:4))continue;
+      // DateTime recognizes explicit offsets with or without a colon.
+      // A local timestamp without timezone is not safe to interpret.
+      final at=DateTime.tryParse(stamp);
+      if(at==null||!at.isUtc){if(diagnostics!=null)diagnostics.missingTime++;continue;}
+      if(at.isAfter(now)){if(diagnostics!=null)diagnostics.futureTime++;continue;}
+      if(now.difference(at)>=const Duration(hours:4)){if(diagnostics!=null)diagnostics.stale++;continue;}
       final books=row['bookmakers'];
       if(books is! List)continue;
       for(final book in books){
-        if(book is! Map)continue;
+        if(diagnostics!=null)diagnostics.books++;
+        if(book is! Map){if(diagnostics!=null)diagnostics.invalidBooks++;continue;}
         final id=int.tryParse(book['id'].toString())??0,name=book['name']?.toString().trim()??'';
-        if(id<=0||name.isEmpty||!allowsBookmaker(name)||book['bets'] is! List)continue;
+        if(id<=0||name.isEmpty||book['bets'] is! List){if(diagnostics!=null)diagnostics.invalidBooks++;continue;}
+        if(!allowsBookmaker(name)){if(diagnostics!=null)diagnostics.filtered++;continue;}
         final quotes=<IntermarketMarket,Map<bool,double>>{},conflicts=<IntermarketMarket>{};
         for(final bet in book['bets'] as List){
           if(bet is! Map||bet['values'] is! List)continue;
@@ -164,7 +193,7 @@ class IntermarketFeedParser {
           // Collect both sides in a single market object; never combine aliases.
           final sides=<bool,double>{};
           for(final v in bet['values'] as List){
-            if(v is! Map)continue;
+            if(v is! Map||v['suspended']==true)continue;
             final label=(v['value']?.toString()??'').trim().toLowerCase().replaceAll(',','.').replaceAll(RegExp(r'\s+'),' ');
             final yesNo=betId==8||betId==43||betId==44;
             final line=betId==5?'1.5':'0.5';
@@ -191,6 +220,7 @@ class IntermarketFeedParser {
         final additional=parseIntermarketAdditional(book['bets'] as List);
         if(pairs.isNotEmpty||additional.isNotEmpty)result.add(IntermarketSnapshot(fixtureId:fixtureId,
           bookmakerId:id,bookmaker:name,updatedAt:at,pairs:pairs,additional:additional));
+        else if(diagnostics!=null)diagnostics.incomplete++;
       }
     }
     final grouped=<String,IntermarketSnapshot>{},ambiguous=<String>{};
@@ -204,11 +234,12 @@ class IntermarketFeedParser {
     }
     final clean=grouped.entries.where((e)=>!ambiguous.contains(e.key)).map((e)=>e.value).toList();
     clean.sort((a,b){
-      final c=b.pairs.length.compareTo(a.pairs.length);
+      final c=(b.pairs.length+b.additional.length).compareTo(a.pairs.length+a.additional.length);
       if(c!=0)return c;
       final d=b.updatedAt.compareTo(a.updatedAt);
       return d!=0?d:a.bookmakerId.compareTo(b.bookmakerId);
     });
+    if(diagnostics!=null){diagnostics.ambiguous=ambiguous.length;diagnostics.accepted=clean.length;}
     return List.unmodifiable(clean);
   }
 }

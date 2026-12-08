@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import '../models/match_model.dart';
@@ -8,6 +9,52 @@ import '../services/odds_service.dart';
 import '../services/personal_coupon_store.dart';
 import '../widgets/save_personal_research_button.dart';
 
+class _BookStudy {
+  final IntermarketSnapshot snapshot;
+  final IntermarketStudy base;
+  final IntermarketExpandedStudy expanded;
+  final Map<String,IntermarketRange> ranges;
+  final bool consistent;
+  const _BookStudy(this.snapshot,this.base,this.expanded,this.ranges,this.consistent);
+  int get groups=>snapshot.pairs.length+snapshot.additional.length;
+  bool get informative=>groups>=2&&consistent&&ranges.isNotEmpty;
+}
+
+/// Run CPU-heavy constraint calculations off the UI isolate; only store
+/// a bounded batch of provider snapshots in memory. No extra HTTP here.
+List<_BookStudy> _analyzeBooks(List<IntermarketSnapshot> snapshots){
+  return [for(final s in snapshots.take(10))_studyBook(s)];
+}
+_BookStudy _studyBook(IntermarketSnapshot s){
+  final study=const GoalVdLineIntermarket().analyze(s);
+  final expanded=const GoalVdLineIntermarketConstraints().analyze(s);
+  final ranges=<String,IntermarketRange>{};
+  bool consistent=expanded.unavailable==null&&(!s.complete||study.coherent);
+  String canonical(String name)=>switch(name){
+    'Entrambe segnano'=>'GOAL','2-0 esatto'=>'2-0','0-2 esatto'=>'0-2',_=>name,
+  };
+  void addRange(String name,IntermarketRange value){
+    final key=canonical(name),old=ranges[key];
+    final low=math.max(old?.lower??0.0,value.lower),high=math.min(old?.upper??1.0,value.upper);
+    if(low>high+1e-8){consistent=false;return;}
+    ranges[key]=IntermarketRange(math.min(low,high),high);
+  }
+  if(study.coherent)study.ranges.forEach(addRange);
+  if(expanded.unavailable==null)expanded.ranges.forEach(addRange);
+  return _BookStudy(s,study,expanded,Map.unmodifiable(ranges),consistent);
+}
+class _FixtureStudy{
+  final List<_BookStudy> books;
+  final String diagnostic;
+  final int sources;
+  const _FixtureStudy(this.books,this.diagnostic,this.sources);
+  bool get informative=>books.any((b)=>b.informative);
+  String get status=>informative?'Incroci disponibili':
+    books.isEmpty?'Quote non utilizzabili':
+    books.every((b)=>b.groups<2)?'Solo un gruppo per fonte: incrocio non disponibile':
+    books.any((b)=>!b.consistent)?'Vincoli discordanti o dati insufficienti':'Nessun intervallo informativo';
+}
+
 class GoalVdLineIntermarketScreen extends StatefulWidget {
   final List<MatchModel> matches;
   final bool italianOnly;
@@ -16,38 +63,68 @@ class GoalVdLineIntermarketScreen extends StatefulWidget {
   State<GoalVdLineIntermarketScreen> createState()=>_IntermarketState();
 }
 class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
-  int? _id;
-  bool _busy=false;
+  static const batchSize=20;
+  final _odds=OddsService();
+  final _results=<int,_FixtureStudy>{};
+  bool _busy=false,_stop=false,_onlyInformative=false;
+  int _progress=0,_total=0;
   String? _message;
-  List<IntermarketSnapshot> _snapshots=[];
-  @override
-  void initState(){super.initState();if(widget.matches.isNotEmpty)_id=widget.matches.first.fixtureId;}
-  Future<void> _analyze()async{
-    if(_busy||_id==null)return;
-    final match=widget.matches.firstWhere((m)=>m.fixtureId==_id);
-    setState((){_busy=true;_message=null;_snapshots=[];});
+  List<MatchModel> get _eligible=>{
+    for(final m in widget.matches)if(m.fixtureId>0&&GoalVdLinePrematchEligibility.allows(m))m.fixtureId:m
+  }.values.toList();
+  bool _providerBlocked(OddsLookupStatus? s)=>const {
+    OddsLookupStatus.quotaOrRateLimit,OddsLookupStatus.providerCooldownActive,
+    OddsLookupStatus.proxyConfigurationError,OddsLookupStatus.proxyAccessDenied,
+    OddsLookupStatus.proxyRouteUnavailable,OddsLookupStatus.upstreamUnavailable,
+    OddsLookupStatus.networkError,
+  }.contains(s);
+  String _diagnostic(OddsLookupDiagnostic? d,FixtureMarketOdds? data){
+    if(data?.intermarketDiagnostic!=null)return data!.intermarketDiagnostic!;
+    return switch(d?.status){
+      OddsLookupStatus.noFeedRows=>'Il feed non ha restituito quote per questa partita.',
+      OddsLookupStatus.noItalianBookmakers=>'Nessun bookmaker compatibile con il filtro Italia.',
+      OddsLookupStatus.noBookmakers=>'Nessun bookmaker restituito.',
+      OddsLookupStatus.unsupportedMarkets=>'Mercati non riconosciuti o incompleti.',
+      OddsLookupStatus.quotaOrRateLimit||OddsLookupStatus.providerCooldownActive=>'Limite temporaneo del feed: elaborazione sospesa.',
+      _=>'Stato feed: '+(d?.status.name??'nessuna risposta'),
+    };
+  }
+  Future<void> _runBatch()async{
+    if(_busy)return;
+    final pending=_eligible.where((m)=>!_results.containsKey(m.fixtureId)).take(batchSize).toList();
+    if(pending.isEmpty)return;
+    setState((){_busy=true;_stop=false;_progress=0;_total=pending.length;_message=null;});
     try{
-      if(!GoalVdLinePrematchEligibility.allows(match)){
-        if(mounted)setState(()=>_message='Partita non più pre-match.');
-        return;
-      }
-      final kickoff=DateTime.tryParse(match.date);
-      if(kickoff==null){if(mounted)setState(()=>_message='Orario non verificabile.');return;}
-      List<IntermarketSnapshot> usable(FixtureMarketOdds? data)=>
-        (data?.intermarketSnapshots??const <IntermarketSnapshot>[])
+      for(final match in pending){
+        if(!mounted||_stop)break;
+        if(!GoalVdLinePrematchEligibility.allows(match))continue;
+        final kickoff=DateTime.tryParse(match.date);
+        if(kickoff==null){setState(()=>_results[match.fixtureId]=const _FixtureStudy([],'Orario non verificabile.',0));continue;}
+        final data=OddsService.peekCachedFixtureOdds(fixtureId:match.fixtureId,italianBookmakerOnly:widget.italianOnly)
+          ??await _odds.getFixtureMarketOdds(fixtureId:match.fixtureId,italianBookmakerOnly:widget.italianOnly);
+        if(!mounted||_stop)break;
+        final diagnostic=_odds.diagnosticFor(fixtureId:match.fixtureId,italianBookmakerOnly:widget.italianOnly);
+        if(data==null&&_providerBlocked(diagnostic?.status)){
+          setState(()=>_message=_diagnostic(diagnostic,data)+' Riprendi manualmente quando disponibile.');
+          break;
+        }
+        final snapshots=(data?.intermarketSnapshots??const <IntermarketSnapshot>[])
           .where((s)=>s.usable(fixture:match.fixtureId,kickoff:kickoff,now:DateTime.now())).toList();
-      var rows=usable(OddsService.peekCachedFixtureOdds(fixtureId:match.fixtureId,
-        italianBookmakerOnly:widget.italianOnly));
-      if(!rows.any((s)=>s.complete)){
-        rows=usable(await OddsService().getFixtureMarketOdds(fixtureId:match.fixtureId,
-          italianBookmakerOnly:widget.italianOnly));
+        final books=await compute(_analyzeBooks,snapshots);
+        if(!mounted||_stop)break;
+        final reason=_diagnostic(diagnostic,data);
+        setState((){
+          _results[match.fixtureId]=_FixtureStudy(books,
+            snapshots.isEmpty&&data?.intermarketSnapshots.isNotEmpty==true?
+              reason+' · Rilevazioni scadute o non più pre-match.':reason,snapshots.length);
+          _progress++;
+        });
       }
-      if(!mounted)return;
-      setState((){_snapshots=rows;_message=rows.isEmpty?
-        'Nessuna coppia completa recente disponibile nel feed.':null;});
-    }catch(_){if(mounted)setState(()=>_message='Feed non disponibile; nessuna stima sostitutiva.');}
+    }catch(_){if(mounted)setState(()=>_message='Elaborazione parziale: feed o calcolo non disponibile. Riprova.');}
     finally{if(mounted)setState(()=>_busy=false);}
   }
+  @override
+  void dispose(){_stop=true;_odds.dispose();super.dispose();}
   String _pct(double p)=>'${(p*100).toStringAsFixed(1)}%';
   String _label(IntermarketMarket m)=>switch(m){
     IntermarketMarket.bothScore=>'Gol / No Gol',
@@ -56,40 +133,58 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
     IntermarketMarket.awayScores=>'Ospite segna / non segna',
   };
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Quote Lab · Intermarket')),
-    body:ListView(padding:const EdgeInsets.all(16),children:[
-      const Text('Laboratorio indipendente: relazioni tra mercati della stessa partita. Non utilizza Quote Lab storico o motori AI.'),
-      const SizedBox(height:12),
-      DropdownButton<int>(isExpanded:true,value:_id,
-        items:[for(final m in widget.matches)DropdownMenuItem(value:m.fixtureId,
-          child:Text('${m.homeTeam} – ${m.awayTeam}',overflow:TextOverflow.ellipsis))],
-        onChanged:_busy?null:(v)=>setState((){_id=v;_snapshots=[];_message=null;})),
-      FilledButton.icon(onPressed:_busy||_id==null?null:_analyze,icon:const Icon(Icons.analytics_outlined),
-        label:const Text('Studia relazioni tra quote')),
-      if(_busy)const LinearProgressIndicator(),
-      if(_message!=null)Text(_message!),
-      const SizedBox(height:8),
-      const Text('Quote dello stesso bookmaker e aggiornamento entro 4 ore. Normalizzazione proporzionale; non sono probabilità reali validate.'),
-      for(final s in _snapshots.take(10))_snapshot(s),
-      if(_snapshots.length>10)Text('Mostrate 10 fonti su ${_snapshots.length}, ordinate per completezza e data.'),
-    ]));
-  Widget _snapshot(IntermarketSnapshot s){
-    final study=const GoalVdLineIntermarket().analyze(s);
-    final expanded=const GoalVdLineIntermarketConstraints().analyze(s);
-    // Never replace a sharper V1 bound with a wider V2 bound.
-    final ranges=<String,IntermarketRange>{};
-    bool consistent=expanded.unavailable==null&&(!s.complete||study.coherent);
-    String canonical(String name)=>switch(name){
-      'Entrambe segnano'=>'GOAL','2-0 esatto'=>'2-0','0-2 esatto'=>'0-2',_=>name,
-    };
-    void addRange(String name,IntermarketRange value){
-      final key=canonical(name),old=ranges[key];
-      final low=math.max(old?.lower??0.0,value.lower),high=math.min(old?.upper??1.0,value.upper);
-      if(low>high+1e-8){consistent=false;return;}
-      ranges[key]=IntermarketRange(math.min(low,high),high);
-    }
-    if(study.coherent)study.ranges.forEach(addRange);
-    if(expanded.unavailable==null)expanded.ranges.forEach(addRange);
+  Widget build(BuildContext context){
+    final eligible=_eligible;
+    final checked=eligible.where((m)=>_results.containsKey(m.fixtureId)).toList()
+      ..sort((a,b)=>(_results[b.fixtureId]!.informative?1:0).compareTo(_results[a.fixtureId]!.informative?1:0));
+    final available=checked.where((m)=>_results[m.fixtureId]!.informative).length;
+    final remaining=eligible.length-checked.length;
+    return Scaffold(appBar:AppBar(title:const Text('Quote Lab · Intermarket')),
+      body:ListView(padding:const EdgeInsets.all(16),children:[
+        const Text('Laboratorio indipendente · analisi del palinsesto selezionato'),
+        Text(widget.italianOnly?'Filtro bookmaker Italia attivo':'Tutti i bookmaker del feed'),
+        Text('Partite future: ${eligible.length} · esaminate: ${checked.length} · incroci disponibili: $available'),
+        FilledButton.icon(onPressed:_busy||remaining==0?null:_runBatch,
+          icon:const Icon(Icons.analytics_outlined),
+          label:Text(remaining==0?'Analisi completata':'Analizza palinsesto · ${math.min(batchSize,remaining)} partite')),
+        if(_busy)...[
+          LinearProgressIndicator(value:_total==0?null:_progress/_total),
+          Text('Elaborazione $_progress/$_total'),
+          OutlinedButton(onPressed:()=>setState(()=>_stop=true),child:const Text('Interrompi dopo il controllo corrente')),
+        ],
+        if(_message!=null)Text(_message!,style:const TextStyle(color:Colors.amberAccent)),
+        if(!_busy&&checked.any((m)=>!_results[m.fixtureId]!.informative))
+          OutlinedButton(onPressed:(){
+            setState(()=>_results.removeWhere((_,r)=>!r.informative));
+            _runBatch();
+          },child:const Text('Riprova dati non disponibili (rispetta la cache)')),
+        SwitchListTile(value:_onlyInformative,onChanged:(v)=>setState(()=>_onlyInformative=v),
+          title:const Text('Solo partite con incroci disponibili')),
+        const Text('Blocchi fino a 20 partite. Nessuna selezione manuale richiesta. Quote dello stesso bookmaker e aggiornamento entro 4 ore.'),
+        for(final m in checked)
+          if(!_onlyInformative||_results[m.fixtureId]!.informative)
+            Card(child:ListTile(
+              title:Text(m.homeTeam+' – '+m.awayTeam),
+              subtitle:Text(m.country+' · '+m.league+'\n'+_results[m.fixtureId]!.status+
+                ' · '+_results[m.fixtureId]!.sources.toString()+' fonti'),
+              leading:Icon(_results[m.fixtureId]!.informative?Icons.analytics_outlined:Icons.info_outline),
+              trailing:const Icon(Icons.chevron_right),
+              onTap:()=>_open(m,_results[m.fixtureId]!),
+            )),
+      ]));
+  }
+  void _open(MatchModel match,_FixtureStudy result){
+    Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>Scaffold(
+      appBar:AppBar(title:Text(match.homeTeam+' – '+match.awayTeam)),
+      body:ListView(padding:const EdgeInsets.all(16),children:[
+        Text(match.country+' · '+match.league),Text(result.status),
+        Text(result.diagnostic),
+        if(result.sources>result.books.length)Text('Mostrate ${result.books.length} fonti su ${result.sources}.'),
+        for(final b in result.books)_snapshot(b,match),
+      ]))));
+  }
+  Widget _snapshot(_BookStudy b,MatchModel match){
+    final s=b.snapshot,study=b.base,expanded=b.expanded,ranges=b.ranges,consistent=b.consistent;
     return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('${s.bookmaker} #${s.bookmakerId}',style:const TextStyle(fontWeight:FontWeight.bold)),
@@ -114,6 +209,7 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
           ],
           const Divider(),
         ],
+        if(b.groups<2)const Text('Un solo gruppo completo: non costituisce un incrocio tra mercati.'),
         if(study.unavailable!=null)Text(study.unavailable!,style:const TextStyle(color:Colors.amberAccent)),
         if(!consistent)const Text('Contraddizioni nei vincoli: salvataggio sospeso.',style:TextStyle(color:Colors.amberAccent)),
         if(study.coherent&&consistent)...[
@@ -125,15 +221,15 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
                   '${_pct(entry.value.lower)} – ${_pct(entry.value.upper)}')])),
           const Text('Intervalli condizionati alle quote normalizzate: non sono intervalli di confidenza. Un 2-0 esatto non è identificabile con questi soli mercati.'),
         ],
-          if(_id!=null&&consistent&&ranges.isNotEmpty)SavePersonalResearchButton(observations:[
+          if(b.informative)SavePersonalResearchButton(observations:[
             for(final e in ranges.entries.take(50))PersonalResearchObservation(
               fixtureId:s.fixtureId.toString(),
-              match:widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).homeTeam+' – '+
-                widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).awayTeam,
+              match:match.homeTeam+' – '+
+                match.awayTeam,
               market:e.key,method:'Intermarket',bookmaker:s.bookmaker,
-              country:widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).country,
-              league:widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).league,
-              kickoffAt:DateTime.parse(widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).date),
+              country:match.country,
+              league:match.league,
+              kickoffAt:DateTime.parse(match.date),
               quotedAt:s.updatedAt,lower:e.value.lower,upper:e.value.upper),
           ]),
       ])));

@@ -124,6 +124,7 @@ class FixtureMarketOdds {
   final int bookmakerCount;
   final List<GoalVdLineExtraQuoteEvidence> extraQuoteEvidence;
   final List<IntermarketSnapshot> intermarketSnapshots;
+  final String? intermarketDiagnostic;
 
   const FixtureMarketOdds({
     required this.fixtureId,
@@ -132,6 +133,7 @@ class FixtureMarketOdds {
     required this.bookmakerCount,
     this.extraQuoteEvidence = const [],
     this.intermarketSnapshots = const [],
+    this.intermarketDiagnostic,
   });
 
   BestOdd? oddFor(String outcome) {
@@ -1021,17 +1023,18 @@ class OddsService {
         }
       }
 
+      final intermarketDiagnostics=IntermarketFeedDiagnostics();
+      final intermarketSnapshots=const IntermarketFeedParser().parse(
+        rows:responseData,fixtureId:fixtureId,now:_now(),diagnostics:intermarketDiagnostics,
+        allowsBookmaker:(name)=>(!italianBookmakerOnly||ItalianBookmakerMarketFilter.appearsInItalianMarket(name))&&
+          (normalizedBookmaker==null||_bookmakerMatches(name,requestedBookmaker!)));
       final result = FixtureMarketOdds(
         fixtureId: fixtureId,
         matchWinner: matchWinner,
         bestByOutcome: Map.unmodifiable(bestByOutcome),
         bookmakerCount: bookmakerIds.length,
-        intermarketSnapshots: const IntermarketFeedParser().parse(
-          rows: responseData, fixtureId: fixtureId, now: _now(),
-          allowsBookmaker: (name) =>
-              (!italianBookmakerOnly || ItalianBookmakerMarketFilter.appearsInItalianMarket(name)) &&
-              (normalizedBookmaker == null || _bookmakerMatches(name, requestedBookmaker!)),
-        ),
+        intermarketSnapshots:intermarketSnapshots,
+        intermarketDiagnostic:intermarketDiagnostics.summary,
         extraQuoteEvidence: GoalVdLineExtraQuoteEvidence.parse(
           rows: responseData, fixtureId: fixtureId, now: _now(),
           allowsBookmaker: (name) =>
