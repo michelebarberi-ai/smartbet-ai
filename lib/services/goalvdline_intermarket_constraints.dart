@@ -9,17 +9,19 @@ class IntermarketExpandedStudy{
 }
 
 /// Necessary outer bounds, not a fitted model or global feasibility proof.
-/// Goal counts 0..4 are exact, 5/6 represent >=5. In the high-high region,
-/// 5:5, 5:6, 6:5 represent all three possible result orders.
+/// Scores 0..11 are representatives for events limited to totals <=4,
+/// exact scores <=4, and signed handicap differences -5..5. For larger
+/// scores every event pattern is represented by clipping the smaller
+/// high count to 5 and preserving difference up to magnitude 6.
 class GoalVdLineIntermarketConstraints{
   static const version='B89_INTERMARKET_OUTER_BOUNDS_V2';
   static const eps=1e-8;
   const GoalVdLineIntermarketConstraints();
-  static final _all=(BigInt.one<<49)-BigInt.one;
+  static final _all=(BigInt.one<<144)-BigInt.one;
   static BigInt _mask(bool Function(int,int) test){
     var m=BigInt.zero;
-    for(var h=0;h<=6;h++)for(var a=0;a<=6;a++){
-      if(test(h,a))m|=BigInt.one<<(h*7+a);
+    for(var h=0;h<=11;h++)for(var a=0;a<=11;a++){
+      if(test(h,a))m|=BigInt.one<<(h*12+a);
     }
     return m;
   }
@@ -44,7 +46,12 @@ class GoalVdLineIntermarketConstraints{
     'NO GOAL + UNDER 2.5':_mask((h,a)=>(h==0||a==0)&&h+a<=2),
     'MULTIGOL 1-3':_mask((h,a)=>h+a>=1&&h+a<=3),
     'MULTIGOL 2-4':_mask((h,a)=>h+a>=2&&h+a<=4),
-    for(var h=0;h<=3;h++)for(var a=0;a<=3;a++)'${h}-${a}':_mask((x,y)=>x==h&&y==a),
+    for(var h=0;h<=4;h++)for(var a=0;a<=4;a++)'${h}-${a}':_mask((x,y)=>x==h&&y==a),
+    for(var n=-5;n<=5;n++)...{
+      'HCP EURO CASA ${n} 1':_mask((h,a)=>h+n>a),
+      'HCP EURO CASA ${n} X':_mask((h,a)=>h+n==a),
+      'HCP EURO CASA ${n} 2':_mask((h,a)=>h+n<a),
+    },
   };
   static const targets=['1','X','2','1X','X2','12','OVER 2.5','UNDER 2.5','GOAL','NO GOAL',
     'Segna solo casa','Segna solo ospite','Casa 2+ gol, ospite 0','Ospite 2+ gol, casa 0',
@@ -84,7 +91,8 @@ class GoalVdLineIntermarketConstraints{
     }
     tighten(BigInt.zero,0,0);tighten(_all,1,1);
     for(final e in p.entries)tighten(_events[e.key]!,e.value,e.value);
-    final masks=_events.values.toSet().toList();
+    final targetNames={...targets,...p.keys,for(var h=0;h<=4;h++)for(var a=0;a<=4;a++)'$h-$a'};
+    final masks=targetNames.map((name)=>_events[name]!).toSet().toList();
     // Two bounded passes of inclusion and Frechet inequalities.
     for(var pass=0;pass<2&&!conflict;pass++){
       final known=bounds.entries.where((e)=>e.value.lower>eps||e.value.upper<1-eps).toList();
@@ -115,7 +123,7 @@ class GoalVdLineIntermarketConstraints{
     }
     if(conflict)return IntermarketExpandedStudy({},p.length,'Contraddizione rilevata nei vincoli normalizzati; nessun intervallo esteso.');
     final result=<String,IntermarketRange>{};
-    for(final name in targets){
+    for(final name in targetNames){
       if(p.containsKey(name))continue;
       final r=bounds[_events[name]]??const IntermarketRange(0,1);
       if(r.lower>eps||r.upper<1-eps)result[name]=r;

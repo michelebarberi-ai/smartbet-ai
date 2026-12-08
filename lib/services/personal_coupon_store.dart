@@ -149,6 +149,27 @@ class PersonalCouponStore extends ChangeNotifier {
     await _save();
   }
 
+  /// Select exactly one saved proposal per fixture, without deleting alternatives.
+  Future<bool> chooseProposal(String id,String fixtureId,String originalMarket)async{
+    await initialize();
+    final index=_coupons.indexWhere((c)=>c.id==id);
+    if(index<0)return false;
+    final coupon=_coupons[index];
+    if(!coupon.selections.any((p)=>p.fixtureId==fixtureId&&p.market==originalMarket))return false;
+    _coupons[index]=coupon.copyWith(preferredMarkets:{...coupon.preferredMarkets,fixtureId:originalMarket});
+    await _save();
+    return true;
+  }
+  Future<void> clearProposal(String id,String fixtureId)async{
+    await initialize();
+    final index=_coupons.indexWhere((c)=>c.id==id);
+    if(index<0)return;
+    final coupon=_coupons[index];
+    final choices={...coupon.preferredMarkets}..remove(fixtureId);
+    _coupons[index]=coupon.copyWith(preferredMarkets:choices);
+    await _save();
+  }
+
   /// User's market can be edited without overwriting the original saved pick.
   Future<bool> changeSelectionMarket(
     String couponId, String fixtureId, String originalMarket,
@@ -209,7 +230,9 @@ class PersonalCouponStore extends ChangeNotifier {
     final index = _coupons.indexWhere((e) => e.id == id);
     if (index < 0) return;
     final coupon = _coupons[index];
-    _coupons[index] = coupon.copyWith(
+    final choices={...coupon.preferredMarkets};
+    if(choices[fixtureId]==market)choices.remove(fixtureId);
+    _coupons[index] = coupon.copyWith(preferredMarkets:choices,
       selections: coupon.selections.where((e) =>
           !(e.fixtureId == fixtureId && e.market == market)).toList(),
     );
@@ -253,7 +276,22 @@ class PersonalCoupon {
   final String name;
   final List<PersonalSelection> selections;
   final List<PersonalResearchObservation> research;
-  const PersonalCoupon({required this.id, required this.name, required this.selections,this.research=const []});
+  final Map<String,String> preferredMarkets;
+  const PersonalCoupon({required this.id, required this.name, required this.selections,
+    this.research=const [],this.preferredMarkets=const {}});
+  /// A single saved proposal remains the legacy default. Multiple proposals
+  /// require explicit choice. Research is never an active selection.
+  PersonalSelection? chosenFor(String fixtureId){
+    final picks=byFixture[fixtureId]??const <PersonalSelection>[];
+    if(picks.length==1)return picks.single;
+    final chosen=preferredMarkets[fixtureId];
+    for(final p in picks){if(p.market==chosen)return p;}
+    return null;
+  }
+  List<PersonalSelection> get activeSelections=>[
+    for(final id in byFixture.keys)if(chosenFor(id) case final pick?)pick,
+  ];
+  bool get unresolvedChoices=>byFixture.keys.any((id)=>chosenFor(id)==null);
   Set<String> get allFixtureIds=>{...byFixture.keys,...research.map((r)=>r.fixtureId)};
 
   Map<String,List<PersonalSelection>> get byFixture {
@@ -262,19 +300,22 @@ class PersonalCoupon {
     return Map.unmodifiable(groups.map((id,picks)=>MapEntry(id,List<PersonalSelection>.unmodifiable(picks))));
   }
 
-  PersonalCoupon copyWith({String? name, List<PersonalSelection>? selections,List<PersonalResearchObservation>? research}) =>
+  PersonalCoupon copyWith({String? name, List<PersonalSelection>? selections,List<PersonalResearchObservation>? research,Map<String,String>? preferredMarkets}) =>
       PersonalCoupon(id: id, name: name ?? this.name,
-          selections: selections ?? this.selections,research:research??this.research);
+          selections: selections ?? this.selections,research:research??this.research,
+          preferredMarkets:preferredMarkets??this.preferredMarkets);
 
   Map<String, dynamic> toJson() => {
     'id': id, 'name': name,
     'selections': selections.map((e) => e.toJson()).toList(),
     if(research.isNotEmpty)'research':research.map((e)=>e.toJson()).toList(),
+    if(preferredMarkets.isNotEmpty)'preferredMarkets':preferredMarkets,
   };
 
   factory PersonalCoupon.fromJson(Map<String, dynamic> json) => PersonalCoupon(
     id: json['id'] as String,
     name: json['name'] as String,
+    preferredMarkets:Map<String,String>.from((json['preferredMarkets'] as Map?)??const {}),
     research:((json['research'] as List?)??const []).map((e)=>PersonalResearchObservation.fromJson(Map<String,dynamic>.from(e as Map))).where((e)=>e.valid).toList(),
     selections: ((json['selections'] as List<dynamic>?) ?? [])
         .map((e) => PersonalSelection.fromJson(Map<String, dynamic>.from(e as Map)))

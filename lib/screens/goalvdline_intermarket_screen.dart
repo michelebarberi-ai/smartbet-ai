@@ -75,6 +75,8 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
   Widget _snapshot(IntermarketSnapshot s){
     final study=const GoalVdLineIntermarket().analyze(s);
     final expanded=const GoalVdLineIntermarketConstraints().analyze(s);
+    final ranges=<String,IntermarketRange>{if(study.coherent)...study.ranges,
+      if(expanded.unavailable==null)...expanded.ranges};
     return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('${s.bookmaker} #${s.bookmakerId}',style:const TextStyle(fontWeight:FontWeight.bold)),
@@ -107,8 +109,10 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
               child:Row(children:[Expanded(child:Text(entry.key)),
                 Text((entry.value.upper-entry.value.lower).abs()<1e-8?_pct(entry.value.lower):
                   '${_pct(entry.value.lower)} – ${_pct(entry.value.upper)}')])),
-          if(_id!=null&&expanded.unavailable==null)SavePersonalResearchButton(observations:[
-            for(final e in study.ranges.entries)PersonalResearchObservation(
+          const Text('Intervalli condizionati alle quote normalizzate: non sono intervalli di confidenza. Un 2-0 esatto non è identificabile con questi soli mercati.'),
+        ],
+          if(_id!=null&&expanded.unavailable==null&&ranges.isNotEmpty)SavePersonalResearchButton(observations:[
+            for(final e in ranges.entries.take(50))PersonalResearchObservation(
               fixtureId:s.fixtureId.toString(),
               match:widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).homeTeam+' – '+
                 widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).awayTeam,
@@ -118,8 +122,6 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
               kickoffAt:DateTime.parse(widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).date),
               quotedAt:s.updatedAt,lower:e.value.lower,upper:e.value.upper),
           ]),
-          const Text('Intervalli condizionati alle quote normalizzate: non sono intervalli di confidenza. Un 2-0 esatto non è identificabile con questi soli mercati.'),
-        ],
       ])));
   }
 }

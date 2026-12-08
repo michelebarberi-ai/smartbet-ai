@@ -175,11 +175,9 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
   /// Multiplication is informative only for different fixtures with real odds.
   /// A second market on the same match must never inflate a total.
   double? _combinedOdds(PersonalCoupon coupon) {
-    if (coupon.selections.isEmpty) return null;
-    final ids = coupon.selections.map((e) => e.fixtureId).toSet();
-    if (ids.length != coupon.selections.length) return null;
-    var result = 1.0;
-    for (final pick in coupon.selections) {
+    if(coupon.unresolvedChoices||coupon.activeSelections.isEmpty)return null;
+    var result=1.0;
+    for(final pick in coupon.activeSelections){
       final odd = pick.currentOdds;
       if (odd == null || !odd.isFinite || odd <= 1.20) return null;
       result *= odd;
@@ -290,9 +288,17 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
   Widget _fixtureGroup(PersonalCoupon coupon,String id,List<PersonalSelection> picks,
       List<SmartBetAnalysisRecord> records,Map<String,int> repeated){
     final research=coupon.research.where((r)=>r.fixtureId==id).toList();
-    if(picks.length==1&&research.isEmpty)return _groupedPick(coupon,picks.single,records,repeated);
+
     final first=picks.isEmpty?null:picks.first,archived=first==null?null:_archivedMatch(first);
     final study=research.isEmpty?null:research.first;
+    final chosen=coupon.chosenFor(id);
+    final native=(_nativeByFixture[int.tryParse(id)]??const <GoalVdLineNativeForecast>[]).where((f)=>
+      f.valid&&!f.recordedAt.isAfter(DateTime.now())&&
+      (picks.any((p)=>p.kickoffAt?.toUtc()==f.kickoff&&p.country==f.country&&p.league==f.league)||
+       research.any((r)=>r.kickoffAt.toUtc()==f.kickoff&&r.country==f.country&&r.league==f.league))).toList();
+    final markets={<String>{for(final p in picks)personalMarketKey(p.market),
+      for(final r in research)personalMarketKey(r.market),for(final f in native)personalMarketKey(f.market)}}.single;
+
     final metadata=[first?.country??archived?.country??study?.country??'',first?.league??archived?.league??study?.league??'']
       .where((x)=>x.trim().isNotEmpty).join(' · ');
     return Card(child:ExpansionTile(
@@ -304,6 +310,35 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
         const Padding(padding:EdgeInsets.all(10),child:Text(
           'Mercati della stessa partita: non sono eventi indipendenti e le quote non vengono moltiplicate.',
           style:TextStyle(color:Colors.orangeAccent,fontSize:11))),
+        if(picks.length>1)...[
+          const Padding(padding:EdgeInsets.all(8),child:Text('Scelta personale · le alternative restano archiviate')),
+          for(final pick in picks)ListTile(
+            leading:Icon(chosen?.market==pick.market?Icons.radio_button_checked:Icons.radio_button_unchecked),
+            title:Text(pick.currentMarket),subtitle:Text(chosen?.market==pick.market?'Scelta attiva':'Alternativa'),
+            onTap:()=>store.chooseProposal(coupon.id,id,pick.market)),
+          if(chosen!=null)TextButton(onPressed:()=>store.clearProposal(coupon.id,id),
+            child:const Text('Azzera scelta')),
+        ],
+        if(markets.isNotEmpty)ExpansionTile(title:const Text('Confronto per mercato · sei fonti'),
+          children:[
+            for(final market in markets)ExpansionTile(title:Text(market),children:[
+              for(final engine in SmartBetAnalysisEngine.values)ListTile(dense:true,
+                title:Text(switch(engine){SmartBetAnalysisEngine.smartBet=>'SmartBet AI',SmartBetAnalysisEngine.diego=>'Diego AI',
+                  SmartBetAnalysisEngine.simulator=>'Simulatore AI',SmartBetAnalysisEngine.metaAi=>'Meta AI'}),
+                subtitle:Text(native.where((f)=>f.engine==engine&&personalMarketKey(f.market)==market)
+                  .map((f)=>'${(f.probability*100).toStringAsFixed(1)}% · stima nativa pre-match').join(' / ').isEmpty?'N/D':
+                  native.where((f)=>f.engine==engine&&personalMarketKey(f.market)==market)
+                  .map((f)=>'${(f.probability*100).toStringAsFixed(1)}% · stima nativa pre-match').join(' / '))),
+              for(final method in ['Historical','Intermarket'])ListTile(dense:true,title:Text('Quote Lab '+method),
+                subtitle:Text(research.where((r)=>r.method==method&&personalMarketKey(r.market)==market)
+                  .map((r)=>r.historical?'${(100*r.lower).toStringAsFixed(1)}% · ${r.samples} partite':
+                    '${(100*r.lower).toStringAsFixed(1)}–${(100*r.upper).toStringAsFixed(1)}% · ${r.bookmaker}').join(' / ').isEmpty?'N/D':
+                  research.where((r)=>r.method==method&&personalMarketKey(r.market)==market)
+                  .map((r)=>r.historical?'${(100*r.lower).toStringAsFixed(1)}% · ${r.samples} partite':
+                    '${(100*r.lower).toStringAsFixed(1)}–${(100*r.upper).toStringAsFixed(1)}% · ${r.bookmaker}').join(' / '))),
+              const Text('Confronto descrittivo: nessuna media tra metodi, nessuna scelta automatica.'),
+            ]),
+          ]),
         for(final pick in picks)_groupedPick(coupon,pick,records,repeated,showMatchHeader:false),
         if(research.isNotEmpty)const Padding(padding:EdgeInsets.all(10),child:Text(
           'Quote Lab · osservazioni non incluse nelle selezioni o nel totale',style:TextStyle(fontWeight:FontWeight.bold))),
@@ -365,9 +400,10 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
             if (index == 0) return _marketReviewPanel(records);
             final coupon = store.coupons[index - 1];
             final total = _combinedOdds(coupon);
-            final summary = reviewService.summarize(coupon, records);
+            final active=coupon.activeSelections;
+            final summary = reviewService.summarize(coupon.copyWith(selections:active), records);
             final risk = const GoalVdLineCouponRiskService().evaluate(
-              coupon.selections.map((pick) => GoalVdLineCouponRiskSelection(
+              active.map((pick) => GoalVdLineCouponRiskSelection(
                 fixtureId: pick.fixtureId,
                 probabilityPercent: pick.currentProbability,
                 realOdd: pick.currentOdds,
@@ -395,7 +431,8 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
                 ],
               ),
               children: [
-                if (coupon.selections.length >= 2)
+                if(coupon.unresolvedChoices)const Padding(padding:EdgeInsets.all(10),child:Text('Scegli un mercato per ogni partita con alternative. Totale non disponibile.',style:TextStyle(color:Colors.orangeAccent))),
+                if (!coupon.unresolvedChoices&&active.length >= 2)
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12, vertical: 9,

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'smartbet_european_handicap_odds_parser.dart';
 
 /// Independent, descriptive study; no sports model or historical training.
 enum IntermarketMarket { bothScore, over15, homeScores, awayScores }
@@ -27,7 +28,7 @@ Map<String,IntermarketQuoteGroup> parseIntermarketAdditional(List<dynamic> bets)
   for(final bet in bets){
     if(bet is! Map||bet['values'] is! List)continue;
     final id=int.tryParse(bet['id'].toString());
-    if(![1,5,16,17].contains(id))continue;
+    if(![1,5,9,16,17].contains(id))continue;
     final rows=<String,Map<String,double>>{},labels=<String,List<String>>{};
     for(final v in bet['values'] as List){
       if(v is! Map)continue;
@@ -39,6 +40,10 @@ Map<String,IntermarketQuoteGroup> parseIntermarketAdditional(List<dynamic> bets)
         key='1X2';order=['1','X','2'];
         final x=switch(value){'home'||'1'=>'1','draw'||'x'=>'X','away'||'2'=>'2',_=>null};
         if(x==null)continue;outcome=x;
+      }else if(id==9){
+        final parsed=SmartBetEuropeanHandicapOddsParser.outcomeFor(betId:9,value:value);
+        if(parsed==null)continue;
+        key=parsed.substring(0,parsed.length-2);order=['$key 1','$key X','$key 2'];outcome=parsed;
       }else{
         final m=RegExp(r'^(over|under)\s+([0-4])\.5$').firstMatch(value);
         if(m==null)continue;

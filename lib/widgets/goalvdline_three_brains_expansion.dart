@@ -147,7 +147,7 @@ class _GoalVdLineThreeBrainsExpansionState
     final diego = candidateDiego?.match.fixtureId == widget.fixtureId
         ? candidateDiego : null;
     final smartValid = smart.smartScore > 0;
-    final smartProbability = widget.selectedProbability;
+
 
     // Non trattenere o usare quote: il ranking è esclusivamente sportivo.
     final simulation = const GoalVdLineThirdBrainService().evaluate(
@@ -168,6 +168,9 @@ class _GoalVdLineThreeBrainsExpansionState
     // stored shadow record as a current forecast.
     final selected = normalizeAnalysisMarket(widget.selectedMarket);
     final smartMarkets = GoalVdLineFourthBrainService.smartBetComparisonMarkets(smart);
+    final baseSelected=smartMarkets[selected];
+    final localDisplay=!widget.selectionVerified&&widget.selectedProbability==null&&smartValid&&baseSelected!=null&&baseSelected.isFinite&&baseSelected>=0&&baseSelected<=1;
+    final smartProbability=widget.selectedProbability??(localDisplay?(baseSelected*100).round():null);
     final diegoMarkets = diego == null ? <String, double>{} :
         GoalVdLineFourthBrainService.diegoComparisonMarkets(diego);
     final simMarkets = GoalVdLineFourthBrainService.simulatorComparisonMarkets(simulation);
@@ -219,10 +222,12 @@ class _GoalVdLineThreeBrainsExpansionState
             engine: 1, name: '1° SmartBet AI', color: Colors.greenAccent,
             summary: !smartValid ? 'Dati insufficienti' : widget.selectionVerified
                 ? 'Selezione ufficiale · ${_market(selected)}'
+                : localDisplay?'Stima statistica di base · ${_market(selected)} · non verificata'
                 : 'Stima sportiva non verificata · ${_market(selected)}',
             detail: smartValid && smartProbability != null ? '$smartProbability%' : 'N/D',
             markets: smartMarkets,
-            details: [_note('Catalogo statistico di base: può differire dalla selezione ufficiale adattata.')],
+            details: [_note('Catalogo statistico di base: può differire dalla selezione ufficiale adattata.'),
+              if(!widget.selectionVerified)_note(smart.hasSportsAuditVeto?'Auditor: selezione non approvata.':'Validazione sportiva non disponibile o non eseguita.')],
           ),
           _engineCard(
             engine: 2, name: '2° Diego AI', color: Colors.cyanAccent,
