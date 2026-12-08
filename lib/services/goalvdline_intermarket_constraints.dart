@@ -5,7 +5,8 @@ class IntermarketExpandedStudy{
   final Map<String,IntermarketRange> ranges;
   final int inputs;
   final String? unavailable;
-  const IntermarketExpandedStudy(this.ranges,this.inputs,this.unavailable);
+  final bool marginEnvelope;
+  const IntermarketExpandedStudy(this.ranges,this.inputs,this.unavailable,{this.marginEnvelope=false});
 }
 
 /// Necessary outer bounds, not a fitted model or global feasibility proof.
@@ -14,7 +15,7 @@ class IntermarketExpandedStudy{
 /// scores every event pattern is represented by clipping the smaller
 /// high count to 5 and preserving difference up to magnitude 6.
 class GoalVdLineIntermarketConstraints{
-  static const version='B89_INTERMARKET_OUTER_BOUNDS_V2';
+  static const version='B91_INTERMARKET_MARGIN_ENVELOPE_V3';
   static const eps=1e-8;
   const GoalVdLineIntermarketConstraints();
   static final _all=(BigInt.one<<144)-BigInt.one;
@@ -58,8 +59,27 @@ class GoalVdLineIntermarketConstraints{
     'Almeno 2 gol, una sola squadra segna','GOAL + OVER 2.5','NO GOAL + UNDER 2.5',
     'MULTIGOL 1-3','MULTIGOL 2-4','0-0','1-0','0-1','1-1','2-0','0-2','2-1','1-2','2-2','3-0','0-3'];
   bool subset(BigInt a,BigInt b)=>(a&b)==a;
-  IntermarketExpandedStudy analyze(IntermarketSnapshot s){
-    final p=<String,double>{};
+  /// The optional envelope assumes each outcome has non-negative additive
+  /// bookmaker margin: max(0, 1-sum(other implied prices)) <= p <= 1/odds.
+  /// This is a sensitivity assumption, not calibrated uncertainty. Keep the
+  /// exact proportional-normalization mode for reproducible diagnostics.
+  IntermarketExpandedStudy analyze(IntermarketSnapshot s,{bool marginEnvelope=false}){
+    final p=<String,IntermarketRange>{};
+    bool duplicateConflict=false;
+    void addGroup(List<String> labels,List<double> odds){
+      final sum=odds.fold<double>(0,(a,b)=>a+1/b);
+      for(var i=0;i<labels.length;i++){
+        final name=labels[i];
+        if(!_events.containsKey(name))continue;
+        final implied=1/odds[i],normalized=implied/sum;
+        final lo=marginEnvelope?math.max(0.0,1-(sum-implied)):normalized;
+        final hi=marginEnvelope?math.min(1.0,implied):normalized;
+        final old=p[name];
+        final lower=math.max(old?.lower??0.0,lo),upper=math.min(old?.upper??1.0,hi);
+        if(lower>upper+eps){duplicateConflict=true;continue;}
+        p[name]=IntermarketRange(math.min(lower,upper),upper);
+      }
+    }
     const names={
       IntermarketMarket.bothScore:['GOAL','NO GOAL'],
       IntermarketMarket.over15:['OVER 1.5','UNDER 1.5'],
@@ -69,18 +89,14 @@ class GoalVdLineIntermarketConstraints{
     for(final e in s.pairs.entries){
       if(!e.value.valid)continue;
       final pair=names[e.key]!;
-      p[pair[0]]=e.value.normalized;p[pair[1]]=1-e.value.normalized;
+      addGroup(pair,[e.value.yes,e.value.no]);
     }
     for(final g in s.additional.values){
       if(!g.valid)continue;
-      for(final e in g.normalized.entries){
-        if(!_events.containsKey(e.key))continue;
-        final old=p[e.key];
-        if(old!=null&&(old-e.value).abs()>eps)return IntermarketExpandedStudy({},p.length,'Vincoli discordanti.');
-        p[e.key]=e.value;
-      }
+      addGroup(g.outcomes,g.odds);
     }
-    if(p.isEmpty)return const IntermarketExpandedStudy({},0,'Nessun vincolo disponibile.');
+    if(duplicateConflict)return IntermarketExpandedStudy({},p.length,'Vincoli discordanti.',marginEnvelope:marginEnvelope);
+    if(p.isEmpty)return IntermarketExpandedStudy({},0,'Nessun vincolo disponibile.',marginEnvelope:marginEnvelope);
     final bounds=<BigInt,IntermarketRange>{};
     bool conflict=false;
     void tighten(BigInt m,double l,double u){
@@ -90,7 +106,7 @@ class GoalVdLineIntermarketConstraints{
       bounds[m]=IntermarketRange(math.min(lo,hi).clamp(0,1).toDouble(),hi.clamp(0,1).toDouble());
     }
     tighten(BigInt.zero,0,0);tighten(_all,1,1);
-    for(final e in p.entries)tighten(_events[e.key]!,e.value,e.value);
+    for(final e in p.entries)tighten(_events[e.key]!,e.value.lower,e.value.upper);
     final targetNames={...targets,...p.keys,for(var h=0;h<=4;h++)for(var a=0;a<=4;a++)'$h-$a'};
     final masks=targetNames.map((name)=>_events[name]!).toSet().toList();
     // Two bounded passes of inclusion and Frechet inequalities.
@@ -121,13 +137,13 @@ class GoalVdLineIntermarketConstraints{
         }
       }
     }
-    if(conflict)return IntermarketExpandedStudy({},p.length,'Contraddizione rilevata nei vincoli normalizzati; nessun intervallo esteso.');
+    if(conflict)return IntermarketExpandedStudy({},p.length,marginEnvelope?'Contraddizione anche considerando il margine; nessun intervallo esteso.':'Contraddizione rilevata nei vincoli normalizzati; nessun intervallo esteso.',marginEnvelope:marginEnvelope);
     final result=<String,IntermarketRange>{};
     for(final name in targetNames){
       if(p.containsKey(name))continue;
       final r=bounds[_events[name]]??const IntermarketRange(0,1);
       if(r.lower>eps||r.upper<1-eps)result[name]=r;
     }
-    return IntermarketExpandedStudy(Map.unmodifiable(result),p.length,null);
+    return IntermarketExpandedStudy(Map.unmodifiable(result),p.length,null,marginEnvelope:marginEnvelope);
   }
 }
