@@ -11,7 +11,7 @@ const workflow = fs.readFileSync(
 const pubspec = fs.readFileSync(path.join(root, 'pubspec.yaml'), 'utf8');
 
 test('B81: only exact authorized release/build 81 may upload', () => {
-  assert.match(pubspec, /^version: 1\.2\.5\+(?:81|82|83|84|85|86|87|88|89|90)$/m);
+  assert.match(pubspec, /^version: 1\.2\.5\+(?:81|82|83|84|85|86|87|88|89|90|91)$/m);
   assert.match(workflow, /- release\/b81-testflight/);
   assert.match(workflow,
     /github\.ref == 'refs\/heads\/release\/b81-testflight' &&\s*github\.event\.head_commit\.message == 'release\(build81\): authorize TestFlight upload'/);
