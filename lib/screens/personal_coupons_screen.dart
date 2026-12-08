@@ -329,7 +329,7 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
                   .map((f)=>'${(f.probability*100).toStringAsFixed(1)}% · stima nativa pre-match').join(' / ').isEmpty?'N/D':
                   native.where((f)=>f.engine==engine&&personalMarketKey(f.market)==market)
                   .map((f)=>'${(f.probability*100).toStringAsFixed(1)}% · stima nativa pre-match').join(' / '))),
-              for(final method in ['Historical','Intermarket'])ListTile(dense:true,title:Text('Quote Lab '+method),
+              for(final method in ['Historical','Intermarket','IntermarketMargin'])ListTile(dense:true,title:Text('Quote Lab '+method),
                 subtitle:Text(research.where((r)=>r.method==method&&personalMarketKey(r.market)==market)
                   .map((r)=>r.historical?'${(100*r.lower).toStringAsFixed(1)}% · ${r.samples} partite':
                     '${(100*r.lower).toStringAsFixed(1)}–${(100*r.upper).toStringAsFixed(1)}% · ${r.bookmaker}').join(' / ').isEmpty?'N/D':
