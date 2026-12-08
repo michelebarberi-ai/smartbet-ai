@@ -66,7 +66,7 @@ class AddToPersonalCouponButton extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.confirmation_number_outlined),
                   title: Text(coupon.name),
-                  subtitle: Text('${coupon.selections.length} pronostici'),
+                  subtitle: Text('${coupon.byFixture.length} partite · ${coupon.selections.length} mercati'),
                   onTap: () => Navigator.pop(sheetContext, coupon.id),
                 ),
               ListTile(
@@ -110,36 +110,7 @@ class AddToPersonalCouponButton extends StatelessWidget {
     final sameMatch = target.first.selections.where(
       (e) => e.fixtureId == fixtureId,
     ).toList();
-    if (sameMatch.any((e) =>
-        e.market.trim().toLowerCase() == market.trim().toLowerCase())) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pronostico già presente in questa schedina')),
-        );
-      }
-      return;
-    }
-    final otherMarkets = sameMatch;
-    if (otherMarkets.isNotEmpty && context.mounted) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Stessa partita, mercati diversi'),
-          content: const Text(
-            'Questa schedina contiene già una selezione della stessa partita. '
-            'Le quote non possono essere moltiplicate automaticamente. '
-            'Vuoi conservarle entrambe per una revisione manuale?',
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Annulla')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Aggiungi comunque')),
-          ],
-        ),
-      );
-      if (proceed != true) return;
-    }
+    final sameMarket=sameMatch.any((e)=>personalMarketKey(e.market)==personalMarketKey(market));
     if (!_eligible) return;
     final added = await store.addSelection(selected, PersonalSelection(
       fixtureId: fixtureId, match: match, market: market,
@@ -152,8 +123,10 @@ class AddToPersonalCouponButton extends StatelessWidget {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(added
-            ? 'Pronostico aggiunto alla schedina personale'
-            : 'Pronostico già presente o schedina non disponibile')),
+            ? sameMarket ? 'Fonte aggiunta al mercato già presente'
+                : sameMatch.isNotEmpty ? 'Mercato aggiunto alla stessa partita. Quote non combinate.'
+                : 'Pronostico aggiunto alla schedina personale'
+            : 'Fonte già presente o salvataggio non disponibile')),
       );
     }
   }

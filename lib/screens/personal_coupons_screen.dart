@@ -277,6 +277,36 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
       ]);
   }
 
+  Widget _groupedPick(PersonalCoupon coupon,PersonalSelection pick,List<SmartBetAnalysisRecord> records,
+      Map<String,int> repeated,{bool showMatchHeader=true})=>PersonalCouponMatchTile(
+    key:ValueKey('personal-selection-${coupon.id}-${pick.fixtureId}-${pick.market}'),
+    selection:pick,showMatchHeader:showMatchHeader,archivedMatch:_archivedMatch(pick),
+    review:reviewService.review(pick,records),intelligentReview:_intelligentReview(pick,records),
+    repeatedAcrossCoupons:reviewService.repeatedInCoupons(pick,repeated),
+    onEditMarket:()=>_editMarket(coupon,pick),
+    onRemove:()=>store.removeSelection(coupon.id,pick.fixtureId,pick.market),
+  );
+
+  Widget _fixtureGroup(PersonalCoupon coupon,List<PersonalSelection> picks,
+      List<SmartBetAnalysisRecord> records,Map<String,int> repeated){
+    if(picks.length==1)return _groupedPick(coupon,picks.single,records,repeated);
+    final first=picks.first,archived=_archivedMatch(first);
+    final metadata=[first.country??archived?.country??'',first.league??archived?.league??'']
+      .where((x)=>x.trim().isNotEmpty).join(' · ');
+    return Card(child:ExpansionTile(
+      key:ValueKey('personal-fixture-group-${coupon.id}-${first.fixtureId}'),
+      title:Text(first.match),
+      subtitle:Text('${metadata.isEmpty?'Paese e campionato non disponibili':metadata}\n'
+        '${picks.length} mercati · proposte da confrontare'),
+      children:[
+        const Padding(padding:EdgeInsets.all(10),child:Text(
+          'Mercati della stessa partita: non sono eventi indipendenti e le quote non vengono moltiplicate.',
+          style:TextStyle(color:Colors.orangeAccent,fontSize:11))),
+        for(final pick in picks)_groupedPick(coupon,pick,records,repeated,showMatchHeader:false),
+      ],
+    ));
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -336,7 +366,7 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${coupon.selections.length} pronostici'
+                    '${coupon.byFixture.length} partite · ${coupon.selections.length} mercati'
                     '${total == null ? '' : ' · Quota indicativa ${total.toStringAsFixed(2)}'}',
                   ),
                   if (coupon.selections.isNotEmpty)
@@ -360,21 +390,8 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
                       report: risk, compact: true,
                     ),
                   ),
-                for (final pick in coupon.selections)
-                  PersonalCouponMatchTile(
-                    key: ValueKey('personal-selection-${coupon.id}-'
-                        '${pick.fixtureId}-${pick.market}'),
-                    selection: pick,
-                    archivedMatch: _archivedMatch(pick),
-                    review: reviewService.review(pick, records),
-                    intelligentReview: _intelligentReview(pick, records),
-                    repeatedAcrossCoupons: reviewService.repeatedInCoupons(
-                      pick, repeated,
-                    ),
-                    onEditMarket: () => _editMarket(coupon, pick),
-                    onRemove: () => store.removeSelection(
-                        coupon.id, pick.fixtureId, pick.market),
-                  ),
+                for(final picks in coupon.byFixture.values)
+                  _fixtureGroup(coupon,picks,records,repeated),
                 if (coupon.selections.isNotEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),

@@ -2,6 +2,33 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+String personalMarketKey(String market) {
+  final key=market.trim().toUpperCase().replaceAll(RegExp(r'\s+'),' ');
+  return switch(key){'GOL'=>'GOAL','NO GOL'=>'NO GOAL',_=>key};
+}
+String _sourceKey(String value)=>value.trim().toLowerCase().replaceAll(RegExp(r'\s+'),' ');
+
+/// Additional observation of the original market, not another coupon leg.
+class PersonalSourceEvidence {
+  final String source, market;
+  final DateTime capturedAt;
+  final double? probability,odds;
+  final String? bookmaker;
+  const PersonalSourceEvidence({required this.source,required this.market,
+    required this.capturedAt,this.probability,this.odds,this.bookmaker});
+  factory PersonalSourceEvidence.fromSelection(PersonalSelection s)=>PersonalSourceEvidence(
+    source:s.source,market:s.market,capturedAt:s.capturedAt,
+    probability:s.probability,odds:s.odds,bookmaker:s.bookmaker);
+  Map<String,dynamic> toJson()=>{'source':source,'market':market,
+    'capturedAt':capturedAt.toUtc().toIso8601String(),'probability':probability,
+    'odds':odds,'bookmaker':bookmaker};
+  factory PersonalSourceEvidence.fromJson(Map<String,dynamic> j)=>PersonalSourceEvidence(
+    source:j['source'] as String,market:j['market'] as String,
+    capturedAt:DateTime.parse(j['capturedAt'] as String),
+    probability:(j['probability'] as num?)?.toDouble(),odds:(j['odds'] as num?)?.toDouble(),
+    bookmaker:j['bookmaker'] as String?);
+}
+
 /// Local-only personal slips. Separate from AI prediction accuracy records.
 class PersonalCouponStore extends ChangeNotifier {
   PersonalCouponStore._();
@@ -71,15 +98,21 @@ class PersonalCouponStore extends ChangeNotifier {
     final index = _coupons.indexWhere((e) => e.id == id);
     if (index < 0) return false;
     final coupon = _coupons[index];
-    final marketKey = selection.market.trim().toLowerCase();
-    if (coupon.selections.any((e) =>
-        e.fixtureId == selection.fixtureId &&
-        e.market.trim().toLowerCase() == marketKey)) {
-      return false;
+    if(selection.fixtureId.trim().isEmpty||selection.market.trim().isEmpty||selection.source.trim().isEmpty)return false;
+    final marketKey=personalMarketKey(selection.market);
+    final existing=coupon.selections.indexWhere((e)=>
+      e.fixtureId==selection.fixtureId&&personalMarketKey(e.market)==marketKey);
+    if(existing>=0){
+      final first=coupon.selections[existing];
+      if(first.kickoffAt!=null&&selection.kickoffAt!=null&&
+         first.kickoffAt!.toUtc()!=selection.kickoffAt!.toUtc())return false;
+      if(first.sources.any((e)=>_sourceKey(e.source)==_sourceKey(selection.source)))return false;
+      final rows=[...coupon.selections];
+      rows[existing]=first.withAdditionalSource(PersonalSourceEvidence.fromSelection(selection));
+      _coupons[index]=coupon.copyWith(selections:rows);
+    }else{
+      _coupons[index]=coupon.copyWith(selections:[...coupon.selections,selection]);
     }
-    _coupons[index] = coupon.copyWith(
-      selections: [...coupon.selections, selection],
-    );
     await _save();
     return true;
   }
@@ -158,6 +191,12 @@ class PersonalCoupon {
   final List<PersonalSelection> selections;
   const PersonalCoupon({required this.id, required this.name, required this.selections});
 
+  Map<String,List<PersonalSelection>> get byFixture {
+    final groups=<String,List<PersonalSelection>>{};
+    for(final pick in selections){(groups[pick.fixtureId]??=[]).add(pick);}
+    return Map.unmodifiable(groups.map((id,picks)=>MapEntry(id,List<PersonalSelection>.unmodifiable(picks))));
+  }
+
   PersonalCoupon copyWith({String? name, List<PersonalSelection>? selections}) =>
       PersonalCoupon(id: id, name: name ?? this.name,
           selections: selections ?? this.selections);
@@ -203,6 +242,7 @@ class PersonalSelection {
   final int? verifiedAwayAtHalfTime;
   final String? verifiedGoalTimelineJson;
   final DateTime capturedAt;
+  final List<PersonalSourceEvidence> additionalSources;
   const PersonalSelection({required this.fixtureId, required this.match,
     required this.market, required this.source, required this.capturedAt,
     this.odds, this.probability, this.country, this.league, this.kickoffAt,
@@ -210,7 +250,13 @@ class PersonalSelection {
     this.aiPrimaryProbability, this.verifiedHomeGoals,
     this.verifiedAwayGoals, this.scoreVerifiedAt,
     this.verifiedHomeAtHalfTime, this.verifiedAwayAtHalfTime,
-    this.verifiedGoalTimelineJson});
+    this.verifiedGoalTimelineJson,this.additionalSources=const []});
+
+  List<PersonalSourceEvidence> get sources=>List.unmodifiable([
+    PersonalSourceEvidence.fromSelection(this),...additionalSources]);
+  PersonalSelection withAdditionalSource(PersonalSourceEvidence evidence)=>PersonalSelection.fromJson({
+    ...toJson(),'additionalSources':[...additionalSources.map((e)=>e.toJson()),evidence.toJson()],
+  });
 
   String get currentMarket => chosenMarket ?? market;
   bool get editedByUser =>
@@ -230,10 +276,12 @@ class PersonalSelection {
     verifiedHomeAtHalfTime: verifiedHomeAtHalfTime,
     verifiedAwayAtHalfTime: verifiedAwayAtHalfTime,
     verifiedGoalTimelineJson: verifiedGoalTimelineJson,
+    additionalSources:additionalSources,
   );
 
   PersonalSelection withVerifiedScore(PersonalVerifiedScore score) =>
       PersonalSelection(
+        additionalSources:additionalSources,
     fixtureId: fixtureId, match: match, market: market, source: source,
     capturedAt: capturedAt, odds: odds, probability: probability,
     country: country, league: league, kickoffAt: kickoffAt,
@@ -274,6 +322,7 @@ class PersonalSelection {
     if (verifiedAwayAtHalfTime != null) 'verifiedAwayAtHalfTime': verifiedAwayAtHalfTime,
     if (verifiedGoalTimelineJson != null) 'verifiedGoalTimelineJson': verifiedGoalTimelineJson,
     'capturedAt': capturedAt.toIso8601String(),
+    if(additionalSources.isNotEmpty)'additionalSources':additionalSources.map((e)=>e.toJson()).toList(),
   };
   factory PersonalSelection.fromJson(Map<String, dynamic> json) =>
       PersonalSelection(
@@ -306,6 +355,7 @@ class PersonalSelection {
         verifiedGoalTimelineJson: json['verifiedGoalTimelineJson'] is String
             ? json['verifiedGoalTimelineJson'] as String : null,
         capturedAt: DateTime.parse(json['capturedAt'] as String),
+        additionalSources:List<PersonalSourceEvidence>.unmodifiable(((json['additionalSources'] as List?)??const []).map((e)=>PersonalSourceEvidence.fromJson(Map<String,dynamic>.from(e as Map)))),
       );
 }
 
