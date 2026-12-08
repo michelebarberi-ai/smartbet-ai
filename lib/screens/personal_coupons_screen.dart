@@ -319,7 +319,7 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
           if(chosen!=null)TextButton(onPressed:()=>store.clearProposal(coupon.id,id),
             child:const Text('Azzera scelta')),
         ],
-        if(markets.isNotEmpty)ExpansionTile(title:const Text('Confronto per mercato · sei fonti'),
+        if(markets.isNotEmpty)ExpansionTile(title:const Text('Confronto per mercato · motori e Quote Lab'),
           children:[
             for(final market in markets)ExpansionTile(title:Text(market),children:[
               for(final engine in SmartBetAnalysisEngine.values)ListTile(dense:true,
@@ -329,7 +329,7 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
                   .map((f)=>'${(f.probability*100).toStringAsFixed(1)}% · stima nativa pre-match').join(' / ').isEmpty?'N/D':
                   native.where((f)=>f.engine==engine&&personalMarketKey(f.market)==market)
                   .map((f)=>'${(f.probability*100).toStringAsFixed(1)}% · stima nativa pre-match').join(' / '))),
-              for(final method in ['Historical','Intermarket','IntermarketMargin'])ListTile(dense:true,title:Text('Quote Lab '+method),
+              for(final method in ['Historical','Intermarket','IntermarketMargin'])ListTile(dense:true,title:Text(switch(method){'Historical'=>'Quote Lab · Storico','Intermarket'=>'Quote Lab · Vincoli esatti',_=>'Quote Lab · Ipotesi sul margine'}),
                 subtitle:Text(research.where((r)=>r.method==method&&personalMarketKey(r.market)==market)
                   .map((r)=>r.historical?'${(100*r.lower).toStringAsFixed(1)}% · ${r.samples} partite':
                     '${(100*r.lower).toStringAsFixed(1)}–${(100*r.upper).toStringAsFixed(1)}% · ${r.bookmaker}').join(' / ').isEmpty?'N/D':
@@ -346,7 +346,7 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
           title:Text('${r.market} · ${r.method}'),
           subtitle:Text([
             if(r.historical)'Frequenza Pinnacle/TipsAudit: ${(100*r.lower).toStringAsFixed(1)}% · ${r.samples} partite / ${r.days} giorni'
-            else 'Intervallo condizionato: ${(100*r.lower).toStringAsFixed(1)}–${(100*r.upper).toStringAsFixed(1)}%',
+            else '${r.method=='IntermarketMargin'?'Intervallo con ipotesi sul margine':'Intervallo condizionato'}: ${(100*r.lower).toStringAsFixed(1)}–${(100*r.upper).toStringAsFixed(1)}%',
             'Feed: ${r.bookmaker} · ${r.quotedAt.toLocal()}',
           ].join('\n')),
           trailing:IconButton(tooltip:'Rimuovi osservazione',icon:const Icon(Icons.close),
