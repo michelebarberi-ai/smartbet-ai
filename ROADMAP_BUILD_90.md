@@ -1,2 +1,5 @@
 # Build 90 — Intermarket calendar reliability
 B89 kept intact. Batch of up to 20 fixtures per explicit action using current calendar and league filters; no manual fixture selection; existing cache and provider cooldown. CPU study off UI isolate; one fixture card with detail and per-source results; filter informative cross-market studies; no research save from single-group evidence. Explicit parser diagnostics for identity, freshness, bookmaker filter, completeness and ambiguity; valid explicit UTC offsets with or without colon; suspended prices excluded. No automatic widening of freshness or cross-book/time merging; actual reason on reported fixture remains unconfirmed without payload. No new services or upload.
+
+## Release candidate
+Version 1.2.5+90, guarded push-only authorization for release/b90-testflight, full backend/Flutter unsigned QA and APNs preflight retained. B89 stable untouched. Previous functional commit 7ed1019 passed all three jobs in run 48052181525. This release candidate requires its own CI confirmation and separate explicit upload authorization. Actual feed behavior on device remains unverified.
