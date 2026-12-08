@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:math' as math;
 import '../models/match_model.dart';
 import '../services/goalvdline_intermarket.dart';
 import '../services/goalvdline_intermarket_constraints.dart';
@@ -75,8 +76,20 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
   Widget _snapshot(IntermarketSnapshot s){
     final study=const GoalVdLineIntermarket().analyze(s);
     final expanded=const GoalVdLineIntermarketConstraints().analyze(s);
-    final ranges=<String,IntermarketRange>{if(study.coherent)...study.ranges,
-      if(expanded.unavailable==null)...expanded.ranges};
+    // Never replace a sharper V1 bound with a wider V2 bound.
+    final ranges=<String,IntermarketRange>{};
+    bool consistent=expanded.unavailable==null&&(!s.complete||study.coherent);
+    String canonical(String name)=>switch(name){
+      'Entrambe segnano'=>'GOAL','2-0 esatto'=>'2-0','0-2 esatto'=>'0-2',_=>name,
+    };
+    void addRange(String name,IntermarketRange value){
+      final key=canonical(name),old=ranges[key];
+      final low=math.max(old?.lower??0.0,value.lower),high=math.min(old?.upper??1.0,value.upper);
+      if(low>high+1e-8){consistent=false;return;}
+      ranges[key]=IntermarketRange(math.min(low,high),high);
+    }
+    if(study.coherent)study.ranges.forEach(addRange);
+    if(expanded.unavailable==null)expanded.ranges.forEach(addRange);
     return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('${s.bookmaker} #${s.bookmakerId}',style:const TextStyle(fontWeight:FontWeight.bold)),
@@ -102,7 +115,8 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
           const Divider(),
         ],
         if(study.unavailable!=null)Text(study.unavailable!,style:const TextStyle(color:Colors.amberAccent)),
-        if(study.coherent)...[
+        if(!consistent)const Text('Contraddizioni nei vincoli: salvataggio sospeso.',style:TextStyle(color:Colors.amberAccent)),
+        if(study.coherent&&consistent)...[
           const Text('Vincoli matematici compatibili',style:TextStyle(fontWeight:FontWeight.bold)),
           for(final entry in study.ranges.entries)
             Padding(padding:const EdgeInsets.symmetric(vertical:4),
@@ -111,7 +125,7 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
                   '${_pct(entry.value.lower)} – ${_pct(entry.value.upper)}')])),
           const Text('Intervalli condizionati alle quote normalizzate: non sono intervalli di confidenza. Un 2-0 esatto non è identificabile con questi soli mercati.'),
         ],
-          if(_id!=null&&expanded.unavailable==null&&ranges.isNotEmpty)SavePersonalResearchButton(observations:[
+          if(_id!=null&&consistent&&ranges.isNotEmpty)SavePersonalResearchButton(observations:[
             for(final e in ranges.entries.take(50))PersonalResearchObservation(
               fixtureId:s.fixtureId.toString(),
               match:widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).homeTeam+' – '+

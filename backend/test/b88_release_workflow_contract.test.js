@@ -9,7 +9,7 @@ const qa = fs.readFileSync(path.join(root, '.github/workflows/b76-flutter-valida
 const pubspec = fs.readFileSync(path.join(root, 'pubspec.yaml'), 'utf8');
 
 test('B88: release version and exact upload authorization', () => {
-  assert.match(pubspec, /^version: 1\.2\.5\+88$/m);
+  assert.match(pubspec, /^version: 1\.2\.5\+(?:88|89)$/m);
   assert.match(wf, /^      - release\/b88-testflight$/m);
   assert.equal((wf.match(/github\.ref != 'refs\/heads\/release\/b88-testflight'/g)||[]).length,2);
   assert.match(wf,/github\.ref == 'refs\/heads\/release\/b88-testflight' &&\s*github\.event\.head_commit\.message == 'release\(build88\): authorize TestFlight upload'/);
@@ -28,7 +28,7 @@ test('B88: regressions, APNs entitlement and unsigned release QA', () => {
   assert.match(wf.slice(b,f),/npm --prefix backend test/);
   assert.match(wf.slice(f,s),/release\/b88-testflight/);
   assert.match(wf.slice(f,s),/flutter test --no-pub --reporter compact/);
-  assert.match(wf,/refs\/heads\/release\/b88-testflight" \]\]; then[\s\S]*?plutil -extract Entitlements\.aps-environment raw/);
-  assert.match(qa,/branches: \[release\/b81-testflight, release\/b82-testflight, release\/b83-testflight, release\/b84-testflight, release\/b85-testflight, release\/b86-testflight, release\/b87-testflight, release\/b88-testflight\]/);
+  assert.match(wf,/refs\/heads\/release\/b88-testflight" \|\| "\$GITHUB_REF" == "refs\/heads\/release\/b89-testflight" \]\]; then[\s\S]*?plutil -extract Entitlements\.aps-environment raw/);
+  assert.match(qa,/branches: \[release\/b81-testflight, release\/b82-testflight, release\/b83-testflight, release\/b84-testflight, release\/b85-testflight, release\/b86-testflight, release\/b87-testflight, release\/b88-testflight, release\/b89-testflight\]/);
   assert.match(qa,/flutter build ios --release --no-codesign --no-pub/);
 });

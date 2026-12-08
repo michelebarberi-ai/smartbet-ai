@@ -296,8 +296,8 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
       f.valid&&!f.recordedAt.isAfter(DateTime.now())&&
       (picks.any((p)=>p.kickoffAt?.toUtc()==f.kickoff&&p.country==f.country&&p.league==f.league)||
        research.any((r)=>r.kickoffAt.toUtc()==f.kickoff&&r.country==f.country&&r.league==f.league))).toList();
-    final markets={<String>{for(final p in picks)personalMarketKey(p.market),
-      for(final r in research)personalMarketKey(r.market),for(final f in native)personalMarketKey(f.market)}}.single;
+    final markets=<String>{for(final p in picks)personalMarketKey(p.market),
+      for(final r in research)personalMarketKey(r.market),for(final f in native)personalMarketKey(f.market)};
 
     final metadata=[first?.country??archived?.country??study?.country??'',first?.league??archived?.league??study?.league??'']
       .where((x)=>x.trim().isNotEmpty).join(' · ');
@@ -417,7 +417,7 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
                 children: [
                   Text(
                     '${coupon.allFixtureIds.length} partite · ${coupon.selections.length} mercati · ${coupon.research.length} studi'
-                    '${total == null ? '' : ' · Quota indicativa ${total.toStringAsFixed(2)}'}',
+                    '${total == null ? '' : ' · Quota indicativa scelte attive ${total.toStringAsFixed(2)}'}',
                   ),
                   if (coupon.selections.isNotEmpty)
                     Text(
