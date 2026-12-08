@@ -1,0 +1,7 @@
+# Build 91 — Intermarket summary
+B90 unchanged. Direct normalized probabilities, single-group identities and explicitly justified cross-market deductions kept separate. Positive lower bound and width <=15 percentage points are display heuristics only, not accuracy or betting advice. Equivalent 1X2/European handicap discrepancy displayed; detected inconsistent studies remain unsavable, no arbitrary relaxation. Per-source min/max envelopes are descriptive (no pooled constraints or averaged prediction). Test inputs reconstructed from screenshots, not independently verified feed. Full probability-distribution fit and prospective validation remain outside this tranche.
+
+UI tranche: one compact fixture overview with reference source selected by usable deductions then complete groups and recency; detail accordion per bookmaker, comparison envelopes, diagnostics, individual save of sufficiently narrow explicit cross findings. AFC display corrected to Asia in this screen only; raw metadata stays unchanged for compatibility. No new API calls, no production deployment or TestFlight authorization. Full regression pending.
+
+## Release candidate
+Version 1.2.5+91; guarded push-only TestFlight authorization for release/b91-testflight. Existing full regression and APNs preflight checks preserved. Functional commit e67aee9 passed all three jobs in run 48158189381. Final candidate requires separate CI confirmation and explicit upload authorization. B90 stable unchanged. Device validation and prospective predictive validation remain pending.
