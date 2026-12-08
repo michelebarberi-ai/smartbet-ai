@@ -6,9 +6,9 @@ import 'preview_archive.dart';
 const _night=Color(0xFF0B1929);
 const _panel=Color(0xFF152C40);
 const _emerald=Color(0xFF34D399);
-const _titles=['Dashboard','Calendario','Quote Lab','Motori AI','Storico','Impostazioni'];
+const _titles=['Dashboard','Calendario','Quote Lab','Motori AI','Storico','Impostazioni','Sezioni app'];
 const _icons=[Icons.dashboard_outlined,Icons.calendar_month_outlined,Icons.insights,
-  Icons.psychology_outlined,Icons.history,Icons.settings_outlined];
+  Icons.psychology_outlined,Icons.history,Icons.settings_outlined,Icons.apps_outlined];
 
 class GoalVdLineWebPreview extends StatelessWidget{
   const GoalVdLineWebPreview({super.key});
@@ -31,14 +31,15 @@ class _PreviewShell extends StatefulWidget{
 }
 class _PreviewShellState extends State<_PreviewShell>{
   int _section=0;
+  String? _module;
   PreviewFixture? _selectedFixture;
-  void _select(int index)=>setState(()=>_section=index);
+  void _select(int index)=>setState((){_section=index;_module=null;});
   @override
   Widget build(BuildContext context){
     final wide=MediaQuery.sizeOf(context).width>=900;
     return Scaffold(
       appBar:AppBar(backgroundColor:_night,
-        title:const Text('GoalVdLine Web',style:TextStyle(color:_emerald,fontWeight:FontWeight.bold)),
+        title:const Text('GoalVdLine Web',overflow:TextOverflow.ellipsis,style:TextStyle(color:_emerald,fontWeight:FontWeight.bold)),
         actions:const [Padding(padding:EdgeInsets.only(right:16),child:Chip(label:Text('Anteprima locale')))]),
       drawer:wide?null:Drawer(child:SafeArea(child:ListView(children:[
         const Padding(padding:EdgeInsets.all(20),child:Text('GoalVdLine AI',style:TextStyle(fontSize:22,color:_emerald))),
@@ -70,7 +71,9 @@ class _PreviewShellState extends State<_PreviewShell>{
                 2=>_quoteLab(),
                 3=>PreviewEngineComparison(initial:_selectedFixture),
                 4=>const PreviewArchive(),
-                _=>_info('Accesso e privacy','Questa anteprima è isolata. Prima di ospitarla con dati reali saranno necessari autenticazione, autorizzazioni e controllo delle richieste API.',Icons.lock_outline),
+                5=>_settings(),
+                6=>_modules(),
+                _=>const SizedBox.shrink(),
               },
             ]),
           )),
@@ -84,12 +87,58 @@ class _PreviewShellState extends State<_PreviewShell>{
       _tile('Motori AI','4 moduli','Accesso previsto',Icons.psychology_outlined,onTap:()=>_select(3)),
       _tile('Quote Lab','N/D','Studio indipendente',Icons.insights,onTap:()=>_select(2)),
     ]),
+    const SizedBox(height:12),
+    FilledButton.icon(key:const Key('web-all-modules'),onPressed:()=>_select(6),icon:const Icon(Icons.apps_outlined),label:const Text('Tutte le sezioni dell’app')),
     const SizedBox(height:24),
     const Text('Moduli di analisi',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
     const SizedBox(height:12),
     _engines(),
     const SizedBox(height:24),
     _info('Monitoraggio statistico','Confronto tra probabilità implicite e dati storici. Le metriche saranno disponibili dopo osservazioni verificate.',Icons.bar_chart),
+  ]);
+  // W07: a navigable catalog, not an implementation of the listed services.
+  static const _appModules=<String,String>{
+    'Crea Schedina':'Modulo non collegato.',
+    'Combinazioni AI':'Modulo non collegato.',
+    'X Premium':'Modulo non collegato.',
+    'Analisi Partite':'Modulo non collegato.',
+    'Analisi Live AI':'Modulo non collegato.',
+    'Risultati del Giorno':'Modulo non collegato.',
+    'Possibili Marcatori':'Modulo non collegato.',
+    'Le mie schedine':'Raggruppamento per partita previsto; nessun archivio reale collegato.',
+    'Quote Lab Historical':'Studio storico con dati inventati disponibile nell’anteprima.',
+    'Quote Lab Intermarket':'Studio tra mercati previsto; dati reali non collegati.',
+  };
+  Widget _modules(){
+    final selected=_module;
+    if(selected!=null){
+      return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        OutlinedButton.icon(onPressed:()=>setState(()=>_module=null),
+          icon:const Icon(Icons.arrow_back),label:const Text('Torna alle sezioni')),
+        const SizedBox(height:12),
+        _info(selected,_appModules[selected]!,Icons.info_outline),
+        if(selected=='Quote Lab Historical')
+          FilledButton(onPressed:()=>_select(2),child:const Text('Apri studio dimostrativo')),
+      ]);
+    }
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Mappa delle funzioni',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+      const SizedBox(height:8),
+      const Text('Le sezioni non collegate sono soltanto anteprime di navigazione.'),
+      const SizedBox(height:12),
+      _tiles([for(final entry in _appModules.entries)
+        _tile(entry.key,'Anteprima',entry.value,Icons.folder_open,
+          onTap:()=>setState(()=>_module=entry.key))]),
+    ]);
+  }
+  Widget _settings()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    _info('Accesso e privacy','Questa anteprima è isolata. Prima di ospitarla con dati reali saranno necessari autenticazione, autorizzazioni e controllo delle richieste API.',Icons.lock_outline),
+    const SizedBox(height:12),
+    _info('Area amministratore — non attiva',
+      'Nessun accesso amministrativo da questa anteprima. L’identità, i ruoli e le sessioni dovranno essere verificati lato server; nessuna password o chiave nel browser.',
+      Icons.admin_panel_settings_outlined),
+    const SizedBox(height:12),
+    _info('Sincronizzazione app e sito','Disattivata. Il confronto degli archivi in Storico usa esclusivamente dati inventati.',Icons.sync_disabled),
   ]);
   Widget _calendar()=>PreviewCalendar(onOpen:(fixture)=>setState((){
     _selectedFixture=fixture;_section=2;

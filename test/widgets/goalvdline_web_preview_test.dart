@@ -6,6 +6,51 @@ import 'package:smartbet_ai_new/web_preview/preview_engines.dart';
 import 'package:smartbet_ai_new/web_preview/preview_archive.dart';
 
 void main(){
+  testWidgets('W07 desktop catalog and locked administration',(tester)async{
+    tester.view.physicalSize=const Size(1280,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const GoalVdLineWebPreview());
+    await tester.tap(find.byKey(const Key('web-all-modules')));
+    await tester.pumpAndSettle();
+    expect(find.text('Mappa delle funzioni'),findsOneWidget);
+    for(final title in ['Crea Schedina','Combinazioni AI','X Premium','Analisi Partite',
+      'Analisi Live AI','Risultati del Giorno','Possibili Marcatori','Le mie schedine',
+      'Quote Lab Historical','Quote Lab Intermarket']){
+      expect(find.text(title),findsOneWidget);
+    }
+    await tester.ensureVisible(find.text('Quote Lab Historical'));
+    await tester.tap(find.text('Quote Lab Historical'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apri studio dimostrativo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Confronto indipendente 1X2'),findsOneWidget);
+    await tester.tap(find.descendant(of:find.byType(NavigationRail),matching:find.text('Impostazioni')));
+    await tester.pumpAndSettle();
+    expect(find.text('Area amministratore — non attiva'),findsOneWidget);
+    expect(find.byType(TextField),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('W07 mobile catalog remains navigable',(tester)async{
+    tester.view.physicalSize=const Size(390,844);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const GoalVdLineWebPreview());
+    await tester.tap(find.byType(DrawerButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of:find.byType(Drawer),matching:find.text('Sezioni app')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Crea Schedina'));
+    await tester.pumpAndSettle();
+    expect(find.text('Modulo non collegato.'),findsOneWidget);
+    await tester.tap(find.text('Torna alle sezioni'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mappa delle funzioni'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   test('W06 preserves originals, detects conflicts and retains tombstones',(){
     final merged=previewMerge(demoLocalArchive,demoIncomingArchive);
     expect(merged.added,1);
