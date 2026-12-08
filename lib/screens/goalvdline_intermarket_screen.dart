@@ -3,6 +3,8 @@ import '../models/match_model.dart';
 import '../services/goalvdline_intermarket.dart';
 import '../services/goalvdline_prematch_eligibility.dart';
 import '../services/odds_service.dart';
+import '../services/personal_coupon_store.dart';
+import '../widgets/save_personal_research_button.dart';
 
 class GoalVdLineIntermarketScreen extends StatefulWidget {
   final List<MatchModel> matches;
@@ -91,6 +93,17 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
               child:Row(children:[Expanded(child:Text(entry.key)),
                 Text((entry.value.upper-entry.value.lower).abs()<1e-8?_pct(entry.value.lower):
                   '${_pct(entry.value.lower)} – ${_pct(entry.value.upper)}')])),
+          if(_id!=null)SavePersonalResearchButton(observations:[
+            for(final e in study.ranges.entries)PersonalResearchObservation(
+              fixtureId:s.fixtureId.toString(),
+              match:widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).homeTeam+' – '+
+                widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).awayTeam,
+              market:e.key,method:'Intermarket',bookmaker:s.bookmaker,
+              country:widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).country,
+              league:widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).league,
+              kickoffAt:DateTime.parse(widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).date),
+              quotedAt:s.updatedAt,lower:e.value.lower,upper:e.value.upper),
+          ]),
           const Text('Intervalli condizionati alle quote normalizzate: non sono intervalli di confidenza. Un 2-0 esatto non è identificabile con questi soli mercati.'),
         ],
       ])));

@@ -14,6 +14,8 @@ import 'goalvdline_intermarket_screen.dart';
 import 'goalvdline_quote_lab_monitor_screen.dart';
 import '../services/goalvdline_quote_lab_monitor.dart';
 import 'dart:math' as math;
+import '../services/personal_coupon_store.dart';
+import '../widgets/save_personal_research_button.dart';
 
 typedef _Batch = ({String csv, List<GoalVdLineQuoteLabCachedInput> inputs});
 Map<int, QuoteLabEstimate> _studyBatch(_Batch batch) {
@@ -293,6 +295,14 @@ class _GoalVdLineQuoteLabCalendarScreenState
                     if(estimate.frequency!=null) ...[
                       Text('Campione sopra soglia: ${estimate.sampleSize} / ${estimate.days} giorni. Studio esplorativo.'),
                       _comparison(estimate),
+                      SavePersonalResearchButton(observations:[
+                        for(var n=0;n<3;n++)PersonalResearchObservation(
+                          fixtureId:match.fixtureId.toString(),match:match.homeTeam+' – '+match.awayTeam,
+                          market:['1','X','2'][n],method:'Historical',bookmaker:input.bookmaker,
+                          country:match.country,league:match.league,kickoffAt:input.kickoff,
+                          quotedAt:input.updatedAt,lower:estimate.frequency![n],upper:estimate.frequency![n],
+                          samples:estimate.sampleSize,days:estimate.days),
+                      ]),
                     ],
                   ],
                 ] else Text(_failures[match.fixtureId] ?? 'Terna 1X2 non disponibile'),

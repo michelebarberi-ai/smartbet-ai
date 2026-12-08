@@ -117,6 +117,38 @@ class PersonalCouponStore extends ChangeNotifier {
     return true;
   }
 
+  /// Save a research batch only after explicit user action; no selections changed.
+  Future<int> addResearch(String id,List<PersonalResearchObservation> observations,{required bool authorized,DateTime? now})async{
+    if(!authorized||observations.isEmpty||observations.length>50)return 0;
+    await initialize();
+    final index=_coupons.indexWhere((c)=>c.id==id);
+    final at=now??DateTime.now();
+    if(index<0||observations.any((r)=>!r.canSave(at)))return 0;
+    final coupon=_coupons[index];
+    final rows=[...coupon.research];
+    final seen=rows.map((r)=>r.key).toSet();
+    for(final r in observations){
+      final conflict=coupon.selections.any((p)=>p.fixtureId==r.fixtureId&&p.kickoffAt!=null&&p.kickoffAt!.toUtc()!=r.kickoffAt.toUtc())||
+        rows.any((p)=>p.fixtureId==r.fixtureId&&p.kickoffAt.toUtc()!=r.kickoffAt.toUtc());
+      if(conflict)return 0;
+      if(seen.add(r.key))rows.add(r);
+    }
+    final added=rows.length-coupon.research.length;
+    if(added>0){
+      _coupons[index]=coupon.copyWith(research:rows);
+      await _save();
+    }
+    return added;
+  }
+  Future<void> removeResearch(String id,String key)async{
+    await initialize();
+    final index=_coupons.indexWhere((c)=>c.id==id);
+    if(index<0)return;
+    final coupon=_coupons[index];
+    _coupons[index]=coupon.copyWith(research:coupon.research.where((r)=>r.key!=key).toList());
+    await _save();
+  }
+
   /// User's market can be edited without overwriting the original saved pick.
   Future<bool> changeSelectionMarket(
     String couponId, String fixtureId, String originalMarket,
@@ -185,11 +217,44 @@ class PersonalCouponStore extends ChangeNotifier {
   }
 }
 
+/// Research-only observations, never a coupon leg or a sporting probability.
+class PersonalResearchObservation {
+  final String fixtureId,match,market,method,bookmaker,country,league;
+  final DateTime kickoffAt,quotedAt;
+  final double lower,upper;
+  final int? samples,days;
+  const PersonalResearchObservation({required this.fixtureId,required this.match,
+    required this.market,required this.method,required this.bookmaker,required this.country,
+    required this.league,required this.kickoffAt,required this.quotedAt,
+    required this.lower,required this.upper,this.samples,this.days});
+  bool get historical=>method=='Historical';
+  bool get valid=>fixtureId.isNotEmpty&&int.tryParse(fixtureId)!=null&&int.parse(fixtureId)>0&&
+    match.isNotEmpty&&market.isNotEmpty&&bookmaker.isNotEmpty&&
+    lower.isFinite&&upper.isFinite&&lower>=0&&upper<=1&&lower<=upper&&quotedAt.isBefore(kickoffAt)&&
+    (historical?(lower==upper&&samples!=null&&samples!>=100&&days!=null&&days!>=30&&days!<=samples!):
+      method=='Intermarket'&&samples==null&&days==null);
+  bool canSave(DateTime now)=>valid&&now.isBefore(kickoffAt)&&!quotedAt.isAfter(now)&&
+    now.difference(quotedAt)<const Duration(hours:4);
+  String get key=>jsonEncode([fixtureId,personalMarketKey(market),method,bookmaker.trim().toLowerCase()]);
+  Map<String,dynamic> toJson()=>{'fixtureId':fixtureId,'match':match,'market':market,
+    'method':method,'bookmaker':bookmaker,'country':country,'league':league,
+    'kickoffAt':kickoffAt.toUtc().toIso8601String(),'quotedAt':quotedAt.toUtc().toIso8601String(),
+    'lower':lower,'upper':upper,'samples':samples,'days':days};
+  factory PersonalResearchObservation.fromJson(Map<String,dynamic> j)=>PersonalResearchObservation(
+    fixtureId:j['fixtureId'] as String,match:j['match'] as String,market:j['market'] as String,
+    method:j['method'] as String,bookmaker:j['bookmaker'] as String,country:j['country'] as String,
+    league:j['league'] as String,kickoffAt:DateTime.parse(j['kickoffAt'] as String),
+    quotedAt:DateTime.parse(j['quotedAt'] as String),lower:(j['lower'] as num).toDouble(),
+    upper:(j['upper'] as num).toDouble(),samples:j['samples'] as int?,days:j['days'] as int?);
+}
+
 class PersonalCoupon {
   final String id;
   final String name;
   final List<PersonalSelection> selections;
-  const PersonalCoupon({required this.id, required this.name, required this.selections});
+  final List<PersonalResearchObservation> research;
+  const PersonalCoupon({required this.id, required this.name, required this.selections,this.research=const []});
+  Set<String> get allFixtureIds=>{...byFixture.keys,...research.map((r)=>r.fixtureId)};
 
   Map<String,List<PersonalSelection>> get byFixture {
     final groups=<String,List<PersonalSelection>>{};
@@ -197,18 +262,20 @@ class PersonalCoupon {
     return Map.unmodifiable(groups.map((id,picks)=>MapEntry(id,List<PersonalSelection>.unmodifiable(picks))));
   }
 
-  PersonalCoupon copyWith({String? name, List<PersonalSelection>? selections}) =>
+  PersonalCoupon copyWith({String? name, List<PersonalSelection>? selections,List<PersonalResearchObservation>? research}) =>
       PersonalCoupon(id: id, name: name ?? this.name,
-          selections: selections ?? this.selections);
+          selections: selections ?? this.selections,research:research??this.research);
 
   Map<String, dynamic> toJson() => {
     'id': id, 'name': name,
     'selections': selections.map((e) => e.toJson()).toList(),
+    if(research.isNotEmpty)'research':research.map((e)=>e.toJson()).toList(),
   };
 
   factory PersonalCoupon.fromJson(Map<String, dynamic> json) => PersonalCoupon(
     id: json['id'] as String,
     name: json['name'] as String,
+    research:((json['research'] as List?)??const []).map((e)=>PersonalResearchObservation.fromJson(Map<String,dynamic>.from(e as Map))).where((e)=>e.valid).toList(),
     selections: ((json['selections'] as List<dynamic>?) ?? [])
         .map((e) => PersonalSelection.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList(),

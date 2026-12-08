@@ -287,22 +287,36 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
     onRemove:()=>store.removeSelection(coupon.id,pick.fixtureId,pick.market),
   );
 
-  Widget _fixtureGroup(PersonalCoupon coupon,List<PersonalSelection> picks,
+  Widget _fixtureGroup(PersonalCoupon coupon,String id,List<PersonalSelection> picks,
       List<SmartBetAnalysisRecord> records,Map<String,int> repeated){
-    if(picks.length==1)return _groupedPick(coupon,picks.single,records,repeated);
-    final first=picks.first,archived=_archivedMatch(first);
-    final metadata=[first.country??archived?.country??'',first.league??archived?.league??'']
+    final research=coupon.research.where((r)=>r.fixtureId==id).toList();
+    if(picks.length==1&&research.isEmpty)return _groupedPick(coupon,picks.single,records,repeated);
+    final first=picks.isEmpty?null:picks.first,archived=first==null?null:_archivedMatch(first);
+    final study=research.isEmpty?null:research.first;
+    final metadata=[first?.country??archived?.country??study?.country??'',first?.league??archived?.league??study?.league??'']
       .where((x)=>x.trim().isNotEmpty).join(' · ');
     return Card(child:ExpansionTile(
-      key:ValueKey('personal-fixture-group-${coupon.id}-${first.fixtureId}'),
-      title:Text(first.match),
+      key:ValueKey('personal-fixture-group-${coupon.id}-$id'),
+      title:Text(first?.match??study!.match),
       subtitle:Text('${metadata.isEmpty?'Paese e campionato non disponibili':metadata}\n'
-        '${picks.length} mercati · proposte da confrontare'),
+        '${picks.length} mercati salvati · ${research.length} osservazioni di ricerca'),
       children:[
         const Padding(padding:EdgeInsets.all(10),child:Text(
           'Mercati della stessa partita: non sono eventi indipendenti e le quote non vengono moltiplicate.',
           style:TextStyle(color:Colors.orangeAccent,fontSize:11))),
         for(final pick in picks)_groupedPick(coupon,pick,records,repeated,showMatchHeader:false),
+        if(research.isNotEmpty)const Padding(padding:EdgeInsets.all(10),child:Text(
+          'Quote Lab · osservazioni non incluse nelle selezioni o nel totale',style:TextStyle(fontWeight:FontWeight.bold))),
+        for(final r in research)ListTile(
+          title:Text('${r.market} · ${r.method}'),
+          subtitle:Text([
+            if(r.historical)'Frequenza Pinnacle/TipsAudit: ${(100*r.lower).toStringAsFixed(1)}% · ${r.samples} partite / ${r.days} giorni'
+            else 'Intervallo condizionato: ${(100*r.lower).toStringAsFixed(1)}–${(100*r.upper).toStringAsFixed(1)}%',
+            'Feed: ${r.bookmaker} · ${r.quotedAt.toLocal()}',
+          ].join('\n')),
+          trailing:IconButton(tooltip:'Rimuovi osservazione',icon:const Icon(Icons.close),
+            onPressed:()=>store.removeResearch(coupon.id,r.key))),
+
       ],
     ));
   }
@@ -366,7 +380,7 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${coupon.byFixture.length} partite · ${coupon.selections.length} mercati'
+                    '${coupon.allFixtureIds.length} partite · ${coupon.selections.length} mercati · ${coupon.research.length} studi'
                     '${total == null ? '' : ' · Quota indicativa ${total.toStringAsFixed(2)}'}',
                   ),
                   if (coupon.selections.isNotEmpty)
@@ -390,8 +404,8 @@ class _PersonalCouponsScreenState extends State<PersonalCouponsScreen> {
                       report: risk, compact: true,
                     ),
                   ),
-                for(final picks in coupon.byFixture.values)
-                  _fixtureGroup(coupon,picks,records,repeated),
+                for(final id in coupon.allFixtureIds)
+                  _fixtureGroup(coupon,id,coupon.byFixture[id]??const [],records,repeated),
                 if (coupon.selections.isNotEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),

@@ -5,3 +5,6 @@ Phase 1 UI connected: separate Intermarket screen accessible from Quote Lab cale
 
 ## B89 personal comparison — tranche 1
 Local coupon groups by fixture ID, same original market from different sources stores separate evidence without increasing leg count; original selection and settlement preserved; same source deduplicated. Conservative market aliases, no automatic combined odds for same fixture. Legacy JSON remains readable. Direct Historical/Intermarket saving with distinct range/frequency provenance and explicit selected-versus-alternative status remain to implement, as do expanded intermarket constraints and SmartBet N/D fix. No release authorization.
+
+## B89 research save tranche
+Explicit per-analysis saving from Historical calendar and Intermarket to an existing personal coupon after data-rights confirmation. Research records separate from selections, preserve source/book, event identity, quote timestamp, frequency/sample or range. Same fixture grouped even if research-only; same source/market/book dedup, reject stale/post-kickoff or inconsistent kickoff. No effect on coupon odds/risk or sports learning. No automatic choice or promotion. Manual CSV/detail not included. Pending tests, wider market constraint engine and SmartBet N/D fix.
