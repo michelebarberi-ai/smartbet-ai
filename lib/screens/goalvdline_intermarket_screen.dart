@@ -138,17 +138,39 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
   String _competition(MatchModel m)=>'${m.league.toUpperCase().startsWith('AFC ')?'Asia':m.country} · ${m.league}';
   // One latest eligible snapshot per bookmaker. Each complete market is
   // normalized separately. The spread describes source disagreement only.
-  Widget _summary(_FixtureStudy result){
-    final latest=<int,IntermarketSnapshot>{};
+  List<_BookStudy> _latestBooks(_FixtureStudy result){
+    final latest=<int,_BookStudy>{};
     for(final book in result.books){
       final s=book.snapshot,old=latest[s.bookmakerId];
-      if(old==null||s.updatedAt.isAfter(old.updatedAt))latest[s.bookmakerId]=s;
+      if(old==null||s.updatedAt.isAfter(old.snapshot.updatedAt))latest[s.bookmakerId]=book;
     }
+    return latest.values.toList();
+  }
+  static const _summaryTargets=['1X','X2','12','Segna solo casa','Segna solo ospite',
+    'Casa 2+ gol, ospite 0','Ospite 2+ gol, casa 0','GOAL + OVER 2.5','NO GOAL + UNDER 2.5','MULTIGOL 2-4'];
+  List<PersonalResearchObservation> _summaryObservations(_FixtureStudy result,MatchModel match){
+    final kickoff=DateTime.tryParse(match.date);
+    if(kickoff==null)return [];
+    final now=DateTime.now();
+    final books=_latestBooks(result).where((b)=>b.informative&&b.snapshot.usable(
+      fixture:match.fixtureId,kickoff:kickoff,now:now)).toList();
+    return [for(final name in _summaryTargets)for(final b in books)
+      if(b.ranges[name] case final range?)PersonalResearchObservation(
+        fixtureId:b.snapshot.fixtureId.toString(),match:match.homeTeam+' – '+match.awayTeam,
+        market:name,method:b.expanded.marginEnvelope?'IntermarketMargin':'Intermarket',
+        bookmaker:b.snapshot.bookmaker,country:match.country,league:match.league,
+        kickoffAt:kickoff,quotedAt:b.snapshot.updatedAt,lower:range.lower,upper:range.upper)
+    ].take(50).toList();
+  }
+  Widget _summary(_FixtureStudy result,MatchModel match){
+    final latest=_latestBooks(result);
+    final observations=_summaryObservations(result,match);
     final values=<String,List<double>>{};
     void add(String name,double p)=>(values[name]??=[]).add(p);
     const names={IntermarketMarket.bothScore:'GOAL',IntermarketMarket.over15:'OVER 1.5',
       IntermarketMarket.homeScores:'CASA SEGNA',IntermarketMarket.awayScores:'OSPITE SEGNA'};
-    for(final s in latest.values){
+    for(final book in latest){
+      final s=book.snapshot;
       final seen=<String>{};
       for(final e in s.pairs.entries){if(e.value.valid){final name=names[e.key]!;seen.add(name);add(name,e.value.normalized);}}
       for(final g in s.additional.values){if(g.valid){for(final e in g.normalized.entries){
@@ -166,7 +188,19 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
         Text('${values[name]!.length} fonti',style:Theme.of(context).textTheme.bodySmall),
         const SizedBox(height:4),
       ],
-      Text('Incroci matematici: ${result.books.where((b)=>b.informative).length} rilevazioni informative; ${result.books.where((b)=>!b.consistent).length} discordanti.'),
+      const Divider(),
+      const Text('Incroci matematici per fonte',style:TextStyle(fontWeight:FontWeight.bold)),
+      Text('${latest.where((b)=>b.informative).length} fonti informative; ${latest.where((b)=>!b.consistent).length} discordanti.'),
+      for(final name in _summaryTargets)if(latest.any((b)=>b.informative&&b.ranges.containsKey(name)))...[
+        const SizedBox(height:8),Text(name,style:const TextStyle(fontWeight:FontWeight.w500)),
+        for(final b in latest)if(b.informative&&b.ranges.containsKey(name))
+          Text('${b.snapshot.bookmaker}: ${_pct(b.ranges[name]!.lower)} – ${_pct(b.ranges[name]!.upper)}${b.expanded.marginEnvelope?' · margine':''}'),
+      ],
+      if(observations.isNotEmpty)...[
+        const SizedBox(height:8),
+        SavePersonalResearchButton(observations:observations),
+        const Text('Salva fino a 50 osservazioni della sintesi; i dettagli restano consultabili.'),
+      ],
       const Text('La verifica storica resta separata: nessuna frequenza storica viene dedotta da queste sole quote.'),
     ])));
   }
@@ -222,7 +256,7 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
       appBar:AppBar(title:Text(match.homeTeam+' – '+match.awayTeam)),
       body:ListView(padding:const EdgeInsets.all(16),children:[
         Text(_competition(match)),Text(result.status),
-        if(result.books.isNotEmpty)_summary(result),
+        if(result.books.isNotEmpty)_summary(result,match),
         ExpansionTile(title:const Text('Diagnostica del feed'),children:[Text(result.diagnostic)]),
         if(result.sources>result.books.length)Text('Mostrate ${result.books.length} fonti su ${result.sources}.'),
         for(final b in result.books)Card(child:ExpansionTile(
