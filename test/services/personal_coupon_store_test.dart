@@ -26,17 +26,33 @@ void main() {
     expect(await store.addSelection(slip.id, PersonalSelection(
       fixtureId: '123', match: 'Casa - Ospite', market: ' over 2.5 ',
       source: 'Analisi Partite', capturedAt: DateTime(2026, 11, 22),
-    )), isFalse);
+      probability: 71, odds: 1.77,
+    )), isTrue);
     expect(store.coupons.last.selections.length, 1);
     final restored = PersonalCoupon.fromJson(store.coupons.last.toJson());
     expect(restored.selections.single.odds, 1.82);
     expect(restored.selections.single.probability, 76.5);
+    expect(restored.selections.single.sources.length,2);
+    expect(restored.selections.single.additionalSources.single.source,'Analisi Partite');
+    expect(restored.selections.single.additionalSources.single.probability,71);
+    expect(restored.selections.single.additionalSources.single.odds,1.77);
+    expect(restored.selections.single.withChosenMarket('1').sources.length,2);
+    expect(restored.selections.single.withVerifiedScore(PersonalVerifiedScore(
+      homeGoals:2,awayGoals:1,verifiedAt:DateTime(2026,11,23))).sources.length,2);
+    expect(await store.addSelection(slip.id, PersonalSelection(
+      fixtureId:'123',match:'Casa - Ospite',market:'OVER 2.5',
+      source:' Analisi Partite ',capturedAt:DateTime(2026,11,22),
+    )),isFalse);
     // Another market on the same fixture is allowed, but reviewed in the UI.
     expect(await store.addSelection(slip.id, PersonalSelection(
       fixtureId: '123', match: 'Casa - Ospite', market: 'Goal',
       source: 'Analisi Partite', capturedAt: DateTime(2026, 11, 22),
     )), isTrue);
     expect(store.coupons.last.selections.length, 2);
+    expect(store.coupons.last.byFixture.length,1);
+    expect(store.coupons.last.byFixture['123']!.length,2);
+    expect(personalMarketKey('Gol'),personalMarketKey('GOAL'));
+    expect(personalMarketKey('OVER 1.5'),isNot(personalMarketKey('OVER 2.5')));
 
     await store.rename(slip.id, 'Preferite');
     expect(store.coupons.last.name, 'Preferite');

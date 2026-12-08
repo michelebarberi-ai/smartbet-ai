@@ -10,9 +10,12 @@ import '../services/goalvdline_quote_lab_starter.dart';
 import '../services/italy_schedule_filter.dart';
 import '../services/odds_service.dart';
 import 'goalvdline_quote_lab_screen.dart';
+import 'goalvdline_intermarket_screen.dart';
 import 'goalvdline_quote_lab_monitor_screen.dart';
 import '../services/goalvdline_quote_lab_monitor.dart';
 import 'dart:math' as math;
+import '../services/personal_coupon_store.dart';
+import '../widgets/save_personal_research_button.dart';
 
 typedef _Batch = ({String csv, List<GoalVdLineQuoteLabCachedInput> inputs});
 Map<int, QuoteLabEstimate> _studyBatch(_Batch batch) {
@@ -228,6 +231,9 @@ class _GoalVdLineQuoteLabCalendarScreenState
       body: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Ricerca indipendente 1X2 · quote recuperate automaticamente.'),
         const Text('Archivio iniziale TipsAudit/Pinnacle: 2.588 partite. Confronto esplorativo tra fonti; nessun effetto sui motori AI.'),
+        OutlinedButton.icon(onPressed:_busy||eligible.isEmpty?null:()=>Navigator.push(context,
+          MaterialPageRoute<void>(builder:(_)=>GoalVdLineIntermarketScreen(matches:eligible,italianOnly:_italian))),
+          icon:const Icon(Icons.account_tree_outlined),label:const Text('Intermarket · Relazioni tra quote')),
         OutlinedButton.icon(onPressed:_busy?null:()=>Navigator.push(context,
           MaterialPageRoute<void>(builder:(_)=>const GoalVdLineQuoteLabMonitorScreen())),
           icon:const Icon(Icons.insights),label:const Text('Monitoraggio Quote Lab')),
@@ -289,6 +295,14 @@ class _GoalVdLineQuoteLabCalendarScreenState
                     if(estimate.frequency!=null) ...[
                       Text('Campione sopra soglia: ${estimate.sampleSize} / ${estimate.days} giorni. Studio esplorativo.'),
                       _comparison(estimate),
+                      SavePersonalResearchButton(observations:[
+                        for(var n=0;n<3;n++)PersonalResearchObservation(
+                          fixtureId:match.fixtureId.toString(),match:match.homeTeam+' – '+match.awayTeam,
+                          market:['1','X','2'][n],method:'Historical',bookmaker:input.bookmaker,
+                          country:match.country,league:match.league,kickoffAt:input.kickoff,
+                          quotedAt:input.updatedAt,lower:estimate.frequency![n],upper:estimate.frequency![n],
+                          samples:estimate.sampleSize,days:estimate.days),
+                      ]),
                     ],
                   ],
                 ] else Text(_failures[match.fixtureId] ?? 'Terna 1X2 non disponibile'),

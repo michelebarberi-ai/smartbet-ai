@@ -6,6 +6,7 @@ import 'smartbet_european_handicap_odds_parser.dart';
 import 'smartbet_extra_markets_odds_parser.dart';
 import 'goalvdline_extra_markets_odds_parser.dart';
 import 'goalvdline_extra_quote_evidence.dart';
+import 'goalvdline_intermarket.dart';
 import 'smartbet_refundable_markets_odds_parser.dart';
 import 'italian_bookmaker_market_filter.dart';
 
@@ -122,6 +123,7 @@ class FixtureMarketOdds {
   final Map<String, BestOdd> bestByOutcome;
   final int bookmakerCount;
   final List<GoalVdLineExtraQuoteEvidence> extraQuoteEvidence;
+  final List<IntermarketSnapshot> intermarketSnapshots;
 
   const FixtureMarketOdds({
     required this.fixtureId,
@@ -129,6 +131,7 @@ class FixtureMarketOdds {
     required this.bestByOutcome,
     required this.bookmakerCount,
     this.extraQuoteEvidence = const [],
+    this.intermarketSnapshots = const [],
   });
 
   BestOdd? oddFor(String outcome) {
@@ -1023,6 +1026,12 @@ class OddsService {
         matchWinner: matchWinner,
         bestByOutcome: Map.unmodifiable(bestByOutcome),
         bookmakerCount: bookmakerIds.length,
+        intermarketSnapshots: const IntermarketFeedParser().parse(
+          rows: responseData, fixtureId: fixtureId, now: _now(),
+          allowsBookmaker: (name) =>
+              (!italianBookmakerOnly || ItalianBookmakerMarketFilter.appearsInItalianMarket(name)) &&
+              (normalizedBookmaker == null || _bookmakerMatches(name, requestedBookmaker!)),
+        ),
         extraQuoteEvidence: GoalVdLineExtraQuoteEvidence.parse(
           rows: responseData, fixtureId: fixtureId, now: _now(),
           allowsBookmaker: (name) =>

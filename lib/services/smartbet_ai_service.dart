@@ -156,6 +156,17 @@ class SmartBetAiService {
     _globalAiUnavailableReason = null;
   }
 
+  /// Classify safe diagnostics without exposing upstream payloads.
+  static String backendDiagnostic(int status,String code,String message){
+    final text=(code+' '+message).toLowerCase();
+    if(text.contains('billing')||text.contains('insufficient_quota')||text.contains('spend limit')||text.contains('usage limit'))
+      return 'Backend AI non disponibile: limite di utilizzo o fatturazione segnalato dal provider.';
+    if(status==429||text.contains('rate_limit')||text.contains('occupato'))
+      return 'Backend AI momentaneamente occupato: limite temporaneo delle richieste.';
+    if(status==401||status==403)return 'Backend AI: accesso non autorizzato.';
+    return 'Servizio GoalVdLine AI temporaneamente non disponibile (HTTP '+status.toString()+').';
+  }
+
   bool _looksLikeAiUnavailable(String value) {
     final text = value.toLowerCase();
 
@@ -475,7 +486,7 @@ class SmartBetAiService {
       if (response.statusCode != 200) {
         print('');
         print('SMARTBET AI BACKEND ERROR');
-        print(response.body);
+        // Do not log raw upstream payloads or credentials.
 
         var message =
             'Il backend AI ha restituito lo stato ${response.statusCode}.';
@@ -490,11 +501,9 @@ class SmartBetAiService {
           }
         } catch (_) {}
 
-        if (response.statusCode == 503 ||
+        if (response.statusCode == 429 || response.statusCode == 503 ||
             _looksLikeAiUnavailable('$code $message')) {
-          final friendly = message.toLowerCase().contains('occupato')
-              ? 'Servizio GoalVdLine AI momentaneamente occupato. Riprova tra poco.'
-              : 'Servizio GoalVdLine AI temporaneamente non disponibile.';
+          final friendly = backendDiagnostic(response.statusCode,code,message);
 
           _markAiUnavailable(
             friendly,
@@ -506,7 +515,7 @@ class SmartBetAiService {
           return _localFallbackOrError(baseResult, friendly);
         }
 
-        return _localFallbackOrError(baseResult, message);
+        return _localFallbackOrError(baseResult, backendDiagnostic(response.statusCode,code,message));
       }
 
       _markAiAvailable();
@@ -527,8 +536,7 @@ class SmartBetAiService {
         final code = decoded['code']?.toString() ?? '';
 
         if (_looksLikeAiUnavailable('$code $message')) {
-          const friendly =
-              'Servizio GoalVdLine AI temporaneamente non disponibile.';
+          final friendly=backendDiagnostic(response.statusCode,code,message);
           _markAiUnavailable(friendly);
           return _localFallbackOrError(baseResult, friendly);
         }

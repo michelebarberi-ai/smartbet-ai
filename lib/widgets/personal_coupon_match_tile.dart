@@ -16,6 +16,7 @@ class PersonalCouponMatchTile extends StatelessWidget {
     this.intelligentReview,
     this.repeatedAcrossCoupons = 0,
     this.onEditMarket,
+    this.showMatchHeader=true,
   });
 
   final PersonalSelection selection;
@@ -25,6 +26,7 @@ class PersonalCouponMatchTile extends StatelessWidget {
   final int repeatedAcrossCoupons;
   final VoidCallback? onEditMarket;
   final VoidCallback onRemove;
+  final bool showMatchHeader;
 
   String _statusLabel(PersonalPickReviewStatus status) {
     switch (status) {
@@ -119,7 +121,7 @@ class PersonalCouponMatchTile extends StatelessWidget {
         iconColor: const Color(0xFF95D5B2),
         collapsedIconColor: const Color(0xFF95D5B2),
         title: Text(
-          selection.match,
+          showMatchHeader?selection.match:selection.currentMarket,
           style: const TextStyle(
             color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600,
           ),
@@ -142,6 +144,8 @@ class PersonalCouponMatchTile extends StatelessWidget {
               prediction,
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
+            if(selection.additionalSources.isNotEmpty)
+              Text('${selection.sources.length} fonti sul mercato originale',style:const TextStyle(color:Colors.white70,fontSize:11)),
             if (review != null) ...[
               const SizedBox(height: 4),
               Text(
@@ -219,6 +223,23 @@ class PersonalCouponMatchTile extends StatelessWidget {
                   _detail('Bookmaker', selection.bookmaker!.trim()),
                 _detail('Origine', selection.source),
                 _detail('Salvato il', _date(selection.capturedAt)),
+                if(selection.additionalSources.isNotEmpty)...[
+                  const SizedBox(height:8),
+                  const Text('Altre fonti · mercato originale',style:TextStyle(fontWeight:FontWeight.bold)),
+                  for(final evidence in selection.additionalSources)
+                    _detail(evidence.source,[
+                      evidence.market,
+                      if(evidence.probability!=null&&evidence.probability!.isFinite&&
+                        evidence.probability!>=0&&evidence.probability!<=100)
+                        'Stima ${evidence.probability!.toStringAsFixed(1)}%',
+                      if(evidence.odds!=null&&evidence.odds!.isFinite&&evidence.odds!>1)
+                        'Quota salvata ${evidence.odds!.toStringAsFixed(2)}',
+                      if(evidence.bookmaker?.trim().isNotEmpty==true)evidence.bookmaker!,
+                      _date(evidence.capturedAt),
+                    ].join(' · ')),
+                  const Text('Osservazioni separate, non nuove giocate né probabilità medie.',
+                    style:TextStyle(color:Colors.white54,fontSize:10)),
+                ],
                 const SizedBox(height: 5),
                 const Text(
                   'Dati del pronostico al momento del salvataggio. '
