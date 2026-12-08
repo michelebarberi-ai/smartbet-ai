@@ -8,3 +8,6 @@ Local coupon groups by fixture ID, same original market from different sources s
 
 ## B89 research save tranche
 Explicit per-analysis saving from Historical calendar and Intermarket to an existing personal coupon after data-rights confirmation. Research records separate from selections, preserve source/book, event identity, quote timestamp, frequency/sample or range. Same fixture grouped even if research-only; same source/market/book dedup, reject stale/post-kickoff or inconsistent kickoff. No effect on coupon odds/risk or sports learning. No automatic choice or promotion. Manual CSV/detail not included. Pending tests, wider market constraint engine and SmartBet N/D fix.
+
+## B89 expanded intermarket constraints
+Same-row/book complete FT 1X2, O/U 0.5/2.5/3.5/4.5 and team O/U 1.5/2.5. Necessary outer bounds by containment, complements and Frechet identities on representative score events, including overflow. Derived double chance, selected multigol, combined and exact-score events where informative; detected contradictions suppress extended results. Not a full feasibility solver or calibrated model. Expanded observations saving, exact-score quoted inputs, handicap and further market semantics pending. No new API calls. CI pending.

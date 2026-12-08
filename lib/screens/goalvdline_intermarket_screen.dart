@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/match_model.dart';
 import '../services/goalvdline_intermarket.dart';
+import '../services/goalvdline_intermarket_constraints.dart';
 import '../services/goalvdline_prematch_eligibility.dart';
 import '../services/odds_service.dart';
 import '../services/personal_coupon_store.dart';
@@ -73,6 +74,7 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
     ]));
   Widget _snapshot(IntermarketSnapshot s){
     final study=const GoalVdLineIntermarket().analyze(s);
+    final expanded=const GoalVdLineIntermarketConstraints().analyze(s);
     return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('${s.bookmaker} #${s.bookmakerId}',style:const TextStyle(fontWeight:FontWeight.bold)),
@@ -85,6 +87,18 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
           else const Text('Coppia mancante o ambigua'),
         ],
         const Divider(),
+        if(s.additional.isNotEmpty)...[
+          const Text('Mercati aggiuntivi completi',style:TextStyle(fontWeight:FontWeight.bold)),
+          for(final g in s.additional.entries)Text(g.key+' · '+g.value.odds.map((q)=>q.toStringAsFixed(2)).join(' / ')),
+          Text('Esiti normalizzati disponibili: '+expanded.inputs.toString()),
+          if(expanded.unavailable!=null)Text(expanded.unavailable!,style:const TextStyle(color:Colors.amberAccent))
+          else ...[
+            const Text('Intervalli esterni deducibili: non sono stime puntuali né verifica globale di fattibilità.'),
+            for(final e in expanded.ranges.entries)Padding(padding:const EdgeInsets.symmetric(vertical:3),
+              child:Row(children:[Expanded(child:Text(e.key)),Text(_pct(e.value.lower)+' – '+_pct(e.value.upper))])),
+          ],
+          const Divider(),
+        ],
         if(study.unavailable!=null)Text(study.unavailable!,style:const TextStyle(color:Colors.amberAccent)),
         if(study.coherent)...[
           const Text('Vincoli matematici compatibili',style:TextStyle(fontWeight:FontWeight.bold)),
@@ -93,7 +107,7 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
               child:Row(children:[Expanded(child:Text(entry.key)),
                 Text((entry.value.upper-entry.value.lower).abs()<1e-8?_pct(entry.value.lower):
                   '${_pct(entry.value.lower)} – ${_pct(entry.value.upper)}')])),
-          if(_id!=null)SavePersonalResearchButton(observations:[
+          if(_id!=null&&expanded.unavailable==null)SavePersonalResearchButton(observations:[
             for(final e in study.ranges.entries)PersonalResearchObservation(
               fixtureId:s.fixtureId.toString(),
               match:widget.matches.firstWhere((m)=>m.fixtureId==s.fixtureId).homeTeam+' – '+
