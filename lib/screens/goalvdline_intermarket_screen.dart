@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import '../models/match_model.dart';
 import '../services/goalvdline_intermarket.dart';
+import '../services/goalvdline_intermarket_summary.dart';
 import '../services/goalvdline_intermarket_constraints.dart';
 import '../services/goalvdline_prematch_eligibility.dart';
 import '../services/odds_service.dart';
@@ -15,9 +16,11 @@ class _BookStudy {
   final IntermarketExpandedStudy expanded;
   final Map<String,IntermarketRange> ranges;
   final bool consistent;
-  const _BookStudy(this.snapshot,this.base,this.expanded,this.ranges,this.consistent);
+  final IntermarketSummary summary;
+  const _BookStudy(this.snapshot,this.base,this.expanded,this.ranges,this.consistent,this.summary);
   int get groups=>snapshot.pairs.length+snapshot.additional.length;
-  bool get informative=>groups>=2&&consistent&&ranges.isNotEmpty;
+  bool get informative=>groups>=2&&consistent&&summary.focused.isNotEmpty;
+  IntermarketSourceSummary get source=>IntermarketSourceSummary(snapshot,summary,consistent);
 }
 
 /// Run CPU-heavy constraint calculations off the UI isolate; only store
@@ -41,7 +44,8 @@ _BookStudy _studyBook(IntermarketSnapshot s){
   }
   if(study.coherent)study.ranges.forEach(addRange);
   if(expanded.unavailable==null)expanded.ranges.forEach(addRange);
-  return _BookStudy(s,study,expanded,Map.unmodifiable(ranges),consistent);
+  final summary=const GoalVdLineIntermarketSummary().analyze(s,consistent:consistent,ranges:ranges);
+  return _BookStudy(s,study,expanded,Map.unmodifiable(ranges),consistent,summary);
 }
 class _FixtureStudy{
   final List<_BookStudy> books;
@@ -49,6 +53,12 @@ class _FixtureStudy{
   final int sources;
   const _FixtureStudy(this.books,this.diagnostic,this.sources);
   bool get informative=>books.any((b)=>b.informative);
+  List<_BookStudy> get ordered=>[...books]..sort((a,b){
+    final usable=(b.informative?1:0).compareTo(a.informative?1:0);
+    if(usable!=0)return usable;
+    final count=b.groups.compareTo(a.groups);
+    return count!=0?count:b.snapshot.updatedAt.compareTo(a.snapshot.updatedAt);
+  });
   String get status=>informative?'Incroci disponibili':
     books.isEmpty?'Quote non utilizzabili':
     books.every((b)=>b.groups<2)?'Solo un gruppo per fonte: incrocio non disponibile':
@@ -125,6 +135,7 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
   }
   @override
   void dispose(){_stop=true;_odds.dispose();super.dispose();}
+  String _competition(MatchModel m)=> (m.league.toUpperCase().startsWith('AFC ')?'Asia':m.country)+' · '+m.league;
   String _pct(double p)=>'${(p*100).toStringAsFixed(1)}%';
   String _label(IntermarketMarket m)=>switch(m){
     IntermarketMarket.bothScore=>'Gol / No Gol',
@@ -165,73 +176,154 @@ class _IntermarketState extends State<GoalVdLineIntermarketScreen>{
           if(!_onlyInformative||_results[m.fixtureId]!.informative)
             Card(child:ListTile(
               title:Text(m.homeTeam+' – '+m.awayTeam),
-              subtitle:Text(m.country+' · '+m.league+'\n'+_results[m.fixtureId]!.status+
-                ' · '+_results[m.fixtureId]!.sources.toString()+' fonti'),
+              subtitle:Text(_competition(m)+'\n'+_results[m.fixtureId]!.status+
+                ' · '+_results[m.fixtureId]!.sources.toString()+' rilevazioni'+_preview(m,_results[m.fixtureId]!)),
               leading:Icon(_results[m.fixtureId]!.informative?Icons.analytics_outlined:Icons.info_outline),
               trailing:const Icon(Icons.chevron_right),
               onTap:()=>_open(m,_results[m.fixtureId]!),
             )),
       ]));
   }
-  void _open(MatchModel match,_FixtureStudy result){
-    Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>Scaffold(
-      appBar:AppBar(title:Text(match.homeTeam+' – '+match.awayTeam)),
-      body:ListView(padding:const EdgeInsets.all(16),children:[
-        Text(match.country+' · '+match.league),Text(result.status),
-        Text(result.diagnostic),
-        if(result.sources>result.books.length)Text('Mostrate ${result.books.length} fonti su ${result.sources}.'),
-        for(final b in result.books)_snapshot(b,match),
-      ]))));
+  String _range(IntermarketRange r)=>(r.upper-r.lower).abs()<1e-8?
+    _pct(r.lower):_pct(r.lower)+' – '+_pct(r.upper);
+  String _preview(MatchModel match,_FixtureStudy result){
+    final books=_currentBooks(match,result);
+    if(books.isEmpty||!books.first.informative)return '';
+    final ref=books.first,f=ref.summary.focused.first;
+    return '\n'+f.market+' · '+_range(f.range)+' · '+ref.snapshot.bookmaker;
   }
-  Widget _snapshot(_BookStudy b,MatchModel match){
-    final s=b.snapshot,study=b.base,expanded=b.expanded,ranges=b.ranges,consistent=b.consistent;
-    return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('${s.bookmaker} #${s.bookmakerId}',style:const TextStyle(fontWeight:FontWeight.bold)),
-        Text('Feed: ${s.updatedAt.toLocal().toString().substring(0,16)} · ${s.pairs.length}/4 coppie'),
-        for(final m in IntermarketMarket.values)...[
-          const Divider(),
-          Text(_label(m)),
-          if(s.pairs[m] case final pair?)
-            Text('${pair.yes.toStringAsFixed(2)} / ${pair.no.toStringAsFixed(2)} · ${_pct(pair.normalized)}')
-          else const Text('Coppia mancante o ambigua'),
-        ],
-        const Divider(),
-        if(s.additional.isNotEmpty)...[
-          const Text('Mercati aggiuntivi completi',style:TextStyle(fontWeight:FontWeight.bold)),
-          for(final g in s.additional.entries)Text(g.key+' · '+g.value.odds.map((q)=>q.toStringAsFixed(2)).join(' / ')),
-          Text('Esiti normalizzati disponibili: '+expanded.inputs.toString()),
-          if(expanded.unavailable!=null)Text(expanded.unavailable!,style:const TextStyle(color:Colors.amberAccent))
-          else ...[
-            const Text('Intervalli esterni deducibili: non sono stime puntuali né verifica globale di fattibilità.'),
-            for(final e in expanded.ranges.entries)Padding(padding:const EdgeInsets.symmetric(vertical:3),
-              child:Row(children:[Expanded(child:Text(e.key)),Text(_pct(e.value.lower)+' – '+_pct(e.value.upper))])),
-          ],
-          const Divider(),
-        ],
-        if(b.groups<2)const Text('Un solo gruppo completo: non costituisce un incrocio tra mercati.'),
-        if(study.unavailable!=null)Text(study.unavailable!,style:const TextStyle(color:Colors.amberAccent)),
-        if(!consistent)const Text('Contraddizioni nei vincoli: salvataggio sospeso.',style:TextStyle(color:Colors.amberAccent)),
-        if(study.coherent&&consistent)...[
-          const Text('Vincoli matematici compatibili',style:TextStyle(fontWeight:FontWeight.bold)),
-          for(final entry in study.ranges.entries)
-            Padding(padding:const EdgeInsets.symmetric(vertical:4),
-              child:Row(children:[Expanded(child:Text(entry.key)),
-                Text((entry.value.upper-entry.value.lower).abs()<1e-8?_pct(entry.value.lower):
-                  '${_pct(entry.value.lower)} – ${_pct(entry.value.upper)}')])),
-          const Text('Intervalli condizionati alle quote normalizzate: non sono intervalli di confidenza. Un 2-0 esatto non è identificabile con questi soli mercati.'),
-        ],
-          if(b.informative)SavePersonalResearchButton(observations:[
-            for(final e in ranges.entries.take(50))PersonalResearchObservation(
-              fixtureId:s.fixtureId.toString(),
-              match:match.homeTeam+' – '+
-                match.awayTeam,
-              market:e.key,method:'Intermarket',bookmaker:s.bookmaker,
-              country:match.country,
-              league:match.league,
-              kickoffAt:DateTime.parse(match.date),
-              quotedAt:s.updatedAt,lower:e.value.lower,upper:e.value.upper),
+  bool _fresh(_BookStudy b,MatchModel m){
+    final kickoff=DateTime.tryParse(m.date);
+    return kickoff!=null&&b.snapshot.usable(fixture:m.fixtureId,kickoff:kickoff,now:DateTime.now());
+  }
+  List<_BookStudy> _currentBooks(MatchModel match,_FixtureStudy result){
+    final latest=<int,_BookStudy>{};
+    for(final b in result.ordered.where((b)=>_fresh(b,match))){
+      final old=latest[b.snapshot.bookmakerId];
+      if(old==null||b.snapshot.updatedAt.isAfter(old.snapshot.updatedAt))latest[b.snapshot.bookmakerId]=b;
+    }
+    return result.ordered.where((b)=>identical(latest[b.snapshot.bookmakerId],b)).toList();
+  }
+  void _open(MatchModel match,_FixtureStudy result){
+    Navigator.push(context,MaterialPageRoute<void>(builder:(_){
+      final books=_currentBooks(match,result);
+      final ref=books.isEmpty?null:books.first;
+      final compare=const GoalVdLineIntermarketSummary();
+      final sources=compare.latest(books.map((b)=>b.source));
+      final cross=compare.compareSources(sources,cross:true);
+      final direct=compare.compareSources(sources,cross:false);
+      return Scaffold(
+        appBar:AppBar(title:Text(match.homeTeam+' – '+match.awayTeam)),
+        body:ListView(padding:const EdgeInsets.all(16),children:[
+          Text(_competition(match)),
+          Text('${sources.length} bookmaker recenti · ${sources.where((s)=>s.consistent).length} senza contraddizioni rilevate'),
+          const Text('Studio descrittivo indipendente. Non è una previsione validata.'),
+          if(ref==null)const Text('Nessuna rilevazione ancora utilizzabile; ripeti l’analisi pre-match.'),
+          if(ref!=null)_overview(ref,match),
+          if(cross.isNotEmpty)_comparison('Confronto deduzioni tra bookmaker',cross),
+          if(direct.isNotEmpty)_comparison('Confronto quote normalizzate',direct),
+          ExpansionTile(title:const Text('Diagnostica del feed'),children:[
+            Padding(padding:const EdgeInsets.all(12),child:Text(result.diagnostic)),
+            if(result.sources>result.books.length)Text('Esaminate ${result.books.length} rilevazioni su ${result.sources}.'),
+            if(books.length<result.books.length)const Text('Rilevazioni superate o non più utilizzabili escluse.'),
           ]),
+          for(final b in books)_snapshot(b,match),
+        ]));
+    }));
+  }
+  Widget _saveFinding(_BookStudy b,MatchModel match,IntermarketFinding f){
+    final kickoff=DateTime.tryParse(match.date);
+    if(kickoff==null||!b.consistent||!_fresh(b,match)||!f.focused)return const SizedBox.shrink();
+    return SavePersonalResearchButton(observations:[PersonalResearchObservation(
+      fixtureId:b.snapshot.fixtureId.toString(),match:match.homeTeam+' – '+match.awayTeam,
+      market:f.market,method:'Intermarket',bookmaker:b.snapshot.bookmaker,
+      country:match.country,league:match.league,kickoffAt:kickoff,quotedAt:b.snapshot.updatedAt,
+      lower:f.range.lower,upper:f.range.upper)]);
+  }
+  Widget _finding(IntermarketFinding f,{_BookStudy? book,MatchModel? match})=>Column(
+    crossAxisAlignment:CrossAxisAlignment.start,children:[
+      ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(f.market),
+        trailing:Text(_range(f.range),style:const TextStyle(fontWeight:FontWeight.bold)),
+        subtitle:Text(f.explanation)),
+      if(book!=null&&match!=null)_saveFinding(book,match,f),
+    ]);
+  Widget _overview(_BookStudy b,MatchModel match){
+    final direct=b.summary.direct.entries.where((e)=>!e.key.startsWith('HCP ')).toList()
+      ..sort((a,b)=>b.value.compareTo(a.value));
+    return Card(child:Padding(
+      padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('Sintesi matematica',style:Theme.of(context).textTheme.titleLarge),
+        Text('${b.snapshot.bookmaker} · ${b.groups} gruppi completi · ${b.snapshot.updatedAt.toLocal().toString().substring(0,16)}'),
+        const Text('Fonte di riferimento scelta per disponibilità delle deduzioni, numero di gruppi e data, non per accuratezza.'),
+        const Divider(),
+        const Text('Deduzioni da mercati differenti',style:TextStyle(fontWeight:FontWeight.bold)),
+        if(!b.informative)const Text('Nessuna indicazione sufficientemente definita. Non forziamo un risultato.'),
+        for(final f in b.summary.focused.take(3))_finding(f,book:b,match:match),
+        if(b.summary.focused.length>3)const Text('Altre deduzioni nei dettagli del bookmaker.'),
+        const Divider(),
+        const Text('Quote di partenza · probabilità implicite',style:TextStyle(fontWeight:FontWeight.bold)),
+        for(final f in direct.take(5))ListTile(dense:true,contentPadding:EdgeInsets.zero,
+          title:Text(f.key),trailing:Text(_pct(f.value))),
+        const Text('Ordinamento descrittivo per limite inferiore; nessuna selezione automatica. Intervalli ampi e risultati esatti nel dettaglio.'),
+        if(!b.consistent)const Text('Contraddizioni: nessuna deduzione salvabile.',style:TextStyle(color:Colors.amberAccent)),
       ])));
+  }
+  Widget _comparison(String title,List<IntermarketComparison> rows)=>Card(child:ExpansionTile(
+    title:Text(title),subtitle:Text('${rows.length} mercati confrontabili'),
+    children:[
+      const Padding(padding:EdgeInsets.all(10),child:Text('Minimo e massimo osservati tra fonti distinte. Non sono un intervallo di confidenza, né una nuova probabilità aggregata.')),
+      for(final r in rows)ListTile(dense:true,title:Text(r.market),
+        subtitle:Text('${r.sources.length} bookmaker · ${r.sources.join(', ')}'),
+        trailing:Text(_range(IntermarketRange(r.lower,r.upper)))),
+    ]));
+  Widget _snapshot(_BookStudy b,MatchModel match){
+    final s=b.snapshot;
+    final scores=RegExp(r'^\d+-\d+$');
+    return Card(child:ExpansionTile(
+      title:Text(s.bookmaker+' #'+s.bookmakerId.toString()),
+      subtitle:Text('${b.groups} gruppi completi · ${b.consistent?'nessuna contraddizione rilevata':'vincoli discordanti'}'),
+      children:[
+        Padding(padding:const EdgeInsets.all(12),child:Text('Feed: ${s.updatedAt.toLocal().toString().substring(0,16)} · ${s.pairs.length}/4 coppie base')),
+        if(b.summary.divergences.isNotEmpty)ExpansionTile(
+          initiallyExpanded:true,title:const Text('Divergenze tra mercati'),
+          children:[
+            for(final d in b.summary.divergences)ListTile(title:Text(d.event),
+              subtitle:Text('${d.first}: ${_pct(d.a)}\n${d.second}: ${_pct(d.b)}'),
+              trailing:Text('${(d.gap*100).toStringAsFixed(2)} pp')),
+            const Padding(padding:EdgeInsets.all(10),child:Text('Differenze tra normalizzazioni; possibili margini diversi e arrotondamenti. Non è un segnale predittivo.')),
+          ]),
+        if(!b.consistent)Padding(padding:const EdgeInsets.all(12),child:Text(
+          b.expanded.unavailable??b.base.unavailable??'Vincoli discordanti: deduzioni sospese.',
+          style:const TextStyle(color:Colors.amberAccent))),
+        if(!s.complete)const Padding(padding:EdgeInsets.all(12),child:Text('Coppie base parziali: le altre fonti complete restano consultabili.')),
+        ExpansionTile(title:const Text('Quote originali e normalizzazione'),children:[
+          for(final m in IntermarketMarket.values)ListTile(dense:true,title:Text(_label(m)),
+            subtitle:Text(s.pairs[m]==null?'Coppia mancante o ambigua':
+              '${s.pairs[m]!.yes.toStringAsFixed(2)} / ${s.pairs[m]!.no.toStringAsFixed(2)} · ${_pct(s.pairs[m]!.normalized)}')),
+          for(final g in s.additional.entries)ListTile(dense:true,title:Text(g.key),
+            subtitle:Text(g.value.odds.map((q)=>q.toStringAsFixed(2)).join(' / '))),
+          for(final f in b.summary.direct.entries)ListTile(dense:true,title:Text(f.key),trailing:Text(_pct(f.value))),
+        ]),
+        if(b.consistent)...[
+          ExpansionTile(title:const Text('Deduzioni incrociate'),children:[
+            for(final f in b.summary.cross)_finding(f,book:b,match:match),
+            if(b.summary.cross.isEmpty)const Text('Nessuna deduzione da mercati differenti disponibile.'),
+          ]),
+          ExpansionTile(title:const Text('Equivalenze di un solo mercato'),children:[
+            for(final f in b.summary.identities.entries)ListTile(dense:true,title:Text(f.key),trailing:Text(_pct(f.value))),
+          ]),
+          ExpansionTile(title:const Text('Altri intervalli matematici'),children:[
+            const Text('Limiti esterni condizionati, senza verifica globale di fattibilità.'),
+            for(final e in b.ranges.entries.where((e)=>!scores.hasMatch(e.key)))ListTile(
+              dense:true,title:Text(e.key),trailing:Text(_range(e.value))),
+          ]),
+          ExpansionTile(title:const Text('Risultati esatti · dettaglio sperimentale'),children:[
+            const Text('Intervalli, non probabilità puntuali; non consentono di scegliere un risultato esatto.'),
+            for(final e in b.ranges.entries.where((e)=>scores.hasMatch(e.key)))ListTile(
+              dense:true,title:Text(e.key),trailing:Text(_range(e.value))),
+          ]),
+        ],
+      ],
+    ));
   }
 }
