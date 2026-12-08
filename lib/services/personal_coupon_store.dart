@@ -255,7 +255,7 @@ class PersonalResearchObservation {
     match.isNotEmpty&&market.isNotEmpty&&bookmaker.isNotEmpty&&
     lower.isFinite&&upper.isFinite&&lower>=0&&upper<=1&&lower<=upper&&quotedAt.isBefore(kickoffAt)&&
     (historical?(lower==upper&&samples!=null&&samples!>=100&&days!=null&&days!>=30&&days!<=samples!):
-      method=='Intermarket'&&samples==null&&days==null);
+      (method=='Intermarket'||method=='IntermarketMargin')&&samples==null&&days==null);
   bool canSave(DateTime now)=>valid&&now.isBefore(kickoffAt)&&!quotedAt.isAfter(now)&&
     now.difference(quotedAt)<const Duration(hours:4);
   String get key=>jsonEncode([fixtureId,personalMarketKey(market),method,bookmaker.trim().toLowerCase()]);
