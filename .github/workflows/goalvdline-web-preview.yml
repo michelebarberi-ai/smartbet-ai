@@ -31,10 +31,13 @@ jobs:
       - name: Package minimal isolated project (no mobile assets or configuration)
         run: |
           PREVIEW_DIR="$RUNNER_TEMP/goalvdline-isolated"
-          mkdir -p "$PREVIEW_DIR/lib/web_preview"
+          mkdir -p "$PREVIEW_DIR/lib/web_preview" "$PREVIEW_DIR/lib/ai" "$PREVIEW_DIR/lib/models" "$PREVIEW_DIR/lib/services"
           cp web_preview_host/pubspec.preview.yaml "$PREVIEW_DIR/pubspec.yaml"
           cp lib/main_web_preview.dart "$PREVIEW_DIR/lib/main_web_preview.dart"
-          cp lib/web_preview/goalvdline_web_preview.dart lib/web_preview/preview_research.dart lib/web_preview/preview_engines.dart lib/web_preview/preview_archive.dart "$PREVIEW_DIR/lib/web_preview/"
+          cp lib/web_preview/goalvdline_web_preview.dart lib/web_preview/preview_research.dart lib/web_preview/preview_engines.dart lib/web_preview/preview_archive.dart lib/web_preview/native_core_diagnostic.dart "$PREVIEW_DIR/lib/web_preview/"
+          cp lib/ai/goalvdline_match_engine.dart "$PREVIEW_DIR/lib/ai/"
+          cp lib/models/goalvdline_match_engine_models.dart lib/models/analysis_result.dart "$PREVIEW_DIR/lib/models/"
+          cp lib/services/smartbet_match_simulation_service.dart lib/services/smartbet_market_probability_service.dart lib/services/goalvdline_team_goal_probability.dart "$PREVIEW_DIR/lib/services/"
           cp -R web "$PREVIEW_DIR/web"
           cd "$PREVIEW_DIR"
           flutter pub get

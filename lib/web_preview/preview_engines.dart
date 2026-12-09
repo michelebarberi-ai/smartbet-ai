@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'preview_research.dart';
+import 'native_core_diagnostic.dart';
 
 /// Synthetic display only; no actual models, no real forecasts.
 class PreviewEngineRow {
@@ -85,6 +86,8 @@ class PreviewEngineComparison extends StatefulWidget {
 class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
   late PreviewFixture _fixture;
   String _market='1';
+  NativeCoreDiagnostic? _diagnostic;
+  bool _diagnosticFailed=false;
   @override
   void initState(){super.initState();_fixture=widget.initial??previewFixtures.first;}
   String _pct(double p)=>'${(p*100).toStringAsFixed(1)}%';
@@ -138,6 +141,25 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
         subtitle:Text('Contratto demo: identificativo partita, mercato, fonte e valori mancanti. Nessun accesso allo storico del telefono, rete o credenziali.'))),
       const SizedBox(height:8),
       const Text('Quote Lab resta uno studio indipendente: non partecipa al confronto o all’aggregazione dei motori.'),
+      const SizedBox(height:12),
+      Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Verifica nuclei matematici B91',style:TextStyle(fontWeight:FontWeight.bold)),
+        const Text('Test tecnico con input fissi inventati, separato dalle quattro schede. Nessuna analisi di partite reali.'),
+        OutlinedButton(key:const Key('native-core-check'),onPressed:(){
+          try{
+            final result=runNativeCoreDiagnostic();
+            setState((){_diagnostic=result;_diagnosticFailed=false;});
+          }catch(_){setState((){_diagnostic=null;_diagnosticFailed=true;});}
+        },child:const Text('Verifica codice originale')),
+        if(_diagnosticFailed)const Text('Verifica tecnica non riuscita.'),
+        if(_diagnostic!=null)...[
+          Text('Nucleo Diego: ${_diagnostic!.diegoCore.simulations} simulazioni demo completate'),
+          Text('Nucleo Poisson: ${_diagnostic!.simulatorCore.exactScores.length} celle di punteggio calcolate'),
+          const Text('Il simulatore usa gli xG del nucleo Diego. Nessun esito indipendente aggiuntivo.'),
+        ],
+      ]))),
+
     ]);
   }
 }

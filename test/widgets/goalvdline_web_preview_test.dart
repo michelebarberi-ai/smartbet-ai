@@ -4,8 +4,39 @@ import 'package:smartbet_ai_new/web_preview/goalvdline_web_preview.dart';
 import 'package:smartbet_ai_new/web_preview/preview_research.dart';
 import 'package:smartbet_ai_new/web_preview/preview_engines.dart';
 import 'package:smartbet_ai_new/web_preview/preview_archive.dart';
+import 'package:smartbet_ai_new/web_preview/native_core_diagnostic.dart';
 
 void main(){
+  test('W16 native mathematical cores on fixed fictional inputs',(){
+    final a=runNativeCoreDiagnostic();
+    final b=runNativeCoreDiagnostic();
+    final d=a.diegoCore,s=a.simulatorCore;
+    expect(d.simulations,1000);
+    expect(d.homeWinProbability+d.drawProbability+d.awayWinProbability,closeTo(1,1e-10));
+    expect(d.homeWinProbability,b.diegoCore.homeWinProbability);
+    expect(s.input.expectedHomeGoals,d.expectedHomeGoals);
+    expect(s.input.expectedAwayGoals,d.expectedAwayGoals);
+    expect(s.homeWin+s.draw+s.awayWin,closeTo(1,1e-10));
+    expect(s.exactScores.length,625);
+    expect(s.truncatedTailProbability,lessThan(1e-6));
+    expect(s.marketProbabilities.values.every((p)=>p.isFinite&&p>=0&&p<=1+1e-10),isTrue);
+  });
+  testWidgets('W16 explicit native diagnostic remains separate from demo cards',(tester)async{
+    tester.view.physicalSize=const Size(1280,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home:Scaffold(body:SingleChildScrollView(child:PreviewEngineComparison()))));
+    final button=find.byKey(const Key('native-core-check'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('Nucleo Diego: 1000 simulazioni demo completate'),findsOneWidget);
+    expect(find.text('Nucleo Poisson: 625 celle di punteggio calcolate'),findsOneWidget);
+    expect(find.text('Integrazione reale non attiva'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   for(final size in [const Size(768,1024),const Size(1024,600),const Size(320,568)]){
     testWidgets('W14 compact viewport ${size.width}x${size.height}',(tester)async{
       tester.view.physicalSize=size;
