@@ -5,6 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const {createCalendarCache,syntheticCalendar}=require('./calendar_cache');
 
 const mime = {
   '.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8',
@@ -14,7 +15,7 @@ const mime = {
   '.bin':'application/octet-stream','.webp':'image/webp',
 };
 const digest = value => crypto.createHash('sha256').update(value).digest();
-function createPreviewServer({root,password,adminPassword,clock=Date.now}){
+function createPreviewServer({root,password,adminPassword,enableDemoCalendar=false,clock=Date.now}){
   if(typeof password !== 'string' || password.length < 32 || password.length > 256)
     throw new Error('Set a random local preview password of at least 32 characters');
   const expected=digest('preview:'+password);
@@ -34,6 +35,7 @@ function createPreviewServer({root,password,adminPassword,clock=Date.now}){
     return /^[a-f0-9]{64}$/.test(token)?digest(token).toString('hex'):null;
   };
   const cookie=(token,age)=>'preview_admin='+token+'; Path=/_preview/admin; HttpOnly; SameSite=Strict; Max-Age='+age;
+  const readCalendar=enableDemoCalendar===true?createCalendarCache({load:syntheticCalendar,clock}):null;
   const base=path.resolve(root);
   let failures=0, windowStart=clock();
   return http.createServer(async(req,res)=>{
@@ -63,6 +65,27 @@ function createPreviewServer({root,password,adminPassword,clock=Date.now}){
       return send(401,'Private preview');
     }
     const rawPath=(req.url||'/').split('?')[0];
+    if(rawPath.startsWith('/_preview/calendar')){
+      if(!readCalendar)return send(404,'Calendar sandbox disabled');
+      if(rawPath!=='/_preview/calendar')return send(404,'Not found');
+      if(req.method!=='GET'){res.setHeader('Allow','GET');return send(405,'Method not allowed');}
+      if(req.socket.localAddress!=='127.0.0.1'||req.headers.host!=='127.0.0.1:'+req.socket.localPort||
+        req.headers['sec-fetch-site']==='cross-site')return send(403,'Invalid local request');
+      try{
+        const query=new URL(req.url,'http://127.0.0.1').searchParams;
+        if([...query.keys()].length!==1||!query.has('date'))return send(400,'Date required');
+        const date=query.get('date');
+        const result=await readCalendar(date);
+        res.setHeader('Content-Type','application/json; charset=utf-8');
+        res.end(JSON.stringify({version:1,source:'synthetic-demo',date,timezone:'Europe/Rome',
+          cache:result.cache,fixtures:result.rows}));
+      }catch(error){
+        if(error.code==='INVALID_DATE')return send(400,'Invalid date');
+        res.setHeader('Retry-After','60');
+        return send(503,'Local calendar unavailable');
+      }
+      return;
+    }
     if(rawPath.startsWith('/_preview/admin')){
       // Reserve namespace: never serve these paths from the static bundle.
       if(!adminExpected)return send(404,'Administrator sandbox disabled');
@@ -140,6 +163,6 @@ if(require.main===module){
   const root=process.env.PREVIEW_ROOT;
   if(!root)throw new Error('Set PREVIEW_ROOT to the isolated build/web directory');
   const port=Number(process.env.PORT||8080);
-  createPreviewServer({root,password:process.env.PREVIEW_PASSWORD,adminPassword:process.env.PREVIEW_ADMIN_PASSWORD}).listen(port,'127.0.0.1',
+  createPreviewServer({root,password:process.env.PREVIEW_PASSWORD,adminPassword:process.env.PREVIEW_ADMIN_PASSWORD,enableDemoCalendar:process.env.PREVIEW_DEMO_CALENDAR==='true'}).listen(port,'127.0.0.1',
     ()=>console.log('Local preview listening on loopback only'));
 }

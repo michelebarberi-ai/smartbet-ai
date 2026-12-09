@@ -116,3 +116,58 @@ test('W15 B91-shaped calendar projection and Rome day boundaries',()=>{
   assert.throws(()=>normalizeCalendar({response:[{...first,fixture:{...first.fixture,date:'2026-12-10T10:00:00'}}]},day),/kickoff/);
   assert.throws(()=>normalizeCalendar({response:Array(3001).fill(first)},day),/oversized/);
 });
+
+
+const {createCalendarCache,syntheticCalendar}=require('./calendar_cache');
+test('W15B same-day requests share one load, expiry and error cooldown',async()=>{
+  let now=Date.parse('2026-12-10T12:00:00Z'),calls=0,fail=false;
+  const read=createCalendarCache({clock:()=>now,load:async date=>{
+    calls++;
+    if(fail)throw Error('offline test failure');
+    return syntheticCalendar(date);
+  }});
+  const date='2026-12-10';
+  const results=await Promise.all([read(date),read(date),read(date)]);
+  assert.equal(calls,1);
+  assert.deepEqual(results.map(r=>r.cache),['miss','shared','shared']);
+  assert.equal((await read(date)).cache,'hit');
+  await assert.rejects(read('2026-12-18'),/INVALID_DATE/);
+  now+=300001;fail=true;
+  await assert.rejects(read(date),/UNAVAILABLE/);
+  assert.equal(calls,2);
+  await assert.rejects(read(date),/PAUSED/);
+  assert.equal(calls,2);
+  now+=60001;fail=false;
+  assert.equal((await read(date)).cache,'miss');
+  assert.equal(calls,3);
+});
+test('W15B bounds distinct loads in one minute',async()=>{
+  const read=createCalendarCache({clock:()=>Date.parse('2026-12-10T12:00:00Z'),load:syntheticCalendar});
+  for(let i=10;i<16;i++)await read('2026-12-'+i);
+  await assert.rejects(read('2026-12-16'),/PAUSED/);
+  assert.equal((await read('2026-12-10')).cache,'hit');
+});
+test('W15B local authenticated demo route, no production transport',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'goalvdline-calendar-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const password='local-test-only-not-a-real-password-1234';
+  const server=createPreviewServer({root:dir,password,enableDemoCalendar:true,
+    clock:()=>Date.parse('2026-12-10T12:00:00Z')});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const headers={Authorization:'Basic '+Buffer.from('preview:'+password).toString('base64')};
+  const url=base+'/_preview/calendar?date=2026-12-10';
+  assert.equal((await fetch(url)).status,401);
+  assert.equal((await fetch(url,{headers,method:'POST'})).status,405);
+  assert.equal((await fetch(url+'&date=2026-12-10',{headers})).status,400);
+  assert.equal((await fetch(url+'&provider=live',{headers})).status,400);
+  const first=await fetch(url,{headers});
+  assert.equal(first.status,200);
+  assert.equal(first.headers.get('cache-control'),'no-store');
+  const data=await first.json();
+  assert.equal(data.source,'synthetic-demo');
+  assert.equal(data.cache,'miss');
+  assert.equal(data.fixtures.length,1);
+  assert.equal((await (await fetch(url,{headers})).json()).cache,'hit');
+});

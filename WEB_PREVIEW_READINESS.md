@@ -26,3 +26,5 @@ From repository root, checkout feature/goalvdline-web-preview. Use a fresh priva
 
 ## W15 implementation note
 The offline calendar contract in web_preview_host/calendar_contract.js validates the B91 provider response shape, projects only calendar fields and rejects ambiguous/incomplete responses. It is not connected to the preview UI or any endpoint. The original fixture proxy's TTL is not proof of shared quota capacity or access control. A reviewed authenticated read-only server transport and provider permission are still required before activation. No live calls made.
+
+W15B: opt-in local calendar demo route at /_preview/calendar?date=YYYY-MM-DD, with PREVIEW_DEMO_CALENDAR=true, requires existing loopback Basic gate. Output explicitly says synthetic-demo. Same-process cache only; no provider transport or real quota consumed. Do not expose remotely. UI remains offline until an authenticated real-data architecture is reviewed.
