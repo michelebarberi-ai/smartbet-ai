@@ -277,3 +277,23 @@ test('W20 durable synthetic archive: restart, scope, CAS, conflicts and undo',as
   await assert.rejects(importInto(a,[row('demo-f')],4));
   assert.equal(await fs.readFile(path.join(dir,account+'.json'),'utf8'),'corrupt');
 });
+
+
+test('W21 reserved preview namespace never serves static lookalikes',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'goalvdline-reserved-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  await fs.mkdir(path.join(dir,'_preview','owner'),{recursive:true});
+  await fs.writeFile(path.join(dir,'_preview','owner','status'),'must not serve');
+  await fs.writeFile(path.join(dir,'_preview','other'),'must not serve');
+  const password='local-test-only-not-a-real-password-1234';
+  const server=createPreviewServer({root:dir,password});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const headers={Authorization:'Basic '+Buffer.from('preview:'+password).toString('base64')};
+  for(const name of ['/_preview/owner/status','/%5fpreview/owner/status','/_preview/other','/_preview%2fother']){
+    const r=await fetch(base+name,{headers});
+    assert.ok([400,404].includes(r.status));
+    assert.notEqual(await r.text(),'must not serve');
+  }
+});

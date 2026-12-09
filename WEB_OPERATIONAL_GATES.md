@@ -1,0 +1,25 @@
+# GoalVdLine Web — W21 release gates
+
+W21 is the final offline validation milestone, not permission to deploy.
+The two completed offline roadmaps must not be reported as completion of the operational website.
+
+| Area | Offline implementation | Remaining real-service gate |
+| --- | --- | --- |
+| UI | Responsive Flutter shell and all section entry points | Real browser checks (Safari iOS, desktop, tablet); accessibility |
+| Calendar | Validated fixture contract and bounded synthetic cache | Provider rights, shared quota/cache, authenticated read-only transport, actual Italian schedule policy |
+| Engines | Diego and Poisson nuclei in browser; SmartBet and Meta composition test | Original orchestration, secure data inputs and runtime parity; no fabricated outputs |
+| Quote Lab | Original Historical and Intermarket checks | Licensed and verified real history/quotes, timestamps and evaluation; independent from sporting engines |
+| Sections | Offline navigation and local demo lists | Actual services, missing data behavior and validated market semantics |
+| Owner | Local MFA sandbox | Verified enrollment, real role checks, HTTPS, secure cookies, durable replay/lockout/session state |
+| Archive | Durable local synthetic contract, not wired to UI | Authenticated account ownership, durable transactional storage, consent, encrypted backups and mobile schema mapping |
+
+## Recommended next sequence
+1. Inspect existing service and provider limits and terms (read-only), obtain explicit approval for any new expense or real-service change.
+2. Choose private HTTPS host and authentication boundary. No direct browser access to the existing broad football proxy or database.
+3. Build and verify a single read-only authenticated calendar integration in a non-production environment, with actual quota and cache accounting.
+4. Integrate and compare native outputs and independent research using authorized data. Missing data stays missing.
+5. Connect authenticated personal storage and test conflict recovery. No automatic import of mobile history.
+6. Only after manual browser tests, privacy/security review, provider permissions and applicable Italian legal checks, request separate approval for a private deployment. Public launch is a separate decision.
+
+No new paid services, Render/Neon modifications, iOS changes, provider requests or deployment authorized by W21.
+The local HTTP test protects and checks bytes of the actual compiled bundle; it is not a browser execution test, exhaustive secret scan, penetration test or production security certification.

@@ -68,7 +68,14 @@ function createPreviewServer({root,password,adminPassword,ownerMfaConfig,enableD
       res.setHeader('WWW-Authenticate','Basic realm="GoalVdLine local preview", charset="UTF-8"');
       return send(401,'Private preview');
     }
+    // W21: reserve the whole decoded preview namespace before static serving.
     const rawPath=(req.url||'/').split('?')[0];
+    let decodedPath;
+    try{decodedPath=decodeURIComponent(rawPath);}catch(_){return send(400,'Invalid path');}
+    if(decodedPath.startsWith('/_preview')&&decodedPath!==rawPath)
+      return send(400,'Invalid preview route');
+    if(req.socket.localAddress!=='127.0.0.1'||req.socket.remoteAddress!=='127.0.0.1')
+      return send(403,'Local preview only');
     if(rawPath.startsWith('/_preview/calendar')){
       if(!readCalendar)return send(404,'Calendar sandbox disabled');
       if(rawPath!=='/_preview/calendar')return send(404,'Not found');
@@ -182,6 +189,7 @@ function createPreviewServer({root,password,adminPassword,ownerMfaConfig,enableD
         return send(200,'Local administrator session created');
       }catch(_){return send(400,'Invalid request');}
     }
+    if(decodedPath.startsWith('/_preview'))return send(404,'Not found');
     if(req.method!=='GET'&&req.method!=='HEAD'){
       res.setHeader('Allow','GET, HEAD');return send(405,'Method not allowed');
     }
