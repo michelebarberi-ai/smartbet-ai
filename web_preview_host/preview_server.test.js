@@ -224,3 +224,56 @@ test('W19 original B91 MFA core: local gate, replay, revoke, expiry',async t=>{
   assert.equal((await login({password:'incorrect',code:code()})).status,429);
   assert.equal((await login({password:ownerPassword,code:code()})).status,429);
 });
+
+
+const {createSyntheticArchiveStore}=require('./synthetic_archive_store');
+test('W20 durable synthetic archive: restart, scope, CAS, conflicts and undo',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'goalvdline-archive-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const account='demo-account-a';
+  const open=(scope=account)=>createSyntheticArchiveStore({directory:dir,account:scope});
+  const a=await open();
+  const row=(id,revision=1,deleted=false)=>({id,title:'Fictional note',revision,deleted});
+  const importInto=(target,rows,expectedGeneration,incomingAccount=account,consent=true)=>
+    target.importRows({incomingAccount,rows,expectedGeneration,consent,confirmed:true});
+  assert.equal((await a.read()).generation,0);
+  await assert.rejects(importInto(a,[row('demo-a')],0,'demo-account-b'),/DENIED/);
+  await assert.rejects(importInto(a,[row('demo-a')],0,account,false),/DENIED/);
+  await assert.rejects(importInto(a,[row('real-a')],0),/INVALID_ROWS/);
+  await assert.rejects(importInto(a,[row('demo-a'),row('demo-a')],0),/INVALID_ROWS/);
+  assert.equal((await a.read()).rows.length,0);
+  const first=await importInto(a,[row('demo-a'),row('demo-tombstone',2,true)],0);
+  assert.equal(first.generation,1);
+  const restarted=await open();
+  assert.equal((await restarted.read()).rows.length,2);
+  assert.deepEqual((await (await open('demo-account-b')).read()).rows,[]);
+  await assert.rejects(importInto(restarted,[row('demo-c')],0),/STALE/);
+  const result=await importInto(restarted,[row('demo-a',2),row('demo-tombstone'),row('demo-c')],1);
+  assert.equal(result.added,1);
+  assert.equal(result.conflicts.length,2);
+  assert.equal(result.generation,2);
+  assert.equal(result.rows.find(r=>r.id==='demo-tombstone').deleted,true);
+  assert.equal(result.rows.find(r=>r.id==='demo-a').revision,1);
+  const repeat=await importInto(restarted,[row('demo-c')],2);
+  assert.equal(repeat.unchanged,1);
+  assert.equal(repeat.generation,2);
+  await assert.rejects(restarted.rollback({expectedGeneration:2,confirmed:false}),/DENIED/);
+  const undone=await restarted.rollback({expectedGeneration:2,confirmed:true});
+  assert.equal(undone.generation,3);
+  assert.equal(undone.rows.length,2);
+  assert.equal(undone.canRollback,false);
+  await assert.rejects(restarted.rollback({expectedGeneration:3,confirmed:true}),/NO_BACKUP/);
+  assert.equal((await (await open()).read()).generation,3);
+  const concurrent=await Promise.allSettled([
+    importInto(a,[row('demo-d')],3),
+    importInto(restarted,[row('demo-e')],3)
+  ]);
+  assert.equal(concurrent.filter(x=>x.status==='fulfilled').length,1);
+  assert.match(concurrent.find(x=>x.status==='rejected').reason.message,/BUSY|STALE/);
+  assert.equal((await a.read()).rows.length,3);
+  assert.equal((await fs.stat(path.join(dir,account+'.json'))).mode&0o077,0);
+  await fs.writeFile(path.join(dir,account+'.json'),'corrupt');
+  await assert.rejects(a.read());
+  await assert.rejects(importInto(a,[row('demo-f')],4));
+  assert.equal(await fs.readFile(path.join(dir,account+'.json'),'utf8'),'corrupt');
+});
