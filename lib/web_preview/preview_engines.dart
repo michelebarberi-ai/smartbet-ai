@@ -26,6 +26,50 @@ List<PreviewEngineRow> previewEngineRows(String fixtureId,String market){
   return List.unmodifiable(List.generate(previewEngineNames.length,(i)=>
     PreviewEngineRow(previewEngineNames[i],values==null?null:values[i])));
 }
+/// W10: explicit synthetic handoff contract, not a production adapter.
+/// A source identifier is mandatory for a dependent simulator.
+/// Invalid or ambiguous records fail closed. No network or storage.
+enum PreviewEngineId { smartBet, diego, simulator, meta }
+enum PreviewSimulatorSource { smartBet, diego }
+class PreviewEngineRecord {
+  final PreviewEngineId id;
+  final double? value;
+  const PreviewEngineRecord(this.id,this.value);
+}
+class PreviewEnginePacket {
+  final String fixtureId,market;
+  final List<PreviewEngineRecord> records;
+  final PreviewSimulatorSource? simulatorSource;
+  PreviewEnginePacket(this.fixtureId,this.market,List<PreviewEngineRecord> records,
+    {this.simulatorSource}):records=List.unmodifiable(records);
+  bool get valid{
+    if(!previewFixtures.any((f)=>f.id==fixtureId)||!previewMarkets.contains(market))return false;
+    if(records.length!=PreviewEngineId.values.length||
+      records.map((r)=>r.id).toSet().length!=PreviewEngineId.values.length)return false;
+    if(records.any((r)=>r.value!=null&&(!r.value!.isFinite||r.value!<0||r.value!>1)))return false;
+    final simulator=records.firstWhere((r)=>r.id==PreviewEngineId.simulator);
+    final smart=records.firstWhere((r)=>r.id==PreviewEngineId.smartBet);
+    final diego=records.firstWhere((r)=>r.id==PreviewEngineId.diego);
+    final meta=records.firstWhere((r)=>r.id==PreviewEngineId.meta);
+    if((simulator.value!=null)!=(simulatorSource!=null))return false;
+    if(simulatorSource==PreviewSimulatorSource.smartBet&&smart.value==null)return false;
+    if(simulatorSource==PreviewSimulatorSource.diego&&diego.value==null)return false;
+    if(meta.value!=null&&(smart.value==null||diego.value==null))return false;
+    return true;
+  }
+  List<PreviewEngineRow> get displayRows=>List.unmodifiable([
+    for(final id in PreviewEngineId.values)
+      PreviewEngineRow(previewEngineNames[id.index],valid?records.firstWhere((r)=>r.id==id).value:null),
+  ]);
+  int get primaryCoverage=>displayRows.take(2).where((r)=>r.available).length;
+  bool get actualIntegrationEnabled=>false;
+}
+PreviewEnginePacket previewEnginePacket(String fixtureId,String market){
+  final rows=previewEngineRows(fixtureId,market);
+  return PreviewEnginePacket(fixtureId,market,[
+    for(final id in PreviewEngineId.values)PreviewEngineRecord(id,rows[id.index].value),
+  ],simulatorSource:rows[2].available?PreviewSimulatorSource.smartBet:null);
+}
 /// Spread excludes the aggregator and never imputes missing values.
 double? previewSpread(List<PreviewEngineRow> rows){
   final values=rows.where((r)=>r.name!='Meta AI'&&r.available).map((r)=>r.value!).toList()..sort();
@@ -46,7 +90,8 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
   String _pct(double p)=>'${(p*100).toStringAsFixed(1)}%';
   @override
   Widget build(BuildContext context){
-    final rows=previewEngineRows(_fixture.id,_market);
+    final packet=previewEnginePacket(_fixture.id,_market);
+    final rows=packet.displayRows;
     final coverage=rows.where((r)=>r.name!='Meta AI'&&r.available).length;
     final spread=previewSpread(rows);
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -70,7 +115,11 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
               Text(row.name,style:const TextStyle(fontWeight:FontWeight.bold)),
               Text(row.available?_pct(row.value!):'N/D',style:const TextStyle(fontSize:28)),
               if(row.available)LinearProgressIndicator(value:row.value,color:const Color(0xFF34D399)),
-              Text(row.name=='Meta AI'?'Aggregatore · non indipendente':row.available?'Stima dimostrativa':'Dato non disponibile'),
+              Text(row.name=='Meta AI'?'Aggregatore · non indipendente':
+                row.name=='Simulatore AI'?'Simulatore dipendente · nessun voto indipendente':
+                row.available?'Stima dimostrativa':'Dato non disponibile'),
+              if(row.name=='Simulatore AI'&&row.available)
+                Text('Input demo: ${packet.simulatorSource==PreviewSimulatorSource.smartBet?'SmartBet AI':'Diego AI'}'),
             ])))),
         ]);
       }),
@@ -78,10 +127,15 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
       Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Text('Copertura e divergenza',style:TextStyle(fontWeight:FontWeight.bold)),
         Text('Motori di base disponibili: $coverage/3'),
+        Text('Fonti primarie disponibili: ${packet.primaryCoverage}/2'),
         Text(spread==null?'Scostamento non calcolabile':'Scostamento massimo demo: ${(spread*100).toStringAsFixed(1)} pp'),
         const Text('L’accordo non dimostra l’accuratezza. Nessun dato mancante viene sostituito.'),
         const Text('Validazione storica: N/D · Nessuna selezione ufficiale'),
       ]))),
+      const SizedBox(height:8),
+      const Card(child:ListTile(leading:Icon(Icons.lock_outline),
+        title:Text('Integrazione reale non attiva'),
+        subtitle:Text('Contratto demo: identificativo partita, mercato, fonte e valori mancanti. Nessun accesso allo storico del telefono, rete o credenziali.'))),
       const SizedBox(height:8),
       const Text('Quote Lab resta uno studio indipendente: non partecipa al confronto o all’aggregazione dei motori.'),
     ]);

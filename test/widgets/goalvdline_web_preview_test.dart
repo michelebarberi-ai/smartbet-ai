@@ -6,6 +6,42 @@ import 'package:smartbet_ai_new/web_preview/preview_engines.dart';
 import 'package:smartbet_ai_new/web_preview/preview_archive.dart';
 
 void main(){
+  test('W10 packet validates identity, provenance and missing primary values',(){
+    final packet=previewEnginePacket('demo-a','1');
+    expect(packet.valid,isTrue);
+    expect(packet.primaryCoverage,2);
+    expect(packet.actualIntegrationEnabled,isFalse);
+    expect(packet.simulatorSource,PreviewSimulatorSource.smartBet);
+    expect(previewEnginePacket('demo-b','1').displayRows[2].value,isNull);
+    expect(previewEnginePacket('demo-c','1').primaryCoverage,0);
+    final bad=PreviewEnginePacket('demo-a','1',packet.records);
+    expect(bad.valid,isFalse);
+    expect(bad.displayRows.every((r)=>!r.available),isTrue);
+    expect(PreviewEnginePacket('other','1',packet.records,
+      simulatorSource:PreviewSimulatorSource.smartBet).valid,isFalse);
+    expect(PreviewEnginePacket('demo-a','1',[
+      ...packet.records.take(3),const PreviewEngineRecord(PreviewEngineId.smartBet,.5)],
+      simulatorSource:PreviewSimulatorSource.smartBet).valid,isFalse);
+    expect(PreviewEnginePacket('demo-a','1',[
+      const PreviewEngineRecord(PreviewEngineId.smartBet,null),
+      ...packet.records.skip(1)],simulatorSource:PreviewSimulatorSource.diego).valid,isFalse);
+    expect(PreviewEnginePacket('demo-a','1',[
+      const PreviewEngineRecord(PreviewEngineId.smartBet,double.nan),
+      ...packet.records.skip(1)],simulatorSource:PreviewSimulatorSource.smartBet).valid,isFalse);
+  });
+  testWidgets('W10 primary coverage and integration lock on mobile',(tester)async{
+    tester.view.physicalSize=const Size(390,844);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:PreviewEngineComparison()))));
+    expect(find.text('Fonti primarie disponibili: 2/2'),findsOneWidget);
+    expect(find.text('Input demo: SmartBet AI'),findsOneWidget);
+    expect(find.text('Integrazione reale non attiva'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   test('W09 joint counts are descriptive and gated',(){
     final study=demoJointStudies['demo-a']!;
     expect(study.total,100);
