@@ -35,8 +35,11 @@ class _PreviewShellState extends State<_PreviewShell>{
   bool _intermarket=false;
   final _personalArchive=DemoPersonalArchive();
   PreviewFixture? _selectedFixture;
-  void _select(int index)=>setState((){_section=index;_module=null;if(index==2)_intermarket=false;});
+  int _calendarTarget=2;
+  void _select(int index)=>setState((){_section=index;_module=null;if(index==2)_intermarket=false;if(index==1)_calendarTarget=2;});
   void _openLab(bool intermarket)=>setState((){_section=2;_module=null;_intermarket=intermarket;});
+  void _openModule(String name)=>setState((){_section=6;_module=name;});
+  void _chooseFixtureForAnalysis()=>setState((){_section=1;_calendarTarget=6;_module=null;});
   @override
   Widget build(BuildContext context){
     final wide=MediaQuery.sizeOf(context).width>=900;
@@ -59,7 +62,7 @@ class _PreviewShellState extends State<_PreviewShell>{
           const VerticalDivider(width:1),
         ],
         Expanded(child:SingleChildScrollView(
-          key:ValueKey(_section),padding:EdgeInsets.all(wide?28:16),
+          key:ValueKey('${_section}-${_module??''}'),padding:EdgeInsets.all(wide?28:16),
           child:Align(alignment:Alignment.topCenter,child:ConstrainedBox(
             constraints:const BoxConstraints(maxWidth:1120),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -92,6 +95,11 @@ class _PreviewShellState extends State<_PreviewShell>{
     ]),
     const SizedBox(height:12),
     FilledButton.icon(key:const Key('web-all-modules'),onPressed:()=>_select(6),icon:const Icon(Icons.apps_outlined),label:const Text('Tutte le sezioni dell’app')),
+    const SizedBox(height:12),
+    Wrap(spacing:8,runSpacing:8,children:[
+      OutlinedButton.icon(key:const Key('dashboard-analysis'),onPressed:()=>_openModule('Analisi Partite'),icon:const Icon(Icons.analytics_outlined),label:const Text('Analisi Partite')),
+      OutlinedButton.icon(key:const Key('dashboard-personal'),onPressed:()=>_openModule('Le mie schedine'),icon:const Icon(Icons.folder_outlined),label:const Text('Le mie schedine')),
+    ]),
     const SizedBox(height:24),
     const Text('Moduli di analisi',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
     const SizedBox(height:12),
@@ -99,12 +107,12 @@ class _PreviewShellState extends State<_PreviewShell>{
     const SizedBox(height:24),
     _info('Monitoraggio statistico','Confronto tra probabilità implicite e dati storici. Le metriche saranno disponibili dopo osservazioni verificate.',Icons.bar_chart),
   ]);
-  // W07: a navigable catalog, not an implementation of the listed services.
+  // W11: connected demo routes, with explicit gates for unavailable services.
   static const _appModules=<String,String>{
     'Crea Schedina':'Modulo non collegato.',
     'Combinazioni AI':'Modulo non collegato.',
     'X Premium':'Modulo non collegato.',
-    'Analisi Partite':'Modulo non collegato.',
+    'Analisi Partite':'Scheda dimostrativa collegata a calendario, motori e laboratori; nessuna analisi reale.',
     'Analisi Live AI':'Modulo non collegato.',
     'Risultati del Giorno':'Modulo non collegato.',
     'Possibili Marcatori':'Modulo non collegato.',
@@ -121,6 +129,8 @@ class _PreviewShellState extends State<_PreviewShell>{
         const SizedBox(height:12),
         _info(selected,_appModules[selected]!,Icons.info_outline),
         if(selected=='Le mie schedine') PreviewPersonalLists(archive:_personalArchive),
+        if(selected=='Analisi Partite') _matchDetail(),
+        if(_blockedModules.containsKey(selected)) _blockedDetail(selected),
         if(selected=='Quote Lab Historical')
           FilledButton(onPressed:()=>_openLab(false),child:const Text('Apri studio dimostrativo')),
         if(selected=='Quote Lab Intermarket')
@@ -137,6 +147,47 @@ class _PreviewShellState extends State<_PreviewShell>{
           onTap:()=>setState(()=>_module=entry.key))]),
     ]);
   }
+  static const _blockedModules=<String,String>{
+    'Crea Schedina':'Generazione non disponibile: mancano dati e motori reali.',
+    'Combinazioni AI':'Combinazioni non disponibili: catalogo e dati reali non collegati.',
+    'X Premium':'Nessuna selezione disponibile senza dati verificati.',
+    'Analisi Live AI':'Feed in tempo reale non collegato.',
+    'Risultati del Giorno':'Risultati ufficiali non collegati.',
+    'Possibili Marcatori':'Formazioni e dati giocatori non collegati.',
+  };
+  Widget _blockedDetail(String name)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const SizedBox(height:12),
+    _info('Servizio non attivo',_blockedModules[name]!,Icons.lock_outline),
+    const SizedBox(height:8),
+    OutlinedButton.icon(onPressed:_chooseFixtureForAnalysis,
+      icon:const Icon(Icons.calendar_month_outlined),label:const Text('Esplora calendario demo')),
+  ]);
+  Widget _matchDetail(){
+    final fixture=_selectedFixture??previewFixtures.first;
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const SizedBox(height:12),
+      Card(child:ListTile(
+        title:Text(fixture.label,key:const Key('web-detail-fixture')),
+        subtitle:Text('${fixture.competition} · ${fixture.time}\nPartita inventata'),
+        trailing:const Icon(Icons.sports_soccer))),
+      const SizedBox(height:12),
+      Wrap(spacing:8,runSpacing:8,children:[
+        OutlinedButton.icon(key:const Key('web-detail-calendar'),onPressed:_chooseFixtureForAnalysis,
+          icon:const Icon(Icons.calendar_month_outlined),label:const Text('Cambia partita demo')),
+        FilledButton.icon(key:const Key('web-detail-engines'),onPressed:()=>setState((){
+          _selectedFixture=fixture;_section=3;_module=null;
+        }),icon:const Icon(Icons.psychology_outlined),label:const Text('Confronto motori demo')),
+        OutlinedButton(key:const Key('web-detail-historical'),onPressed:()=>setState((){
+          _selectedFixture=fixture;_section=2;_module=null;_intermarket=false;
+        }),child:const Text('Apri Historical')),
+        OutlinedButton(key:const Key('web-detail-intermarket'),onPressed:()=>setState((){
+          _selectedFixture=fixture;_section=2;_module=null;_intermarket=true;
+        }),child:const Text('Apri Intermarket')),
+      ]),
+      const SizedBox(height:12),
+      const Text('Nessuna previsione, risultato ufficiale o dato live disponibile.'),
+    ]);
+  }
   Widget _settings()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     _info('Accesso e privacy','Questa anteprima è isolata. Prima di ospitarla con dati reali saranno necessari autenticazione, autorizzazioni e controllo delle richieste API.',Icons.lock_outline),
     const SizedBox(height:12),
@@ -147,7 +198,8 @@ class _PreviewShellState extends State<_PreviewShell>{
     _info('Sincronizzazione app e sito','Disattivata. Il confronto degli archivi in Storico usa esclusivamente dati inventati.',Icons.sync_disabled),
   ]);
   Widget _calendar()=>PreviewCalendar(onOpen:(fixture)=>setState((){
-    _selectedFixture=fixture;_intermarket=false;_section=2;
+    _selectedFixture=fixture;_intermarket=false;_section=_calendarTarget;
+    _module=_calendarTarget==6?'Analisi Partite':null;
   }));
   Widget _engines()=>_tiles([
     _tile('SmartBet AI','1° motore','Modulo previsto',Icons.psychology_outlined,onTap:()=>_select(3)),

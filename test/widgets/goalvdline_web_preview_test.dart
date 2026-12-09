@@ -6,6 +6,49 @@ import 'package:smartbet_ai_new/web_preview/preview_engines.dart';
 import 'package:smartbet_ai_new/web_preview/preview_archive.dart';
 
 void main(){
+  testWidgets('W11 selected fixture routes to engines and labs',(tester)async{
+    tester.view.physicalSize=const Size(1280,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const GoalVdLineWebPreview());
+    await tester.tap(find.byKey(const Key('dashboard-analysis')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('web-detail-calendar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Città Nord – Valle Sud'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const Key('web-detail-fixture'))).data,'Città Nord – Valle Sud');
+    await tester.tap(find.byKey(const Key('web-detail-engines')));
+    await tester.pumpAndSettle();
+    expect(find.text('Fonti primarie disponibili: 0/2'),findsOneWidget);
+    await tester.tap(find.descendant(of:find.byType(NavigationRail),matching:find.text('Dashboard')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dashboard-analysis')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('web-detail-intermarket')));
+    await tester.pumpAndSettle();
+    expect(find.text('Dati congiunti mancanti'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('W11 unavailable live service remains gated',(tester)async{
+    tester.view.physicalSize=const Size(390,844);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const GoalVdLineWebPreview());
+    await tester.tap(find.byType(DrawerButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of:find.byType(Drawer),matching:find.text('Sezioni app')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Analisi Live AI'));
+    await tester.tap(find.text('Analisi Live AI'));
+    await tester.pumpAndSettle();
+    expect(find.text('Servizio non attivo'),findsOneWidget);
+    expect(find.text('Feed in tempo reale non collegato.'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   test('W10 packet validates identity, provenance and missing primary values',(){
     final packet=previewEnginePacket('demo-a','1');
     expect(packet.valid,isTrue);
