@@ -12,7 +12,8 @@ class PreviewFixture {
     this.day,this.odds,this.historical,this.days);
   String get label=>'$home – $away';
   int get samples=>historical?.fold<int>(0,(a,b)=>a+b)??0;
-  bool get sufficient=>samples>=100&&days>=30;
+  bool get sufficient=>historical!=null&&historical!.length==3&&
+    historical!.every((n)=>n>=0)&&samples>=100&&days>=30;
   List<double>? get baseline{
     final q=odds;
     if(q==null||q.length!=3||q.any((x)=>!x.isFinite||x<=1))return null;
@@ -129,6 +130,87 @@ class _PreviewQuoteStudyState extends State<PreviewQuoteStudy>{
           Text('Brier mercato / candidato: N/D'),
           Text('Evidenza insufficiente'),
           Text('Nessuna registrazione o verifica automatica attiva nell’anteprima.'),
+        ]))),
+    ]);
+  }
+}
+
+
+/// W09: descriptive contingency table for fictional binary events.
+/// The counts represent the same observations, not two independent samples.
+/// No estimates for real events, odds ingestion, ranking or recommendations.
+class DemoJointStudy {
+  final int both,onlyA,onlyB,neither,days;
+  const DemoJointStudy(this.both,this.onlyA,this.onlyB,this.neither,this.days);
+  int get total=>both+onlyA+onlyB+neither;
+  bool get valid=>[both,onlyA,onlyB,neither,days].every((n)=>n>=0);
+  bool get sufficient=>valid&&total>=100&&days>=30;
+  double? get joint=>sufficient?both/total:null;
+  double? get marginalA=>sufficient?(both+onlyA)/total:null;
+  double? get marginalB=>sufficient?(both+onlyB)/total:null;
+  double? get independenceReference=>sufficient?marginalA!*marginalB!:null;
+  double? get difference=>sufficient?joint!-independenceReference!:null;
+}
+const demoJointStudies=<String,DemoJointStudy>{
+  'demo-a':DemoJointStudy(40,20,20,20,38),
+  'demo-b':DemoJointStudy(8,10,7,10,14),
+  'demo-d':DemoJointStudy(20,30,30,20,35),
+};
+class PreviewIntermarket extends StatefulWidget {
+  final PreviewFixture? initial;
+  const PreviewIntermarket({super.key,this.initial});
+  @override
+  State<PreviewIntermarket> createState()=>_PreviewIntermarketState();
+}
+class _PreviewIntermarketState extends State<PreviewIntermarket>{
+  late PreviewFixture _selected;
+  @override
+  void initState(){super.initState();_selected=widget.initial??previewFixtures.first;}
+  String _pct(double p)=>'${(100*p).toStringAsFixed(1)}%';
+  @override
+  Widget build(BuildContext context){
+    final study=demoJointStudies[_selected.id];
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Confronto tra mercati',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+      const Text('Esercizio statistico con eventi astratti A e B e conteggi inventati. Non sono mercati reali né previsioni.'),
+      const SizedBox(height:12),
+      DropdownButton<String>(key:const Key('web-intermarket-fixture'),isExpanded:true,value:_selected.id,
+        items:[for(final f in previewFixtures)
+          DropdownMenuItem(value:f.id,child:Text(f.label,overflow:TextOverflow.ellipsis))],
+        onChanged:(v){if(v!=null)setState(()=>_selected=previewFixtures.firstWhere((f)=>f.id==v));}),
+      if(study==null||!study.valid)
+        const Card(child:ListTile(title:Text('Dati congiunti mancanti'),subtitle:Text('Nessuna analisi disponibile.')))
+      else Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('Campione demo: ${study.total} osservazioni · ${study.days} giorni'),
+          if(!study.sufficient)
+            const Text('Campione insufficiente: confronto non calcolato.')
+          else ...[
+            const SizedBox(height:12),
+            const Text('Tabella delle frequenze congiunte',style:TextStyle(fontWeight:FontWeight.bold)),
+            Table(defaultVerticalAlignment:TableCellVerticalAlignment.middle,
+              children:[
+                const TableRow(children:[Text(''),Text('B sì'),Text('B no')]),
+                TableRow(children:[const Text('A sì'),Text('${study.both}'),Text('${study.onlyA}')]),
+                TableRow(children:[const Text('A no'),Text('${study.onlyB}'),Text('${study.neither}')]),
+              ]),
+            const SizedBox(height:16),
+            Text('Frequenza congiunta demo: ${_pct(study.joint!)}'),
+            LinearProgressIndicator(value:study.joint),
+            const SizedBox(height:8),
+            Text('Riferimento di indipendenza: ${_pct(study.independenceReference!)}'),
+            LinearProgressIndicator(value:study.independenceReference,color:Colors.grey),
+            const SizedBox(height:8),
+            Text('Scostamento descrittivo: ${(study.difference!*100).toStringAsFixed(1)} pp'),
+          ],
+        ]))),
+      const SizedBox(height:12),
+      const Card(child:Padding(padding:EdgeInsets.all(16),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('Validazione indipendente',style:TextStyle(fontWeight:FontWeight.bold)),
+          Text('Osservazioni reali verificate: 0'),
+          Text('Evidenza insufficiente per conclusioni reali.'),
+          Text('La differenza descrittiva non dimostra causalità, significatività o capacità predittiva.'),
         ]))),
     ]);
   }

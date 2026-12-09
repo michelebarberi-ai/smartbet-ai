@@ -32,9 +32,11 @@ class _PreviewShell extends StatefulWidget{
 class _PreviewShellState extends State<_PreviewShell>{
   int _section=0;
   String? _module;
+  bool _intermarket=false;
   final _personalArchive=DemoPersonalArchive();
   PreviewFixture? _selectedFixture;
-  void _select(int index)=>setState((){_section=index;_module=null;});
+  void _select(int index)=>setState((){_section=index;_module=null;if(index==2)_intermarket=false;});
+  void _openLab(bool intermarket)=>setState((){_section=2;_module=null;_intermarket=intermarket;});
   @override
   Widget build(BuildContext context){
     final wide=MediaQuery.sizeOf(context).width>=900;
@@ -108,7 +110,7 @@ class _PreviewShellState extends State<_PreviewShell>{
     'Possibili Marcatori':'Modulo non collegato.',
     'Le mie schedine':'Archivio dimostrativo in memoria; nessun archivio reale collegato.',
     'Quote Lab Historical':'Studio storico con dati inventati disponibile nell’anteprima.',
-    'Quote Lab Intermarket':'Studio tra mercati previsto; dati reali non collegati.',
+    'Quote Lab Intermarket':'Confronto di frequenze congiunte inventate; dati reali non collegati.',
   };
   Widget _modules(){
     final selected=_module;
@@ -120,7 +122,9 @@ class _PreviewShellState extends State<_PreviewShell>{
         _info(selected,_appModules[selected]!,Icons.info_outline),
         if(selected=='Le mie schedine') PreviewPersonalLists(archive:_personalArchive),
         if(selected=='Quote Lab Historical')
-          FilledButton(onPressed:()=>_select(2),child:const Text('Apri studio dimostrativo')),
+          FilledButton(onPressed:()=>_openLab(false),child:const Text('Apri studio dimostrativo')),
+        if(selected=='Quote Lab Intermarket')
+          FilledButton(onPressed:()=>_openLab(true),child:const Text('Apri confronto Intermarket')),
       ]);
     }
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -143,7 +147,7 @@ class _PreviewShellState extends State<_PreviewShell>{
     _info('Sincronizzazione app e sito','Disattivata. Il confronto degli archivi in Storico usa esclusivamente dati inventati.',Icons.sync_disabled),
   ]);
   Widget _calendar()=>PreviewCalendar(onOpen:(fixture)=>setState((){
-    _selectedFixture=fixture;_section=2;
+    _selectedFixture=fixture;_intermarket=false;_section=2;
   }));
   Widget _engines()=>_tiles([
     _tile('SmartBet AI','1° motore','Modulo previsto',Icons.psychology_outlined,onTap:()=>_select(3)),
@@ -151,7 +155,17 @@ class _PreviewShellState extends State<_PreviewShell>{
     _tile('Simulatore AI','3° motore','Modulo previsto',Icons.memory,onTap:()=>_select(3)),
     _tile('Meta AI','4° motore','Modulo previsto',Icons.hub_outlined,onTap:()=>_select(3)),
   ]);
-  Widget _quoteLab()=>PreviewQuoteStudy(initial:_selectedFixture);
+  Widget _quoteLab()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Wrap(spacing:8,runSpacing:8,children:[
+      ChoiceChip(key:const Key('lab-historical'),label:const Text('Historical'),
+        selected:!_intermarket,onSelected:(_)=>setState(()=>_intermarket=false)),
+      ChoiceChip(key:const Key('lab-intermarket'),label:const Text('Intermarket'),
+        selected:_intermarket,onSelected:(_)=>setState(()=>_intermarket=true)),
+    ]),
+    const SizedBox(height:12),
+    if(_intermarket)PreviewIntermarket(initial:_selectedFixture)
+    else PreviewQuoteStudy(initial:_selectedFixture),
+  ]);
   Widget _tiles(List<Widget> children)=>LayoutBuilder(builder:(context,c){
     final columns=c.maxWidth>=800?3:c.maxWidth>=500?2:1;
     final width=(c.maxWidth-12*(columns-1))/columns;

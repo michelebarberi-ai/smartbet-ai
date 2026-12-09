@@ -6,6 +6,58 @@ import 'package:smartbet_ai_new/web_preview/preview_engines.dart';
 import 'package:smartbet_ai_new/web_preview/preview_archive.dart';
 
 void main(){
+  test('W09 joint counts are descriptive and gated',(){
+    final study=demoJointStudies['demo-a']!;
+    expect(study.total,100);
+    expect(study.joint,closeTo(.4,1e-12));
+    expect(study.independenceReference,closeTo(.36,1e-12));
+    expect(study.difference,closeTo(.04,1e-12));
+    expect(demoJointStudies['demo-b']!.difference,isNull);
+    expect(demoJointStudies['demo-d']!.difference,closeTo(-.05,1e-12));
+    expect(const DemoJointStudy(-1,100,100,100,40).joint,isNull);
+    expect(const DemoJointStudy(0,0,0,0,40).joint,isNull);
+    expect(const PreviewFixture('demo-invalid','A','B','Demo','0',0,
+      [2,3,3],[120,-1,0],40).frequency,isNull);
+  });
+  testWidgets('W09 separate labs and missing data on desktop',(tester)async{
+    tester.view.physicalSize=const Size(1280,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const GoalVdLineWebPreview());
+    await tester.tap(find.descendant(of:find.byType(NavigationRail),matching:find.text('Quote Lab')));
+    await tester.pumpAndSettle();
+    expect(find.text('Confronto indipendente 1X2'),findsOneWidget);
+    await tester.tap(find.byKey(const Key('lab-intermarket')));
+    await tester.pumpAndSettle();
+    expect(find.text('Frequenza congiunta demo: 40.0%'),findsOneWidget);
+    expect(find.text('Riferimento di indipendenza: 36.0%'),findsOneWidget);
+    await tester.tap(find.byKey(const Key('web-intermarket-fixture')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Porto Blu – Stella Verde').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Campione insufficiente: confronto non calcolato.'),findsOneWidget);
+    await tester.tap(find.byKey(const Key('web-intermarket-fixture')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Città Nord – Valle Sud').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Dati congiunti mancanti'),findsOneWidget);
+    await tester.tap(find.byKey(const Key('lab-historical')));
+    await tester.pumpAndSettle();
+    expect(find.text('Confronto indipendente 1X2'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('W09 Intermarket fits mobile',(tester)async{
+    tester.view.physicalSize=const Size(390,844);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:PreviewIntermarket()))));
+    expect(find.text('Tabella delle frequenze congiunte'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   test('W08 grouping, duplicate protection and independent archives',(){
     final archive=DemoPersonalArchive();
     final first=archive.selected;
