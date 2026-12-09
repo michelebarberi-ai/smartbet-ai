@@ -23,3 +23,6 @@ From repository root, checkout feature/goalvdline-web-preview. Use a fresh priva
 4. Actual account-scoped durable storage, schema mapping, backup/restore and transactional sync; opt-in and no automatic overwrite.
 5. Controlled private real-data testing, then explicit authorization for deployment and any paid resource. No betting execution.
 6. Establish cost ceiling and capacity of existing services before enabling anything; do not assume free tier capacity.
+
+## W15 implementation note
+The offline calendar contract in web_preview_host/calendar_contract.js validates the B91 provider response shape, projects only calendar fields and rejects ambiguous/incomplete responses. It is not connected to the preview UI or any endpoint. The original fixture proxy's TTL is not proof of shared quota capacity or access control. A reviewed authenticated read-only server transport and provider permission are still required before activation. No live calls made.

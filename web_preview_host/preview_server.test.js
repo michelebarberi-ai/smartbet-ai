@@ -89,3 +89,30 @@ test('W12 optional local administrator gate, session rotation, expiry and logout
   assert.equal((await login(adminPassword)).status,200);
   assert.equal((await fetch(base+'/',{headers:auth})).status,200);
 });
+
+
+const {normalizeCalendar,validDate}=require('./calendar_contract');
+test('W15 B91-shaped calendar projection and Rome day boundaries',()=>{
+  const make=(id,date)=>({fixture:{id,date,status:{short:'NS'}},
+    teams:{home:{id:11,name:'Demo A',logo:'not included'},away:{id:12,name:'Demo B'}},
+    league:{id:21,name:'Demo League',country:'Demo Country'},odds:'not included'});
+  const first=make(101,'2026-12-09T23:30:00Z');
+  const second=make(102,'2026-12-10T09:00:00+01:00');
+  const day='2026-12-10';
+  const normalized=normalizeCalendar({errors:[],response:[second,first],paging:{current:1,total:1}},day);
+  assert.deepEqual(normalized.map(x=>x.id),[101,102]);
+  assert.equal(normalized[0].kickoff,'2026-12-09T23:30:00.000Z');
+  assert.equal(normalized[0].country,'Demo Country');
+  assert.equal(normalized[0].odds,undefined);
+  assert.equal(normalized[0].logo,undefined);
+  assert.ok(Object.isFrozen(normalized)&&Object.isFrozen(normalized[0]));
+  assert.deepEqual(normalizeCalendar({errors:{},response:[]},day),[]);
+  assert.equal(validDate('2026-02-29'),false);
+  assert.equal(validDate('2028-02-29'),true);
+  assert.throws(()=>normalizeCalendar({response:[first]},'2026-12-09'),/outside/);
+  assert.throws(()=>normalizeCalendar({response:[first,first]},day),/Duplicate/);
+  assert.throws(()=>normalizeCalendar({errors:{quota:'test'},response:[]},day),/Provider error/);
+  assert.throws(()=>normalizeCalendar({response:[],paging:{current:1,total:2}},day),/Incomplete/);
+  assert.throws(()=>normalizeCalendar({response:[{...first,fixture:{...first.fixture,date:'2026-12-10T10:00:00'}}]},day),/kickoff/);
+  assert.throws(()=>normalizeCalendar({response:Array(3001).fill(first)},day),/oversized/);
+});
