@@ -102,3 +102,116 @@ class _PreviewArchiveState extends State<PreviewArchive>{
     ]);
   }
 }
+
+
+/// W08: fictional records only, isolated from the synchronization prototype.
+/// No odds, predictions, persistence, real fixture IDs or network access.
+class DemoSavedSelection {
+  final String id,fixtureId,fixture,country,competition,market;
+  const DemoSavedSelection(this.id,this.fixtureId,this.fixture,this.country,this.competition,this.market);
+}
+const demoSavedSelections=[
+  DemoSavedSelection('demo-s1','demo-f1','Aurora – Bosco','Paese demo A','Lega demo A','Mercato A'),
+  DemoSavedSelection('demo-s2','demo-f1','Aurora – Bosco','Paese demo A','Lega demo A','Mercato B'),
+  DemoSavedSelection('demo-s3','demo-f2','Lago – Collina','Paese demo B','Lega demo B','Mercato A'),
+];
+class DemoPersonalList {
+  final String name;
+  final List<DemoSavedSelection> _rows=[];
+  DemoPersonalList(this.name);
+  List<DemoSavedSelection> get rows=>List.unmodifiable(_rows);
+  bool add(DemoSavedSelection selection){
+    if(!demoSavedSelections.contains(selection) || _rows.any((r)=>r.id==selection.id))return false;
+    _rows.add(selection);
+    return true;
+  }
+  void remove(String id)=>_rows.removeWhere((r)=>r.id==id);
+  Map<String,List<DemoSavedSelection>> get groups{
+    final groups=<String,List<DemoSavedSelection>>{};
+    for(final row in _rows){
+      groups.putIfAbsent(row.fixtureId,()=>[]).add(row);
+    }
+    return groups;
+  }
+}
+class DemoPersonalArchive {
+  final List<DemoPersonalList> _lists=[DemoPersonalList('Archivio demo')];
+  int selectedIndex=0;
+  DemoPersonalArchive(){
+    for(final row in demoSavedSelections.take(2)){selected.add(row);}
+  }
+  List<DemoPersonalList> get lists=>List.unmodifiable(_lists);
+  DemoPersonalList get selected=>_lists[selectedIndex];
+  bool create(String value){
+    final name=value.trim();
+    if(name.isEmpty||name.length>60||_lists.length>=20||
+      _lists.any((list)=>list.name.toLowerCase()==name.toLowerCase()))return false;
+    _lists.add(DemoPersonalList(name));
+    selectedIndex=_lists.length-1;
+    return true;
+  }
+}
+class PreviewPersonalLists extends StatefulWidget {
+  final DemoPersonalArchive archive;
+  const PreviewPersonalLists({super.key,required this.archive});
+  @override
+  State<PreviewPersonalLists> createState()=>_PreviewPersonalListsState();
+}
+class _PreviewPersonalListsState extends State<PreviewPersonalLists>{
+  final _name=TextEditingController();
+  DemoSavedSelection _candidate=demoSavedSelections.first;
+  String? _notice;
+  @override
+  void dispose(){_name.dispose();super.dispose();}
+  @override
+  Widget build(BuildContext context){
+    final archive=widget.archive;
+    final list=archive.selected;
+    final groups=list.groups;
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Archivio di prova in memoria. Squadre e mercati inventati; nessuna quota o previsione. I dati si azzerano ricaricando la pagina.'),
+      const SizedBox(height:12),
+      TextField(key:const Key('demo-list-name'),controller:_name,maxLength:60,
+        decoration:const InputDecoration(labelText:'Nome nuova schedina',border:OutlineInputBorder())),
+      FilledButton.icon(key:const Key('demo-list-create'),onPressed:()=>setState((){
+        if(archive.create(_name.text)){_name.clear();_notice='Archivio creato.';}
+        else{_notice='Nome non valido, già utilizzato o limite raggiunto.';}
+      }),icon:const Icon(Icons.add),label:const Text('Crea archivio demo')),
+      const SizedBox(height:12),
+      Wrap(spacing:8,runSpacing:8,children:[
+        for(var i=0;i<archive.lists.length;i++)
+          ChoiceChip(label:Text(archive.lists[i].name),selected:archive.selectedIndex==i,
+            onSelected:(_)=>setState((){archive.selectedIndex=i;_notice=null;})),
+      ]),
+      const SizedBox(height:12),
+      Text('${groups.length} partite · ${list.rows.length} selezioni',
+        style:Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height:8),
+      DropdownButton<DemoSavedSelection>(key:const Key('demo-list-candidate'),isExpanded:true,value:_candidate,
+        items:[for(final row in demoSavedSelections)
+          DropdownMenuItem(value:row,child:Text('${row.fixture} · ${row.market}',overflow:TextOverflow.ellipsis))],
+        onChanged:(row){if(row!=null)setState(()=>_candidate=row);}),
+      OutlinedButton.icon(key:const Key('demo-list-add'),onPressed:()=>setState((){
+        final sameFixture=list.rows.any((r)=>r.fixtureId==_candidate.fixtureId);
+        if(!list.add(_candidate)){_notice='Selezione già presente.';}
+        else{_notice=sameFixture?'Selezioni della stessa partita raggruppate.':'Selezione demo aggiunta.';}
+      }),icon:const Icon(Icons.add_circle_outline),label:const Text('Aggiungi selezione demo')),
+      if(_notice!=null) Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(_notice!)),
+      const SizedBox(height:8),
+      if(groups.isEmpty)const Text('Nessuna selezione in questo archivio.'),
+      for(final entry in groups.entries)
+        Card(child:ExpansionTile(key:ValueKey('demo-group-${archive.selectedIndex}-${entry.key}'),
+          title:Text(entry.value.first.fixture),
+          subtitle:Text('${entry.value.first.country} · ${entry.value.first.competition}\n${entry.value.length} mercati'),
+          children:[
+            if(entry.value.length>1)const Padding(padding:EdgeInsets.all(12),
+              child:Text('Mercati della stessa partita: non considerarli eventi indipendenti.')),
+            for(final row in entry.value)
+              ListTile(title:Text(row.market),trailing:IconButton(
+                key:ValueKey('demo-remove-${row.id}'),tooltip:'Rimuovi selezione',
+                icon:const Icon(Icons.remove_circle_outline),
+                onPressed:()=>setState((){list.remove(row.id);_notice='Selezione rimossa.';}))),
+          ])),
+    ]);
+  }
+}

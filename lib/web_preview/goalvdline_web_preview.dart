@@ -32,6 +32,7 @@ class _PreviewShell extends StatefulWidget{
 class _PreviewShellState extends State<_PreviewShell>{
   int _section=0;
   String? _module;
+  final _personalArchive=DemoPersonalArchive();
   PreviewFixture? _selectedFixture;
   void _select(int index)=>setState((){_section=index;_module=null;});
   @override
@@ -105,7 +106,7 @@ class _PreviewShellState extends State<_PreviewShell>{
     'Analisi Live AI':'Modulo non collegato.',
     'Risultati del Giorno':'Modulo non collegato.',
     'Possibili Marcatori':'Modulo non collegato.',
-    'Le mie schedine':'Raggruppamento per partita previsto; nessun archivio reale collegato.',
+    'Le mie schedine':'Archivio dimostrativo in memoria; nessun archivio reale collegato.',
     'Quote Lab Historical':'Studio storico con dati inventati disponibile nell’anteprima.',
     'Quote Lab Intermarket':'Studio tra mercati previsto; dati reali non collegati.',
   };
@@ -117,6 +118,7 @@ class _PreviewShellState extends State<_PreviewShell>{
           icon:const Icon(Icons.arrow_back),label:const Text('Torna alle sezioni')),
         const SizedBox(height:12),
         _info(selected,_appModules[selected]!,Icons.info_outline),
+        if(selected=='Le mie schedine') PreviewPersonalLists(archive:_personalArchive),
         if(selected=='Quote Lab Historical')
           FilledButton(onPressed:()=>_select(2),child:const Text('Apri studio dimostrativo')),
       ]);

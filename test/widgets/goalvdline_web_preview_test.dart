@@ -6,6 +6,75 @@ import 'package:smartbet_ai_new/web_preview/preview_engines.dart';
 import 'package:smartbet_ai_new/web_preview/preview_archive.dart';
 
 void main(){
+  test('W08 grouping, duplicate protection and independent archives',(){
+    final archive=DemoPersonalArchive();
+    final first=archive.selected;
+    expect(first.groups.length,1);
+    expect(first.groups.values.single.length,2);
+    expect(first.add(demoSavedSelections.first),isFalse);
+    expect(first.add(demoSavedSelections.last),isTrue);
+    expect(first.groups.length,2);
+    expect(archive.create('  Secondo archivio  '),isTrue);
+    expect(archive.selected.name,'Secondo archivio');
+    expect(archive.selected.rows,isEmpty);
+    expect(archive.create('secondo ARCHIVIO'),isFalse);
+    expect(archive.create('   '),isFalse);
+    expect(archive.selected.add(demoSavedSelections.first),isTrue);
+    expect(first.rows.length,3);
+    first.remove('demo-s1');
+    expect(first.groups['demo-f1']!.length,1);
+    expect(archive.selected.rows.length,1);
+    first.remove('demo-s2');
+    expect(first.groups.containsKey('demo-f1'),isFalse);
+  });
+  testWidgets('W08 grouped archive is navigable and editable on desktop',(tester)async{
+    tester.view.physicalSize=const Size(1280,1000);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const GoalVdLineWebPreview());
+    await tester.tap(find.byKey(const Key('web-all-modules')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Le mie schedine'));
+    await tester.tap(find.text('Le mie schedine'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 partite · 2 selezioni'),findsOneWidget);
+    await tester.tap(find.byKey(const Key('demo-list-add')));
+    await tester.pumpAndSettle();
+    expect(find.text('Selezione già presente.'),findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('demo-group-0-demo-f1')));
+    await tester.tap(find.byKey(const ValueKey('demo-group-0-demo-f1')));
+    await tester.pumpAndSettle();
+    final remove=find.byKey(const ValueKey('demo-remove-demo-s1'));
+    await tester.ensureVisible(remove);
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(find.text('1 partite · 1 selezioni'),findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('demo-list-name')));
+    await tester.enterText(find.byKey(const Key('demo-list-name')),'Prova nuova');
+    await tester.tap(find.byKey(const Key('demo-list-create')));
+    await tester.pumpAndSettle();
+    expect(find.text('Nessuna selezione in questo archivio.'),findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip,'Archivio demo'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 partite · 1 selezioni'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('W08 grouped archive mobile layout',(tester)async{
+    tester.view.physicalSize=const Size(390,844);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final archive=DemoPersonalArchive();
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:PreviewPersonalLists(archive:archive)))));
+    await tester.ensureVisible(find.byKey(const ValueKey('demo-group-0-demo-f1')));
+    await tester.tap(find.byKey(const ValueKey('demo-group-0-demo-f1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('demo-remove-demo-s2')),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('W07 desktop catalog and locked administration',(tester)async{
     tester.view.physicalSize=const Size(1280,900);
     tester.view.devicePixelRatio=1;
