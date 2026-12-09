@@ -14,10 +14,26 @@ const mime = {
   '.bin':'application/octet-stream','.webp':'image/webp',
 };
 const digest = value => crypto.createHash('sha256').update(value).digest();
-function createPreviewServer({root,password,clock=Date.now}){
+function createPreviewServer({root,password,adminPassword,clock=Date.now}){
   if(typeof password !== 'string' || password.length < 32 || password.length > 256)
     throw new Error('Set a random local preview password of at least 32 characters');
   const expected=digest('preview:'+password);
+  // W12: optional loopback-only administrator sandbox. No production identity.
+  if(adminPassword!==undefined&&(typeof adminPassword!=='string'||
+    adminPassword.length<32||adminPassword.length>256||adminPassword===password))
+    throw new Error('Use a distinct random local administrator password');
+  const adminExpected=adminPassword===undefined?null:digest(adminPassword);
+  const sessions=new Map();
+  const ttl=15*60*1000;
+  let adminFailures=0,adminWindow=clock();
+  const sessionId=req=>{
+    const matches=(req.headers.cookie||'').split(';').map(x=>x.trim())
+      .filter(x=>x.startsWith('preview_admin='));
+    if(matches.length!==1)return null;
+    const token=matches[0].slice('preview_admin='.length);
+    return /^[a-f0-9]{64}$/.test(token)?digest(token).toString('hex'):null;
+  };
+  const cookie=(token,age)=>'preview_admin='+token+'; Path=/_preview/admin; HttpOnly; SameSite=Strict; Max-Age='+age;
   const base=path.resolve(root);
   let failures=0, windowStart=clock();
   return http.createServer(async(req,res)=>{
@@ -45,6 +61,55 @@ function createPreviewServer({root,password,clock=Date.now}){
       failures++;
       res.setHeader('WWW-Authenticate','Basic realm="GoalVdLine local preview", charset="UTF-8"');
       return send(401,'Private preview');
+    }
+    const rawPath=(req.url||'/').split('?')[0];
+    if(rawPath.startsWith('/_preview/admin')){
+      // Reserve namespace: never serve these paths from the static bundle.
+      if(!adminExpected)return send(404,'Administrator sandbox disabled');
+      const now=clock();
+      for(const [id,expires] of sessions){if(expires<=now)sessions.delete(id);}
+      const id=sessionId(req);
+      const authorized=id!==null&&sessions.has(id);
+      if(rawPath==='/_preview/admin/status'&&req.method==='GET'){
+        if(!authorized)return send(403,'Administrator session required');
+        return send(200,'Local administrator sandbox; no production access');
+      }
+      if(req.method!=='POST')return send(405,'Method not allowed');
+      // Exact local origin, explicit intent and existing Basic gate.
+      // No forwarded host/origin is trusted. HTTP is for loopback only.
+      const origin='http://127.0.0.1:'+req.socket.localPort;
+      if(req.socket.localAddress!=='127.0.0.1'||req.headers.host!=='127.0.0.1:'+req.socket.localPort||
+        req.headers.origin!==origin||req.headers['x-preview-intent']!=='admin')
+        return send(403,'Invalid local request origin');
+      if(rawPath==='/_preview/admin/logout'){
+        if(id!==null)sessions.delete(id);
+        res.setHeader('Set-Cookie',cookie('',0));
+        return send(200,'Session ended');
+      }
+      if(rawPath!=='/_preview/admin/login')return send(404,'Not found');
+      if(now-adminWindow>=60000){adminFailures=0;adminWindow=now;}
+      if(adminFailures>=5){res.setHeader('Retry-After','60');return send(429,'Local administrator rate limit');}
+      if(req.headers['content-type']!=='application/json')return send(415,'JSON required');
+      // Reserve an attempt before reading the body, also bounding concurrent attempts.
+      adminFailures++;
+      try{
+        let body='',size=0;
+        for await(const chunk of req){
+          size+=chunk.length;
+          if(size>1024){return send(413,'Request too large');}
+          body+=chunk.toString('utf8');
+        }
+        const data=JSON.parse(body);
+        if(!data||typeof data.password!=='string'||data.password.length>256||
+          !crypto.timingSafeEqual(digest(data.password),adminExpected))
+          return send(403,'Administrator authentication failed');
+        if(id!==null)sessions.delete(id);
+        if(sessions.size>=32)return send(503,'Local session capacity reached');
+        const token=crypto.randomBytes(32).toString('hex');
+        sessions.set(digest(token).toString('hex'),clock()+ttl);
+        res.setHeader('Set-Cookie',cookie(token,ttl/1000));
+        return send(200,'Local administrator session created');
+      }catch(_){return send(400,'Invalid request');}
     }
     if(req.method!=='GET'&&req.method!=='HEAD'){
       res.setHeader('Allow','GET, HEAD');return send(405,'Method not allowed');
@@ -75,6 +140,6 @@ if(require.main===module){
   const root=process.env.PREVIEW_ROOT;
   if(!root)throw new Error('Set PREVIEW_ROOT to the isolated build/web directory');
   const port=Number(process.env.PORT||8080);
-  createPreviewServer({root,password:process.env.PREVIEW_PASSWORD}).listen(port,'127.0.0.1',
+  createPreviewServer({root,password:process.env.PREVIEW_PASSWORD,adminPassword:process.env.PREVIEW_ADMIN_PASSWORD}).listen(port,'127.0.0.1',
     ()=>console.log('Local preview listening on loopback only'));
 }

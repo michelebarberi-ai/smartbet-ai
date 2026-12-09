@@ -192,7 +192,7 @@ class _PreviewShellState extends State<_PreviewShell>{
     _info('Accesso e privacy','Questa anteprima è isolata. Prima di ospitarla con dati reali saranno necessari autenticazione, autorizzazioni e controllo delle richieste API.',Icons.lock_outline),
     const SizedBox(height:12),
     _info('Area amministratore — non attiva',
-      'Nessun accesso amministrativo da questa anteprima. L’identità, i ruoli e le sessioni dovranno essere verificati lato server; nessuna password o chiave nel browser.',
+      'Nessun accesso amministrativo da questa interfaccia. Esiste un prototipo server locale separato per verificare sessioni e autorizzazioni; autenticazione di produzione e secondo fattore non sono ancora attivi.',
       Icons.admin_panel_settings_outlined),
     const SizedBox(height:12),
     _info('Sincronizzazione app e sito','Disattivata. Il confronto degli archivi in Storico usa esclusivamente dati inventati.',Icons.sync_disabled),
