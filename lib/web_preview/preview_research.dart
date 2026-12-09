@@ -80,7 +80,8 @@ class _PreviewCalendarState extends State<PreviewCalendar>{
 
 class PreviewQuoteStudy extends StatefulWidget{
   final PreviewFixture? initial;
-  const PreviewQuoteStudy({super.key,this.initial});
+  final ValueChanged<PreviewFixture>? onFixtureChanged;
+  const PreviewQuoteStudy({super.key,this.initial,this.onFixtureChanged});
   @override
   State<PreviewQuoteStudy> createState()=>_PreviewQuoteStudyState();
 }
@@ -102,7 +103,7 @@ class _PreviewQuoteStudyState extends State<PreviewQuoteStudy>{
       DropdownButton<String>(key:const Key('web-demo-fixture'),isExpanded:true,value:r.id,
         items:[for(final item in previewFixtures)
           DropdownMenuItem(value:item.id,child:Text(item.label,overflow:TextOverflow.ellipsis))],
-        onChanged:(v){if(v!=null)setState(()=>_selected=previewFixtures.firstWhere((x)=>x.id==v));}),
+        onChanged:(v){if(v!=null){setState(()=>_selected=previewFixtures.firstWhere((x)=>x.id==v));widget.onFixtureChanged?.call(_selected);}}),
       if(p==null)const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Terna mancante: nessuna analisi.')))
       else Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -160,7 +161,8 @@ const demoJointStudies=<String,DemoJointStudy>{
 };
 class PreviewIntermarket extends StatefulWidget {
   final PreviewFixture? initial;
-  const PreviewIntermarket({super.key,this.initial});
+  final ValueChanged<PreviewFixture>? onFixtureChanged;
+  const PreviewIntermarket({super.key,this.initial,this.onFixtureChanged});
   @override
   State<PreviewIntermarket> createState()=>_PreviewIntermarketState();
 }
@@ -180,7 +182,7 @@ class _PreviewIntermarketState extends State<PreviewIntermarket>{
       DropdownButton<String>(key:const Key('web-intermarket-fixture'),isExpanded:true,value:_selected.id,
         items:[for(final f in previewFixtures)
           DropdownMenuItem(value:f.id,child:Text(f.label,overflow:TextOverflow.ellipsis))],
-        onChanged:(v){if(v!=null)setState(()=>_selected=previewFixtures.firstWhere((f)=>f.id==v));}),
+        onChanged:(v){if(v!=null){setState(()=>_selected=previewFixtures.firstWhere((f)=>f.id==v));widget.onFixtureChanged?.call(_selected);}}),
       if(study==null||!study.valid)
         const Card(child:ListTile(title:Text('Dati congiunti mancanti'),subtitle:Text('Nessuna analisi disponibile.')))
       else Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(

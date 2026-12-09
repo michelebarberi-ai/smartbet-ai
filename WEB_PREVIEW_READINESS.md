@@ -34,3 +34,5 @@ W16: the isolated browser build now includes a fixed-input technical diagnostic 
 W16B adds a test-only composition of unmodified original SmartBet statistical methods and Meta aggregation with the existing Diego/Poisson diagnostic. SmartBet and Meta are not yet browser-integrated; full source provenance, runtime parity and real authenticated inputs remain open.
 
 W17: Historical original pure library reused; Intermarket B91 source snapshots in lib/web_preview/native_research with provenance manifest. Both technical checks use fixed fictional inputs only. No raw datasets or mobile archive transferred. For local isolated packaging use the current workflow allowlist (W16 and W17 pure sources), not the older W14 list.
+
+W18: shared synthetic fixture identity across Historical and Intermarket, section shortcuts to existing demo archive and mathematical diagnostics. No new forecasts, market selection, data sharing between labs, or live services. Real section activation remains blocked on authentication, data permissions and provider capacity.

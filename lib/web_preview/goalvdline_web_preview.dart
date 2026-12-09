@@ -163,6 +163,20 @@ class _PreviewShellState extends State<_PreviewShell>{
     const SizedBox(height:8),
     OutlinedButton.icon(onPressed:_chooseFixtureForAnalysis,
       icon:const Icon(Icons.calendar_month_outlined),label:const Text('Esplora calendario demo')),
+    if(name=='Crea Schedina'||name=='Combinazioni AI')...[
+      const SizedBox(height:12),
+      _info('Archivio personale disponibile in prova',
+        'Puoi verificare raggruppamento e gestione delle selezioni inventate, senza generare una schedina reale.',Icons.folder_outlined),
+      OutlinedButton(key:const Key('module-personal-demo'),
+        onPressed:()=>_openModule('Le mie schedine'),child:const Text('Apri archivio dimostrativo')),
+    ],
+    if(name=='X Premium'||name=='Risultati del Giorno')...[
+      const SizedBox(height:12),
+      _info('Verifica matematica disponibile',
+        'Il nucleo originale può essere collaudato con dati fissi inventati. Non restituisce esiti di partite reali.',Icons.science_outlined),
+      OutlinedButton(key:const Key('module-core-demo'),onPressed:()=>_select(3),
+        child:const Text('Apri verifica motori')),
+    ],
   ]);
   Widget _matchDetail(){
     final fixture=_selectedFixture??previewFixtures.first;
@@ -200,7 +214,7 @@ class _PreviewShellState extends State<_PreviewShell>{
     _info('Sincronizzazione app e sito','Disattivata. Il confronto degli archivi in Storico usa esclusivamente dati inventati.',Icons.sync_disabled),
     const SizedBox(height:12),
     _info('Stato del progetto — W14',
-      'Anteprima locale dimostrativa, non un sito operativo. Dati reali, motori, account, salvataggio permanente, HTTPS e secondo fattore non sono ancora integrati. Nessun servizio pubblico attivo.',
+      'Anteprima locale dimostrativa, non un sito operativo. Nuclei matematici e laboratori originali disponibili per verifiche offline; feed reali, motori completi, account, salvataggio permanente, HTTPS e secondo fattore non integrati. Nessun servizio pubblico attivo.',
       Icons.fact_check_outlined),
   ]);
   Widget _calendar()=>PreviewCalendar(onOpen:(fixture)=>setState((){
@@ -221,8 +235,8 @@ class _PreviewShellState extends State<_PreviewShell>{
         selected:_intermarket,onSelected:(_)=>setState(()=>_intermarket=true)),
     ]),
     const SizedBox(height:12),
-    if(_intermarket)PreviewIntermarket(initial:_selectedFixture)
-    else PreviewQuoteStudy(initial:_selectedFixture),
+    if(_intermarket)PreviewIntermarket(initial:_selectedFixture,onFixtureChanged:(f)=>setState(()=>_selectedFixture=f))
+    else PreviewQuoteStudy(initial:_selectedFixture,onFixtureChanged:(f)=>setState(()=>_selectedFixture=f)),
   ]);
   Widget _tiles(List<Widget> children)=>LayoutBuilder(builder:(context,c){
     final columns=c.maxWidth>=800?3:c.maxWidth>=500?2:1;

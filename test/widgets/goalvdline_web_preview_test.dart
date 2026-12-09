@@ -8,6 +8,48 @@ import 'package:smartbet_ai_new/web_preview/native_core_diagnostic.dart';
 import 'package:smartbet_ai_new/web_preview/native_quote_diagnostic.dart';
 
 void main(){
+  testWidgets('W18 lab selection carries to the other independent lab',(tester)async{
+    tester.view.physicalSize=const Size(1280,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const GoalVdLineWebPreview());
+    await tester.tap(find.descendant(of:find.byType(NavigationRail),matching:find.text('Quote Lab')));
+    await tester.pumpAndSettle();
+    final historical=find.byKey(const Key('web-demo-fixture'));
+    await tester.ensureVisible(historical);
+    await tester.tap(historical);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Città Nord – Valle Sud').last);
+    await tester.pumpAndSettle();
+    final tab=find.byKey(const Key('lab-intermarket'));
+    await tester.ensureVisible(tab);
+    await tester.tap(tab);
+    await tester.pumpAndSettle();
+    expect(tester.widget<DropdownButton<String>>(find.byKey(const Key('web-intermarket-fixture'))).value,'demo-c');
+    expect(find.text('Dati congiunti mancanti'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('W18 blocked module links to personal archive demo',(tester)async{
+    tester.view.physicalSize=const Size(1280,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const GoalVdLineWebPreview());
+    await tester.tap(find.byKey(const Key('web-all-modules')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Crea Schedina'));
+    await tester.tap(find.text('Crea Schedina'));
+    await tester.pumpAndSettle();
+    expect(find.text('Servizio non attivo'),findsOneWidget);
+    final archive=find.byKey(const Key('module-personal-demo'));
+    await tester.ensureVisible(archive);
+    await tester.tap(archive);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('demo-list-create')),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   test('W17 original Historical and Intermarket fixed synthetic diagnostics',(){
     final h=runHistoricalDiagnostic();
     expect(h.sampleSize,120);
