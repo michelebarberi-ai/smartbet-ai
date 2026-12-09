@@ -171,3 +171,56 @@ test('W15B local authenticated demo route, no production transport',async t=>{
   assert.equal(data.fixtures.length,1);
   assert.equal((await (await fetch(url,{headers})).json()).cache,'hit');
 });
+
+
+const {makeScryptHash,decodeBase32,totpForStep}=require('../backend/admin/owner_mfa_staging');
+test('W19 original B91 MFA core: local gate, replay, revoke, expiry',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'goalvdline-owner-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  // Public synthetic test vectors only. Never use these as real credentials.
+  const password='local-test-only-not-a-real-password-1234';
+  const ownerPassword='fictional-owner-password-not-for-use';
+  const totpSecret='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  const ownerMfaConfig={passwordHash:makeScryptHash(ownerPassword),totpSecret};
+  const secret=decodeBase32(totpSecret);
+  let now=Date.parse('2026-12-10T12:00:00Z');
+  const code=()=>totpForStep(secret,Math.floor(now/30000));
+  assert.throws(()=>createPreviewServer({root:dir,password,ownerMfaConfig:{}}));
+  assert.throws(()=>createPreviewServer({root:dir,password,ownerMfaConfig,
+    adminPassword:'different-local-test-password-not-real'}));
+  const server=createPreviewServer({root:dir,password,ownerMfaConfig,clock:()=>now});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const headers={Authorization:'Basic '+Buffer.from('preview:'+password).toString('base64')};
+  const postHeaders={...headers,Origin:base,'X-Preview-Intent':'owner-mfa','Content-Type':'application/json'};
+  const route=base+'/_preview/owner';
+  const status=cookie=>fetch(route+'/status',{headers:{...headers,...(cookie?{Cookie:cookie}:{})}});
+  const login=(body,h=postHeaders)=>fetch(route+'/login',{method:'POST',headers:h,body:JSON.stringify(body)});
+  assert.equal((await fetch(route+'/status')).status,401);
+  assert.equal((await status()).status,403);
+  assert.equal((await fetch(base+'/_preview/admin/status',{headers})).status,404);
+  assert.equal((await login({password:ownerPassword})).status,400);
+  assert.equal((await login({password:ownerPassword,code:code()},{...postHeaders,Origin:'https://example.invalid'})).status,403);
+  assert.equal((await login({password:'incorrect',code:code()})).status,401);
+  const first=await login({password:ownerPassword,code:code()});
+  assert.equal(first.status,200);
+  const cookieHeader=first.headers.get('set-cookie');
+  assert.match(cookieHeader,/HttpOnly/);
+  assert.match(cookieHeader,/SameSite=Strict/);
+  const cookie=cookieHeader.split(';')[0];
+  assert.equal((await status(cookie)).status,200);
+  assert.equal((await status(cookie+'; '+cookie)).status,403);
+  assert.equal((await login({password:ownerPassword,code:code()})).status,401);
+  assert.equal((await fetch(route+'/logout',{method:'POST',headers:{...postHeaders,Cookie:cookie}})).status,200);
+  assert.equal((await status(cookie)).status,403);
+  now+=60000;
+  const second=await login({password:ownerPassword,code:code()});
+  assert.equal(second.status,200);
+  const next=second.headers.get('set-cookie').split(';')[0];
+  now+=900000;
+  assert.equal((await status(next)).status,403);
+  for(let i=0;i<4;i++)assert.equal((await login({password:'incorrect',code:code()})).status,401);
+  assert.equal((await login({password:'incorrect',code:code()})).status,429);
+  assert.equal((await login({password:ownerPassword,code:code()})).status,429);
+});

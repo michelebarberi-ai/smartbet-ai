@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {createCalendarCache,syntheticCalendar}=require('./calendar_cache');
+const {createLocalOwnerMfa,tokenFromCookie,ownerCookie}=require('./owner_mfa_local');
 
 const mime = {
   '.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8',
@@ -15,7 +16,7 @@ const mime = {
   '.bin':'application/octet-stream','.webp':'image/webp',
 };
 const digest = value => crypto.createHash('sha256').update(value).digest();
-function createPreviewServer({root,password,adminPassword,enableDemoCalendar=false,clock=Date.now}){
+function createPreviewServer({root,password,adminPassword,ownerMfaConfig,enableDemoCalendar=false,clock=Date.now}){
   if(typeof password !== 'string' || password.length < 32 || password.length > 256)
     throw new Error('Set a random local preview password of at least 32 characters');
   const expected=digest('preview:'+password);
@@ -23,6 +24,9 @@ function createPreviewServer({root,password,adminPassword,enableDemoCalendar=fal
   if(adminPassword!==undefined&&(typeof adminPassword!=='string'||
     adminPassword.length<32||adminPassword.length>256||adminPassword===password))
     throw new Error('Use a distinct random local administrator password');
+  if(ownerMfaConfig!==undefined&&adminPassword!==undefined)
+    throw new Error('Password-only administrator sandbox cannot coexist with local MFA');
+  const ownerMfa=createLocalOwnerMfa(ownerMfaConfig,clock);
   const adminExpected=adminPassword===undefined?null:digest(adminPassword);
   const sessions=new Map();
   const ttl=15*60*1000;
@@ -85,6 +89,50 @@ function createPreviewServer({root,password,adminPassword,enableDemoCalendar=fal
         return send(503,'Local calendar unavailable');
       }
       return;
+    }
+    if(rawPath.startsWith('/_preview/owner')){
+      if(!ownerMfa)return send(404,'Local MFA sandbox disabled');
+      const host='127.0.0.1:'+req.socket.localPort;
+      if(req.socket.localAddress!=='127.0.0.1'||req.headers.host!==host||
+        req.headers['sec-fetch-site']==='cross-site')return send(403,'Invalid local request');
+      const token=tokenFromCookie(req);
+      if(rawPath==='/_preview/owner/status'&&req.method==='GET'){
+        return ownerMfa.verifySession(token)
+          ?send(200,'Local MFA diagnostic only; no owner role granted')
+          :send(403,'Local MFA session required');
+      }
+      if(req.method!=='POST')return send(405,'Method not allowed');
+      if(req.headers.origin!=='http://'+host||req.headers['x-preview-intent']!=='owner-mfa')
+        return send(403,'Invalid local request origin');
+      if(rawPath==='/_preview/owner/logout'){
+        ownerMfa.revoke(token);
+        res.setHeader('Set-Cookie',ownerCookie('',0));
+        return send(200,'Local MFA session ended');
+      }
+      if(rawPath!=='/_preview/owner/login')return send(404,'Not found');
+      if(req.headers['content-type']!=='application/json')return send(415,'JSON required');
+      try{
+        let body='',size=0;
+        for await(const chunk of req){
+          size+=chunk.length;
+          if(size>1024)return send(413,'Request too large');
+          body+=chunk.toString('utf8');
+        }
+        const data=JSON.parse(body);
+        if(!data||typeof data!=='object'||Array.isArray(data)||
+          Object.keys(data).sort().join(',')!=='code,password'||
+          typeof data.password!=='string'||data.password.length>256||
+          typeof data.code!=='string'||!/^\d{6}$/.test(data.code))
+          return send(400,'Invalid MFA request');
+        const result=ownerMfa.authenticate(data.password,data.code);
+        if(result.status!==200){
+          if(result.status===429)res.setHeader('Retry-After','900');
+          return send(result.status,'Local MFA authentication unavailable or denied');
+        }
+        ownerMfa.revoke(token);
+        res.setHeader('Set-Cookie',ownerCookie(result.token,result.expiresInSeconds));
+        return send(200,'Local MFA session created');
+      }catch(_){return send(400,'Invalid MFA request');}
     }
     if(rawPath.startsWith('/_preview/admin')){
       // Reserve namespace: never serve these paths from the static bundle.
@@ -163,6 +211,11 @@ if(require.main===module){
   const root=process.env.PREVIEW_ROOT;
   if(!root)throw new Error('Set PREVIEW_ROOT to the isolated build/web directory');
   const port=Number(process.env.PORT||8080);
-  createPreviewServer({root,password:process.env.PREVIEW_PASSWORD,adminPassword:process.env.PREVIEW_ADMIN_PASSWORD,enableDemoCalendar:process.env.PREVIEW_DEMO_CALENDAR==='true'}).listen(port,'127.0.0.1',
+  const ownerMfaConfig=process.env.PREVIEW_OWNER_MFA==='true'?{
+    passwordHash:process.env.PREVIEW_OWNER_PASSWORD_SCRYPT,
+    totpSecret:process.env.PREVIEW_OWNER_TOTP_SECRET_BASE32
+  }:undefined;
+  createPreviewServer({root,password:process.env.PREVIEW_PASSWORD,adminPassword:process.env.PREVIEW_ADMIN_PASSWORD,
+    ownerMfaConfig,enableDemoCalendar:process.env.PREVIEW_DEMO_CALENDAR==='true'}).listen(port,'127.0.0.1',
     ()=>console.log('Local preview listening on loopback only'));
 }
