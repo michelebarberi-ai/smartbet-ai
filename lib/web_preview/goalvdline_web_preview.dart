@@ -42,7 +42,9 @@ class _PreviewShellState extends State<_PreviewShell>{
   void _chooseFixtureForAnalysis()=>setState((){_section=1;_calendarTarget=6;_module=null;});
   @override
   Widget build(BuildContext context){
-    final wide=MediaQuery.sizeOf(context).width>=900;
+    final viewport=MediaQuery.sizeOf(context);
+    // Avoid a non-scrollable desktop rail on short landscape windows.
+    final wide=viewport.width>=900&&viewport.height>=680;
     return Scaffold(
       appBar:AppBar(backgroundColor:_night,
         title:const Text('GoalVdLine Web',overflow:TextOverflow.ellipsis,style:TextStyle(color:_emerald,fontWeight:FontWeight.bold)),
@@ -196,6 +198,10 @@ class _PreviewShellState extends State<_PreviewShell>{
       Icons.admin_panel_settings_outlined),
     const SizedBox(height:12),
     _info('Sincronizzazione app e sito','Disattivata. Il confronto degli archivi in Storico usa esclusivamente dati inventati.',Icons.sync_disabled),
+    const SizedBox(height:12),
+    _info('Stato del progetto — W14',
+      'Anteprima locale dimostrativa, non un sito operativo. Dati reali, motori, account, salvataggio permanente, HTTPS e secondo fattore non sono ancora integrati. Nessun servizio pubblico attivo.',
+      Icons.fact_check_outlined),
   ]);
   Widget _calendar()=>PreviewCalendar(onOpen:(fixture)=>setState((){
     _selectedFixture=fixture;_intermarket=false;_section=_calendarTarget;

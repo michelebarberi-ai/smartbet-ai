@@ -7,7 +7,8 @@ permissions:
   contents: read
 concurrency:
   group: goalvdline-web-preview-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve an already running validation while the next commit is queued.
+  cancel-in-progress: false
 jobs:
   compile-web:
     name: Compile Flutter Web (no deploy, dummy environment)

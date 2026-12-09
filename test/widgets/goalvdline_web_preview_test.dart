@@ -6,6 +6,26 @@ import 'package:smartbet_ai_new/web_preview/preview_engines.dart';
 import 'package:smartbet_ai_new/web_preview/preview_archive.dart';
 
 void main(){
+  for(final size in [const Size(768,1024),const Size(1024,600),const Size(320,568)]){
+    testWidgets('W14 compact viewport ${size.width}x${size.height}',(tester)async{
+      tester.view.physicalSize=size;
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const GoalVdLineWebPreview());
+      expect(find.byType(NavigationRail),findsNothing);
+      await tester.tap(find.byType(DrawerButton));
+      await tester.pumpAndSettle();
+      final settings=find.descendant(of:find.byType(Drawer),matching:find.text('Impostazioni'));
+      await tester.ensureVisible(settings);
+      await tester.tap(settings);
+      await tester.pumpAndSettle();
+      expect(find.text('Area amministratore — non attiva'),findsOneWidget);
+      expect(find.text('Stato del progetto — W14'),findsOneWidget);
+      expect(tester.takeException(),isNull);
+    });
+  }
+
   test('W13 scoped consent, stale plan rejection and rollback',(){
     final sandbox=DemoSyncSandbox();
     expect(()=>sandbox.plan(incomingAccount:'demo-account-b',

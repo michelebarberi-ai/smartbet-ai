@@ -1,0 +1,25 @@
+# GoalVdLine Web — W14 readiness
+This is a private local synthetic prototype, not a working public site. B91 iOS stays on release/b91-testflight (dfd9c35971f48036ed1b4ff317be47678ea170b0 as checked before W14).
+
+## What is implemented
+- Isolated Flutter entrypoint and minimal package; night blue / emerald theme, desktop rail, compact drawer, fictional calendar.
+- Two independent research panels with fictional observations; four-engine comparison with demo provenance checks, not native engine execution.
+- Navigable module catalog; six real services deliberately disabled; memory-only personal lists and grouped rows.
+- Local password gate and optional administrator session sandbox, no real identity or MFA; synthetic archive import and undo, no actual cross-device sync.
+
+## Reproduce local preview (developer machine with Flutter and Node)
+From repository root, checkout feature/goalvdline-web-preview. Use a fresh private temporary directory, copy web_preview_host/pubspec.preview.yaml as pubspec.yaml, lib/main_web_preview.dart and the four lib/web_preview/*.dart files into matching paths, and web/ into web/. In that directory run flutter pub get, then flutter build web --release --no-pub --no-web-resources-cdn --target lib/main_web_preview.dart. Run the existing preview_server.js from the repository with PREVIEW_ROOT pointing to the isolated build/web absolute path and PREVIEW_PASSWORD set to a unique random 32+ character password in the local environment. Do not reuse account passwords. The server binds to 127.0.0.1 by design. Open http://127.0.0.1:8080 locally; the Basic username is preview. Leave PREVIEW_ADMIN_PASSWORD unset for ordinary viewing. Never expose or tunnel this HTTP server. Do not copy mobile assets, .env, research datasets or production credentials into the isolated project.
+
+## Verification checklist
+- GitHub Actions: cumulative widget tests, Node gate tests, isolated release compilation and excluded-asset checks. Green CI does not prove browser behavior or production security.
+- Manual on real desktop, tablet and phone browsers: load, layout, navigation, keyboard, scrolling, focus, access gate, offline/reset behavior. Not yet performed.
+- Review bundle contents and network requests (no production endpoints/secrets), browser caching and accessibility before a remote preview.
+- No deployment or artifact publishing enabled. No change to iOS release, Render or Neon.
+
+## Next stage — private operational web
+1. Establish versioned read-only interfaces to actual data and native engine outputs; audit dependency compatibility, source provenance and parity with B91. Do not duplicate model logic blindly.
+2. Review provider permissions, data rights, quotas, caching, GDPR and applicable Italian rules before using real feeds or publishing.
+3. Secure authenticated backend with least privilege, server-side secrets, HTTPS, MFA, rate limits and audit. No browser API keys or direct production DB access.
+4. Actual account-scoped durable storage, schema mapping, backup/restore and transactional sync; opt-in and no automatic overwrite.
+5. Controlled private real-data testing, then explicit authorization for deployment and any paid resource. No betting execution.
+6. Establish cost ceiling and capacity of existing services before enabling anything; do not assume free tier capacity.
