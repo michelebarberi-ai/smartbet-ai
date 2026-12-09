@@ -30,3 +30,5 @@ The offline calendar contract in web_preview_host/calendar_contract.js validates
 W15B: opt-in local calendar demo route at /_preview/calendar?date=YYYY-MM-DD, with PREVIEW_DEMO_CALENDAR=true, requires existing loopback Basic gate. Output explicitly says synthetic-demo. Same-process cache only; no provider transport or real quota consumed. Do not expose remotely. UI remains offline until an authenticated real-data architecture is reviewed.
 
 W16: the isolated browser build now includes a fixed-input technical diagnostic importing the original B91 Diego match engine and Poisson simulation core unchanged (six source blobs verified against the release). It is not the full four-engine pipeline; real-data adapters, calibration, storage and runtime parity remain unverified. No credentials or external calls.
+
+W16B adds a test-only composition of unmodified original SmartBet statistical methods and Meta aggregation with the existing Diego/Poisson diagnostic. SmartBet and Meta are not yet browser-integrated; full source provenance, runtime parity and real authenticated inputs remain open.

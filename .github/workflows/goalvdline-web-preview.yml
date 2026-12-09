@@ -26,6 +26,8 @@ jobs:
         run: flutter pub get
       - name: Run isolated responsive preview widget tests
         run: flutter test --no-pub test/widgets/goalvdline_web_preview_test.dart
+      - name: Validate original B91 four-engine offline composition
+        run: flutter test --no-pub test/widgets/goalvdline_web_native_pipeline_test.dart
       - name: Test local access gate
         run: node --test web_preview_host/preview_server.test.js
       - name: Package minimal isolated project (no mobile assets or configuration)
