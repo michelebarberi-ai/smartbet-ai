@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'native_quote_diagnostic.dart';
 
 /// Deliberately fictitious teams, odds and historical counts.
 /// No API, persistence, real fixtures, advice or actual forecast.
@@ -95,6 +96,7 @@ class _PreviewQuoteStudyState extends State<PreviewQuoteStudy>{
     final f=r.frequency;
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('Confronto indipendente 1X2',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+      const _NativeResearchCheck(intermarket:false),
       const Text('Solo simulazione di interfaccia: quote, conteggi e risultati storici inventati. Non usare per decisioni reali.'),
       const SizedBox(height:12),
       DropdownButton<String>(key:const Key('web-demo-fixture'),isExpanded:true,value:r.id,
@@ -172,6 +174,7 @@ class _PreviewIntermarketState extends State<PreviewIntermarket>{
     final study=demoJointStudies[_selected.id];
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('Confronto tra mercati',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+      const _NativeResearchCheck(intermarket:true),
       const Text('Esercizio statistico con eventi astratti A e B e conteggi inventati. Non sono mercati reali né previsioni.'),
       const SizedBox(height:12),
       DropdownButton<String>(key:const Key('web-intermarket-fixture'),isExpanded:true,value:_selected.id,
@@ -214,4 +217,38 @@ class _PreviewIntermarketState extends State<PreviewIntermarket>{
         ]))),
     ]);
   }
+}
+
+
+/// W17: technical diagnostic separate from existing fictional research panels.
+class _NativeResearchCheck extends StatefulWidget {
+  final bool intermarket;
+  const _NativeResearchCheck({required this.intermarket});
+  @override
+  State<_NativeResearchCheck> createState()=>_NativeResearchCheckState();
+}
+class _NativeResearchCheckState extends State<_NativeResearchCheck>{
+  String? _result;
+  @override
+  Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(12),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Codice originale B91 · verifica offline'),
+      OutlinedButton(key:ValueKey(widget.intermarket?'native-intermarket-check':'native-historical-check'),
+        onPressed:(){
+          String message;
+          try{
+            if(widget.intermarket){
+              final r=runIntermarketDiagnostic();
+              message=r.base.coherent&&r.expanded.unavailable==null
+                ?'Vincoli demo elaborati: ${r.expanded.inputs}. Nessuna stima reale.'
+                :'Vincoli demo non coerenti.';
+            }else{
+              final r=runHistoricalDiagnostic();
+              message='Campione inventato: ${r.sampleSize} osservazioni · ${r.days} giorni.';
+            }
+          }catch(_){message='Verifica tecnica non riuscita.';}
+          setState(()=>_result=message);
+        },child:const Text('Verifica laboratorio originale')),
+      if(_result!=null)Text(_result!),
+    ])));
 }

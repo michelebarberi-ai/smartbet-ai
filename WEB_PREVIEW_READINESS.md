@@ -32,3 +32,5 @@ W15B: opt-in local calendar demo route at /_preview/calendar?date=YYYY-MM-DD, wi
 W16: the isolated browser build now includes a fixed-input technical diagnostic importing the original B91 Diego match engine and Poisson simulation core unchanged (six source blobs verified against the release). It is not the full four-engine pipeline; real-data adapters, calibration, storage and runtime parity remain unverified. No credentials or external calls.
 
 W16B adds a test-only composition of unmodified original SmartBet statistical methods and Meta aggregation with the existing Diego/Poisson diagnostic. SmartBet and Meta are not yet browser-integrated; full source provenance, runtime parity and real authenticated inputs remain open.
+
+W17: Historical original pure library reused; Intermarket B91 source snapshots in lib/web_preview/native_research with provenance manifest. Both technical checks use fixed fictional inputs only. No raw datasets or mobile archive transferred. For local isolated packaging use the current workflow allowlist (W16 and W17 pure sources), not the older W14 list.

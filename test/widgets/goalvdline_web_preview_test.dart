@@ -5,8 +5,24 @@ import 'package:smartbet_ai_new/web_preview/preview_research.dart';
 import 'package:smartbet_ai_new/web_preview/preview_engines.dart';
 import 'package:smartbet_ai_new/web_preview/preview_archive.dart';
 import 'package:smartbet_ai_new/web_preview/native_core_diagnostic.dart';
+import 'package:smartbet_ai_new/web_preview/native_quote_diagnostic.dart';
 
 void main(){
+  test('W17 original Historical and Intermarket fixed synthetic diagnostics',(){
+    final h=runHistoricalDiagnostic();
+    expect(h.sampleSize,120);
+    expect(h.days,40);
+    expect(h.frequency,isNotNull);
+    expect(h.candidate!.fold<double>(0,(a,b)=>a+b),closeTo(1,1e-10));
+    final i=runIntermarketDiagnostic();
+    expect(i.base.coherent,isTrue);
+    expect(i.expanded.unavailable,isNull);
+    expect(i.expanded.inputs,8);
+    expect(i.base.ranges['0-0']!.lower,closeTo(.2,1e-8));
+    expect(i.summary.direct.length,8);
+    expect(i.summary.cross.isNotEmpty,isTrue);
+  });
+
   test('W16 native mathematical cores on fixed fictional inputs',(){
     final a=runNativeCoreDiagnostic();
     final b=runNativeCoreDiagnostic();
