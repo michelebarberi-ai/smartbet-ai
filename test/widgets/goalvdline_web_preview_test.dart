@@ -8,6 +8,65 @@ import 'package:smartbet_ai_new/web_preview/native_core_diagnostic.dart';
 import 'package:smartbet_ai_new/web_preview/native_quote_diagnostic.dart';
 
 void main(){
+  // W21: traverse the actual shell at three viewport classes, not just
+  // isolated widgets. Every unavailable service must stay unavailable.
+  for(final size in [const Size(390,844),const Size(768,1024),const Size(1280,900)]){
+    testWidgets('W21 complete module catalog at ${size.width}x${size.height}',(tester)async{
+      tester.view.physicalSize=size;
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const GoalVdLineWebPreview());
+      Future<void> tapVisible(Finder f)async{
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(),isNull);
+      }
+      Future<void> navigate(String name)async{
+        if(size.width>=900){
+          await tapVisible(find.descendant(of:find.byType(NavigationRail),matching:find.text(name)));
+        }else{
+          await tapVisible(find.byType(DrawerButton));
+          await tapVisible(find.descendant(of:find.byType(Drawer),matching:find.text(name)));
+        }
+      }
+      await navigate('Sezioni app');
+      for(final name in ['Crea Schedina','Combinazioni AI','X Premium','Analisi Live AI',
+        'Risultati del Giorno','Possibili Marcatori','Analisi Partite','Le mie schedine',
+        'Quote Lab Historical','Quote Lab Intermarket']){
+        await tapVisible(find.text(name));
+        if(name=='Analisi Partite'){
+          expect(find.byKey(const Key('web-detail-fixture')),findsOneWidget);
+        }else if(name=='Le mie schedine'){
+          expect(find.byKey(const Key('demo-list-create')),findsOneWidget);
+        }else if(name=='Quote Lab Historical'){
+          expect(find.text('Apri studio dimostrativo'),findsOneWidget);
+        }else if(name=='Quote Lab Intermarket'){
+          expect(find.text('Apri confronto Intermarket'),findsOneWidget);
+        }else{
+          expect(find.text('Servizio non attivo'),findsOneWidget);
+        }
+        await tapVisible(find.text('Torna alle sezioni'));
+      }
+      await navigate('Quote Lab');
+      expect(find.text('Confronto indipendente 1X2'),findsOneWidget);
+      await tapVisible(find.byKey(const Key('lab-intermarket')));
+      expect(find.text('Tabella delle frequenze congiunte'),findsOneWidget);
+      await navigate('Motori AI');
+      expect(find.text('Integrazione reale non attiva'),findsOneWidget);
+      await navigate('Storico');
+      expect(find.text('Sincronizzazione reale disattivata'),findsOneWidget);
+      await navigate('Impostazioni');
+      expect(find.text('Area amministratore — non attiva'),findsOneWidget);
+      expect(find.text('Stato del progetto — W21'),findsOneWidget);
+      await navigate('Calendario');
+      await navigate('Dashboard');
+      expect(find.byKey(const Key('web-all-modules')),findsOneWidget);
+      expect(tester.takeException(),isNull);
+    });
+  }
+
   testWidgets('W18 lab selection carries to the other independent lab',(tester)async{
     tester.view.physicalSize=const Size(1280,900);
     tester.view.devicePixelRatio=1;
@@ -110,7 +169,7 @@ void main(){
       await tester.tap(settings);
       await tester.pumpAndSettle();
       expect(find.text('Area amministratore — non attiva'),findsOneWidget);
-      expect(find.text('Stato del progetto — W14'),findsOneWidget);
+      expect(find.text('Stato del progetto — W21'),findsOneWidget);
       expect(tester.takeException(),isNull);
     });
   }

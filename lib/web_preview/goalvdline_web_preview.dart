@@ -213,7 +213,7 @@ class _PreviewShellState extends State<_PreviewShell>{
     const SizedBox(height:12),
     _info('Sincronizzazione app e sito','Disattivata. Il confronto degli archivi in Storico usa esclusivamente dati inventati.',Icons.sync_disabled),
     const SizedBox(height:12),
-    _info('Stato del progetto — W14',
+    _info('Stato del progetto — W21',
       'Anteprima locale dimostrativa, non un sito operativo. Nuclei matematici e laboratori originali disponibili per verifiche offline; feed reali, motori completi, account, salvataggio permanente, HTTPS e secondo fattore non integrati. Nessun servizio pubblico attivo.',
       Icons.fact_check_outlined),
   ]);

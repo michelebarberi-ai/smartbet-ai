@@ -1,4 +1,4 @@
-# GoalVdLine Web — W14 readiness
+# GoalVdLine Web — W21 offline acceptance
 This is a private local synthetic prototype, not a working public site. B91 iOS stays on release/b91-testflight (dfd9c35971f48036ed1b4ff317be47678ea170b0 as checked before W14).
 
 ## What is implemented
@@ -40,3 +40,5 @@ W18: shared synthetic fixture identity across Historical and Intermarket, sectio
 W19: optional local-only MFA diagnostic uses original B91 staging core. To run locally with developer-generated unique test credentials only, set PREVIEW_OWNER_MFA=true, PREVIEW_OWNER_PASSWORD_SCRYPT and PREVIEW_OWNER_TOTP_SECRET_BASE32 through the local environment, unset PREVIEW_ADMIN_PASSWORD. No real owner account or email, no browser enrollment UI, no privileged data. Disable for ordinary viewing. Never expose/tunnel this HTTP listener. Production identity still requires HTTPS, persistence, verified enrollment and explicit server-side authorization. No schema migration performed.
 
 W20: local file-store experiment in web_preview_host/synthetic_archive_store.js persists only synthetic records in a disposable private directory. No HTTP endpoint or UI connection; no database or real user archives. Version checks and undo are tested locally by CI. Single-filesystem lock only, stale lock recovery manual after verifying no writer; re-read state on uncertain write. Production requires authenticated account ownership, durable transactional database, encryption and backup/recovery procedures, real schema mapping and authorized migration.
+
+W21: cumulative widget navigation across three viewport classes, including all ten catalog routes and disabled service gates. CI pending; actual browsers and physical devices not tested. W21 green will complete the offline milestone only. No real-data transport, complete four-engine browser pipeline, live services, production authentication, durable user archive UI or cross-device synchronization. No public hosting or deployment authorized. Next phase requires explicit decisions and verified data rights, capacity, security and cost ceiling.
