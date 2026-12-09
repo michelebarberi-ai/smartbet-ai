@@ -59,6 +59,55 @@ const demoIncomingArchive=[
   DemoArchiveRecord('demo-note-c','Appunto dimostrativo C',1),
   DemoArchiveRecord('demo-note-deleted','Appunto rimosso',1),
 ];
+/// W13: compare-and-swap exercise in memory. An account label is not
+/// authentication. The fixed synthetic namespace must match before comparison.
+class DemoSyncPlan {
+  final DemoSyncSandbox _owner;
+  final int generation;
+  final DemoArchiveMerge merge;
+  bool _used=false;
+  DemoSyncPlan._(this._owner,this.generation,this.merge);
+}
+class DemoSyncSandbox {
+  final String account;
+  List<DemoArchiveRecord> _records;
+  List<DemoArchiveRecord>? _backup;
+  int _generation=0;
+  DemoSyncSandbox({this.account='demo-account-a',
+    List<DemoArchiveRecord> initial=demoLocalArchive}):
+      _records=previewMerge(initial,const []).records{
+    if(!const ['demo-account-a','demo-account-b'].contains(account))
+      throw const FormatException('Solo account dimostrativi');
+  }
+  int get generation=>_generation;
+  List<DemoArchiveRecord> get records=>List.unmodifiable(_records);
+  bool get canRollback=>_backup!=null;
+  DemoSyncPlan plan({required String incomingAccount,
+    required List<DemoArchiveRecord> incoming,required bool consent}){
+    if(!consent||incomingAccount!=account)
+      throw StateError('Consenso o ambito archivio non valido');
+    return DemoSyncPlan._(this,_generation,previewMerge(_records,incoming));
+  }
+  /// Apply new IDs only. Existing content and tombstones remain untouched.
+  bool apply(DemoSyncPlan plan,{required bool confirmed}){
+    if(!confirmed||!identical(plan._owner,this)||plan._used||
+      plan.generation!=_generation)return false;
+    plan._used=true;
+    if(plan.merge.added==0)return true;
+    _backup=_records;
+    _records=plan.merge.records;
+    _generation++;
+    return true;
+  }
+  /// Only the latest local application can be undone. Invalidate old plans.
+  bool rollback({required bool confirmed}){
+    if(!confirmed||_backup==null)return false;
+    _records=_backup!;
+    _backup=null;
+    _generation++;
+    return true;
+  }
+}
 class PreviewArchive extends StatefulWidget{
   const PreviewArchive({super.key});
   @override
@@ -66,6 +115,10 @@ class PreviewArchive extends StatefulWidget{
 }
 class _PreviewArchiveState extends State<PreviewArchive>{
   DemoArchiveMerge? _result;
+  DemoSyncSandbox _sandbox=DemoSyncSandbox();
+  DemoSyncPlan? _plan;
+  bool _consent=false;
+  String? _notice;
   @override
   Widget build(BuildContext context){
     final result=_result;
@@ -78,7 +131,8 @@ class _PreviewArchiveState extends State<PreviewArchive>{
         subtitle:Text('Richiede accesso autenticato, consenso esplicito, isolamento per account e backup.'))),
       const SizedBox(height:12),
       FilledButton.icon(key:const Key('demo-sync-run'),onPressed:()=>setState((){
-        _result=previewMerge(demoLocalArchive,demoIncomingArchive);
+        _consent=false;_plan=null;_notice=null;
+        _result=previewMerge(_sandbox.records,demoIncomingArchive);
       }),icon:const Icon(Icons.sync),label:const Text('Simula confronto archivi')),
       if(result!=null)...[
         const SizedBox(height:12),
@@ -97,7 +151,36 @@ class _PreviewArchiveState extends State<PreviewArchive>{
               'In arrivo: ${conflict.incoming.title}\n'
               'Conflitto non risolto: conserva la versione locale.'))),
         const SizedBox(height:12),
-        OutlinedButton(onPressed:()=>setState(()=>_result=null),child:const Text('Azzera simulazione')),
+        CheckboxListTile(key:const Key('demo-sync-consent'),contentPadding:EdgeInsets.zero,
+          title:const Text('Acconsento alla prova di importazione dei soli record inventati'),
+          value:_consent,onChanged:(value)=>setState((){
+            _consent=value??false;
+            _plan=_consent?_sandbox.plan(incomingAccount:'demo-account-a',
+              incoming:demoIncomingArchive,consent:true):null;
+            _notice=null;
+          })),
+        Wrap(spacing:8,runSpacing:8,children:[
+          FilledButton(key:const Key('demo-sync-apply'),
+            onPressed:_plan==null?null:()=>setState((){
+              final ok=_sandbox.apply(_plan!,confirmed:_consent);
+              _plan=null;_consent=false;
+              _notice=ok?'Importazione demo completata. Conflitti conservati.':'Piano non più valido.';
+              _result=previewMerge(_sandbox.records,demoIncomingArchive);
+            }),child:const Text('Importa solo nuovi record demo')),
+          OutlinedButton(key:const Key('demo-sync-rollback'),
+            onPressed:!_sandbox.canRollback?null:()=>setState((){
+              _sandbox.rollback(confirmed:true);
+              _plan=null;_consent=false;
+              _notice='Archivio demo precedente ripristinato.';
+              _result=previewMerge(_sandbox.records,demoIncomingArchive);
+            }),child:const Text('Annulla ultima importazione demo')),
+        ]),
+        Text('Record in memoria: ${_sandbox.records.length}'),
+        if(_notice!=null)Text(_notice!),
+        const SizedBox(height:8),
+        OutlinedButton(onPressed:()=>setState((){
+          _sandbox=DemoSyncSandbox();_result=null;_plan=null;_consent=false;_notice=null;
+        }),child:const Text('Azzera simulazione')),
       ],
     ]);
   }

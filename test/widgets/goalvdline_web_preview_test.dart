@@ -6,6 +6,60 @@ import 'package:smartbet_ai_new/web_preview/preview_engines.dart';
 import 'package:smartbet_ai_new/web_preview/preview_archive.dart';
 
 void main(){
+  test('W13 scoped consent, stale plan rejection and rollback',(){
+    final sandbox=DemoSyncSandbox();
+    expect(()=>sandbox.plan(incomingAccount:'demo-account-b',
+      incoming:demoIncomingArchive,consent:true),throwsStateError);
+    expect(()=>sandbox.plan(incomingAccount:sandbox.account,
+      incoming:demoIncomingArchive,consent:false),throwsStateError);
+    DemoSyncPlan plan()=>sandbox.plan(incomingAccount:sandbox.account,
+      incoming:demoIncomingArchive,consent:true);
+    final first=plan(),stale=plan();
+    expect(DemoSyncSandbox().apply(first,confirmed:true),isFalse);
+    expect(sandbox.apply(first,confirmed:false),isFalse);
+    expect(sandbox.records.length,3);
+    expect(sandbox.apply(first,confirmed:true),isTrue);
+    expect(sandbox.records.length,4);
+    expect(sandbox.records.firstWhere((r)=>r.id=='demo-note-deleted').deleted,isTrue);
+    expect(sandbox.apply(stale,confirmed:true),isFalse);
+    expect(sandbox.apply(first,confirmed:true),isFalse);
+    final after=plan();
+    expect(sandbox.rollback(confirmed:false),isFalse);
+    expect(sandbox.rollback(confirmed:true),isTrue);
+    expect(sandbox.records.length,3);
+    expect(sandbox.apply(after,confirmed:true),isFalse);
+    expect(sandbox.rollback(confirmed:true),isFalse);
+    expect(()=>sandbox.plan(incomingAccount:sandbox.account,
+      incoming:[demoIncomingArchive.first,demoIncomingArchive.first],consent:true),throwsFormatException);
+    expect(sandbox.records.length,3);
+  });
+  testWidgets('W13 explicit import and undo',(tester)async{
+    tester.view.physicalSize=const Size(1280,1000);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home:Scaffold(body:SingleChildScrollView(child:PreviewArchive()))));
+    await tester.tap(find.byKey(const Key('demo-sync-run')));
+    await tester.pumpAndSettle();
+    final apply=find.byKey(const Key('demo-sync-apply'));
+    expect(tester.widget<FilledButton>(apply).onPressed,isNull);
+    final consent=find.byKey(const Key('demo-sync-consent'));
+    await tester.ensureVisible(consent);
+    await tester.tap(consent);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(apply);
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    expect(find.text('Record in memoria: 4'),findsOneWidget);
+    final undo=find.byKey(const Key('demo-sync-rollback'));
+    await tester.ensureVisible(undo);
+    await tester.tap(undo);
+    await tester.pumpAndSettle();
+    expect(find.text('Record in memoria: 3'),findsOneWidget);
+    expect(find.text('Archivio demo precedente ripristinato.'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('W11 selected fixture routes to engines and labs',(tester)async{
     tester.view.physicalSize=const Size(1280,900);
     tester.view.devicePixelRatio=1;
