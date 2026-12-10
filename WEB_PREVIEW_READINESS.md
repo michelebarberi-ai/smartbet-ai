@@ -70,3 +70,5 @@ W29A: W28 offline acceptance passed. Document direct dashboard quota policy and 
 W29B: disabled, unregistered protected calendar adapter candidate with explicit server dependency contracts; only synthetic tests. Real authorization, rights, transport, shared atomic broker, cache, deployment and device validation remain unimplemented/unverified. CI pending.
 
 W29C: PostgreSQL candidate reservation transaction and disposable CI race test; no actual database migration or consumer coverage. Default deny. Pending CI; reconciliation, cache/dispatch, real authorization and accounting across the unchanged iOS/proxy remain open.
+
+W29C1: fix PL/pgSQL CASE syntax after failed run 48537865012; all earlier stages passed, release compile and smoke were skipped. Exact rerun required.

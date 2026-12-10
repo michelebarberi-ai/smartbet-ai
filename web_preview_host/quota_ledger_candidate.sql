@@ -66,7 +66,7 @@ BEGIN
     count(*) FILTER (WHERE id>c.observed_through)
     INTO total_n,client_n,minute_n,web_minute_n,unobserved_n
     FROM web_quota_candidate.attempt WHERE reserved_at >= start_utc;
-  IF total_n>=6000 OR client_n>=CASE WHEN p_client='web' THEN 1500 ELSE 4500 END OR
+  IF total_n>=6000 OR client_n>=(CASE WHEN p_client='web' THEN 1500 ELSE 4500 END) OR
      c.daily_remaining-unobserved_n<=1500 OR
      minute_n>=least(240,c.minute_limit) OR
      c.minute_remaining-unobserved_n<=0 OR
