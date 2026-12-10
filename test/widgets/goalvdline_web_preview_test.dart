@@ -1,3 +1,4 @@
+import 'package:smartbet_ai_new/web_preview/synthetic_exchange_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartbet_ai_new/web_preview/goalvdline_web_preview.dart';
@@ -596,4 +597,32 @@ void main(){
     expect(find.text('Calendario partite'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
+
+  test('W24C fixed protocol example is coherent and non-live',(){
+    final packet=loadSyntheticExchangeExample();
+    expect(packet.fixtureId,900000001);
+    expect(packet.values['meta']!['1'],closeTo(.44375,1e-10));
+    expect(packet.allowedForLiveSelection,isFalse);
+  });
+  for(final size in [const Size(390,844),const Size(768,1024),const Size(1280,900)]){
+    testWidgets('W24C protocol panel at ${size.width}',(tester)async{
+      tester.view.physicalSize=size;
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const MaterialApp(home:Scaffold(body:
+        SingleChildScrollView(child:SyntheticExchangePanel()))));
+      expect(find.byKey(const Key('synthetic-exchange-meta')),findsNothing);
+      await tester.tap(find.byKey(const Key('synthetic-exchange-load')));
+      await tester.pumpAndSettle();
+      expect(find.text('12 mercati · schema verificato · solo test'),findsOneWidget);
+      expect(find.text('Meta · 44.4%'),findsOneWidget);
+      await tester.tap(find.byKey(const Key('synthetic-exchange-market')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('GOAL').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Meta · 54.4%'),findsOneWidget);
+      expect(tester.takeException(),isNull);
+    });
+  }
 }

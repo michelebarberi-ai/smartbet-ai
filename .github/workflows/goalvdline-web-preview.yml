@@ -42,7 +42,7 @@ jobs:
           cp lib/ai/goalvdline_match_engine.dart "$PREVIEW_DIR/lib/ai/"
           cp lib/models/goalvdline_match_engine_models.dart lib/models/analysis_result.dart "$PREVIEW_DIR/lib/models/"
           cp lib/services/smartbet_match_simulation_service.dart lib/services/smartbet_market_probability_service.dart lib/services/goalvdline_team_goal_probability.dart "$PREVIEW_DIR/lib/services/"
-          cp lib/web_preview/native_quote_diagnostic.dart lib/web_preview/synthetic_engine_exchange.dart "$PREVIEW_DIR/lib/web_preview/"
+          cp lib/web_preview/native_quote_diagnostic.dart lib/web_preview/synthetic_engine_exchange.dart lib/web_preview/synthetic_exchange_panel.dart "$PREVIEW_DIR/lib/web_preview/"
           cp -R lib/web_preview/native_research "$PREVIEW_DIR/lib/web_preview/"
           cp lib/services/goalvdline_quote_lab.dart "$PREVIEW_DIR/lib/services/"
           cp -R web "$PREVIEW_DIR/web"

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'preview_research.dart';
 import 'native_core_diagnostic.dart';
 import 'synthetic_engine_exchange.dart';
+import 'synthetic_exchange_panel.dart';
 
 /// Synthetic display only; no actual models, no real forecasts.
 class PreviewEngineRow {
@@ -142,6 +143,7 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
         subtitle:Text('Contratto demo: identificativo partita, mercato, fonte e valori mancanti. Nessun accesso allo storico del telefono, rete o credenziali.'))),
       const SizedBox(height:8),
       const Text('Formato tecnico offline: ${SyntheticEngineExchange.schema} · Nessun collegamento attivo.'),
+      const SyntheticExchangePanel(),
       const Text('Quote Lab resta uno studio indipendente: non partecipa al confronto o all’aggregazione dei motori.'),
       const SizedBox(height:12),
       Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
