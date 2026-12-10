@@ -68,3 +68,5 @@ W28 candidate: cumulative CI adds Chrome widget-runtime acceptance and compiled 
 W29A: W28 offline acceptance passed. Document direct dashboard quota policy and add pure server-side provider header/admission contract tested with invented values. No runtime use, real observation, shared ledger or atomic reservation; actual rights, authorization, hosting and all-consumer accounting remain mandatory. CI pending.
 
 W29B: disabled, unregistered protected calendar adapter candidate with explicit server dependency contracts; only synthetic tests. Real authorization, rights, transport, shared atomic broker, cache, deployment and device validation remain unimplemented/unverified. CI pending.
+
+W29C: PostgreSQL candidate reservation transaction and disposable CI race test; no actual database migration or consumer coverage. Default deny. Pending CI; reconciliation, cache/dispatch, real authorization and accounting across the unchanged iOS/proxy remain open.
