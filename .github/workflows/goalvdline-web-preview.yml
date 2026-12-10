@@ -34,6 +34,8 @@ jobs:
         run: node --test web_preview_host/preview_server.test.js
       - name: Test synthetic quota and shared cache
         run: node --test web_preview_host/quota_sandbox.test.js
+      - name: W29 provider quota contract (no network)
+        run: node --test web_preview_host/provider_quota_contract.test.js
       - name: Package minimal isolated project (no mobile assets or configuration)
         run: |
           PREVIEW_DIR="$RUNNER_TEMP/goalvdline-isolated"

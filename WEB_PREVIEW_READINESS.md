@@ -64,3 +64,5 @@ W26A: six unavailable sections retain originating route and fictional calendar i
 W27: isolated test-only MFA/archive composition checks two fictional namespaces, token scope, consent, confirmation, stale generation, revocation, expiry and rollback. No new runtime route, identity or real sync; precheck only, not atomic session-bound authorization. CI pending; no deployment or costs.
 
 W28 candidate: cumulative CI adds Chrome widget-runtime acceptance and compiled bundle default-deny POST checks, updates project status and blockers. CI pending. Still not a production or private online site; no real data, actual full engine orchestration, secure hosting, real accounts, sync or persistent personal storage. Chrome test runtime is distinct from release-in-browser and physical-device tests.
+
+W29A: W28 offline acceptance passed. Document direct dashboard quota policy and add pure server-side provider header/admission contract tested with invented values. No runtime use, real observation, shared ledger or atomic reservation; actual rights, authorization, hosting and all-consumer accounting remain mandatory. CI pending.
