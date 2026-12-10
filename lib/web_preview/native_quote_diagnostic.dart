@@ -4,10 +4,10 @@ import 'native_research/goalvdline_intermarket_constraints.dart';
 import 'native_research/goalvdline_intermarket_summary.dart';
 
 /// Fixed fictional inputs. Never connects to a provider, archive or AI engine.
-QuoteLabEstimate runHistoricalDiagnostic(){
+QuoteLabEstimate runHistoricalDiagnostic({bool insufficient=false}){
   const odds=QuoteLabOdds(2.10,3.30,3.60);
   final start=DateTime.utc(2025,1,1,12);
-  final history=List.generate(120,(i){
+  final history=List.generate(insufficient?60:120,(i){
     final kickoff=start.add(Duration(days:i~/3));
     return QuoteLabSample(id:'demo-history-$i',bookmaker:'Fonte demo',phase:'prematch',
       kickoff:kickoff,quotedAt:kickoff.subtract(const Duration(hours:1)),
@@ -22,13 +22,13 @@ class NativeIntermarketDiagnostic{
   final IntermarketSummary summary;
   const NativeIntermarketDiagnostic(this.base,this.expanded,this.summary);
 }
-NativeIntermarketDiagnostic runIntermarketDiagnostic(){
+NativeIntermarketDiagnostic runIntermarketDiagnostic({bool incompatible=false}){
   // Coherent abstract event frequencies converted to fictional complementary prices.
   IntermarketPair pair(double p)=>IntermarketPair(1/p,1/(1-p));
   final snapshot=IntermarketSnapshot(fixtureId:900000001,bookmakerId:900000001,
     bookmaker:'Fonte demo',updatedAt:DateTime.utc(2025,1,1,10),
     pairs:{
-      IntermarketMarket.bothScore:pair(.4),
+      IntermarketMarket.bothScore:pair(incompatible ? .8 : .4),
       IntermarketMarket.over15:pair(.6),
       IntermarketMarket.homeScores:pair(.65),
       IntermarketMarket.awayScores:pair(.55),

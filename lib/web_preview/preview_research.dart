@@ -231,22 +231,30 @@ class _NativeResearchCheck extends StatefulWidget {
 }
 class _NativeResearchCheckState extends State<_NativeResearchCheck>{
   String? _result;
+  bool _negativeCase=false;
   @override
   Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(12),
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('Codice originale B91 · verifica offline'),
+      const Text('Input fissi inventati, indipendenti dalla partita selezionata e dai motori AI.'),
+      CheckboxListTile(contentPadding:EdgeInsets.zero,
+        key:ValueKey(widget.intermarket?'intermarket-negative-case':'historical-negative-case'),
+        title:Text(widget.intermarket?'Simula quote incompatibili':'Simula campione insufficiente'),
+        value:_negativeCase,onChanged:(value)=>setState((){_negativeCase=value??false;_result=null;})),
       OutlinedButton(key:ValueKey(widget.intermarket?'native-intermarket-check':'native-historical-check'),
         onPressed:(){
           String message;
           try{
             if(widget.intermarket){
-              final r=runIntermarketDiagnostic();
+              final r=runIntermarketDiagnostic(incompatible:_negativeCase);
               message=r.base.coherent&&r.expanded.unavailable==null
                 ?'Vincoli demo elaborati: ${r.expanded.inputs}. Nessuna stima reale.'
                 :'Vincoli demo non coerenti.';
             }else{
-              final r=runHistoricalDiagnostic();
-              message='Campione inventato: ${r.sampleSize} osservazioni · ${r.days} giorni.';
+              final r=runHistoricalDiagnostic(insufficient:_negativeCase);
+              message=r.candidate==null
+                ?'Campione demo insufficiente: ${r.sampleSize} osservazioni · nessuna stima.'
+                :'Campione inventato: ${r.sampleSize} osservazioni · ${r.days} giorni.';
             }
           }catch(_){message='Verifica tecnica non riuscita.';}
           setState(()=>_result=message);

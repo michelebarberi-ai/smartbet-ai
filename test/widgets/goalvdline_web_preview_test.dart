@@ -625,4 +625,48 @@ void main(){
       expect(tester.takeException(),isNull);
     });
   }
+
+  test('W25 independent negative cases fail closed without contaminating either lab',(){
+    final insufficient=runHistoricalDiagnostic(insufficient:true);
+    expect(insufficient.sampleSize,60);
+    expect(insufficient.days,20);
+    expect(insufficient.frequency,isNull);
+    expect(insufficient.candidate,isNull);
+    final incompatible=runIntermarketDiagnostic(incompatible:true);
+    expect(incompatible.base.coherent,isFalse);
+    expect(incompatible.base.ranges,isEmpty);
+    expect(incompatible.summary.cross,isEmpty);
+    expect(runHistoricalDiagnostic().candidate,isNotNull);
+    expect(runIntermarketDiagnostic().base.coherent,isTrue);
+  });
+  for(final size in [const Size(390,844),const Size(768,1024),const Size(1280,900)]){
+    testWidgets('W25 independent lab guards at ${size.width}',(tester)async{
+      tester.view.physicalSize=size;
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const GoalVdLineWebPreview());
+      Future<void> tapVisible(Finder f)async{
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+      if(size.width>=900){
+        await tapVisible(find.descendant(of:find.byType(NavigationRail),matching:find.text('Quote Lab')));
+      }else{
+        await tapVisible(find.byType(DrawerButton));
+        await tapVisible(find.descendant(of:find.byType(Drawer),matching:find.text('Quote Lab')));
+      }
+      await tapVisible(find.byKey(const Key('historical-negative-case')));
+      await tapVisible(find.byKey(const Key('native-historical-check')));
+      expect(find.text('Campione demo insufficiente: 60 osservazioni · nessuna stima.'),findsOneWidget);
+      await tapVisible(find.byKey(const Key('lab-intermarket')));
+      await tapVisible(find.byKey(const Key('native-intermarket-check')));
+      expect(find.text('Vincoli demo elaborati: 8. Nessuna stima reale.'),findsOneWidget);
+      await tapVisible(find.byKey(const Key('intermarket-negative-case')));
+      await tapVisible(find.byKey(const Key('native-intermarket-check')));
+      expect(find.text('Vincoli demo non coerenti.'),findsOneWidget);
+      expect(tester.takeException(),isNull);
+    });
+  }
 }
