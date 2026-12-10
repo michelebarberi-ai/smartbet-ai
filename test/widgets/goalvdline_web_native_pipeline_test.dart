@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:smartbet_ai_new/web_preview/synthetic_engine_exchange.dart';
 import '../support/web_synthetic_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartbet_ai_new/ai/statistics_engine.dart';
@@ -96,5 +98,42 @@ void main(){
       }
     }
     expect(()=>runSyntheticPipeline(reverse:false,asOf:DateTime.utc(2030,1,2)),throwsArgumentError);
+  });
+
+  test('W24B serialize original synthetic pipeline and reject invalid exchanges',(){
+    final at=DateTime.utc(2030,1,1);
+    final native=runSyntheticPipeline(reverse:false,asOf:at);
+    Map<String,dynamic> envelope()=> {
+      'schema':SyntheticEngineExchange.schema,'source':'synthetic-only',
+      'fixtureId':native.fixtureId,'asOf':at.toIso8601String(),
+      'simulatorInputSource':'diego','allowedForLiveSelection':false,
+      'evidenceQualified':false,
+      'values':<String,Map<String,double>>{
+        'smartBet':{for(final m in SyntheticEngineExchange.markets)m:native.smartBet[m]!},
+        'diego':{for(final m in SyntheticEngineExchange.markets)m:native.diego[m]!},
+        'simulator':{for(final m in SyntheticEngineExchange.markets)m:native.simulator[m]!},
+        'meta':{for(final f in native.meta.forecasts)f.market:f.probability},
+      },
+    };
+    SyntheticEngineExchange read(Map<String,dynamic> data)=>SyntheticEngineExchange.decode(
+      jsonEncode(data),expectedFixtureId:native.fixtureId,expectedAsOf:at);
+    final packet=read(envelope());
+    expect(packet.fixtureId,native.fixtureId);
+    expect(packet.values['meta']!['1'],native.meta.forecasts.firstWhere((f)=>f.market=='1').probability);
+    expect(packet.allowedForLiveSelection,isFalse);
+    expect(packet.evidenceQualified,isFalse);
+    expect(()=>packet.values['meta']!['1']=0,throwsUnsupportedError);
+    for(final field in ['source','schema','simulatorInputSource','fixtureId','asOf']){
+      final broken=envelope()..[field]='bad';
+      expect(()=>read(broken),throwsFormatException);
+    }
+    expect(()=>read(envelope()..['allowedForLiveSelection']=true),throwsFormatException);
+    expect(()=>read(envelope()..['evidenceQualified']=true),throwsFormatException);
+    final broken=envelope();
+    (broken['values'] as Map<String,Map<String,double>>)['meta']!['1']=1;
+    expect(()=>read(broken),throwsFormatException);
+    final missing=envelope();
+    (missing['values'] as Map<String,Map<String,double>>)['diego']!.remove('X');
+    expect(()=>read(missing),throwsFormatException);
   });
 }
