@@ -30,6 +30,8 @@ jobs:
         run: flutter test --no-pub test/widgets/goalvdline_web_native_pipeline_test.dart
       - name: Test local access gate
         run: node --test web_preview_host/preview_server.test.js
+      - name: Test synthetic quota and shared cache
+        run: node --test web_preview_host/quota_sandbox.test.js
       - name: Package minimal isolated project (no mobile assets or configuration)
         run: |
           PREVIEW_DIR="$RUNNER_TEMP/goalvdline-isolated"
