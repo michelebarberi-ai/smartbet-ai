@@ -231,7 +231,9 @@ class _NativeResearchCheck extends StatefulWidget {
 }
 class _NativeResearchCheckState extends State<_NativeResearchCheck>{
   String? _result;
+  List<String> _details=const [];
   bool _negativeCase=false;
+  String _pct(double p)=>'${(p*100).toStringAsFixed(1)}%';
   @override
   Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(12),
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -240,25 +242,54 @@ class _NativeResearchCheckState extends State<_NativeResearchCheck>{
       CheckboxListTile(contentPadding:EdgeInsets.zero,
         key:ValueKey(widget.intermarket?'intermarket-negative-case':'historical-negative-case'),
         title:Text(widget.intermarket?'Simula quote incompatibili':'Simula campione insufficiente'),
-        value:_negativeCase,onChanged:(value)=>setState((){_negativeCase=value??false;_result=null;})),
+        value:_negativeCase,onChanged:(value)=>setState((){_negativeCase=value??false;_result=null;_details=const [];})),
       OutlinedButton(key:ValueKey(widget.intermarket?'native-intermarket-check':'native-historical-check'),
         onPressed:(){
           String message;
+          final details=<String>[];
           try{
             if(widget.intermarket){
               final r=runIntermarketDiagnostic(incompatible:_negativeCase);
               message=r.base.coherent&&r.expanded.unavailable==null
                 ?'Vincoli demo elaborati: ${r.expanded.inputs}. Nessuna stima reale.'
                 :'Vincoli demo non coerenti.';
+              if(r.base.coherent&&r.expanded.unavailable==null){
+                for(final entry in r.summary.direct.entries){
+                  details.add('Quota normalizzata · ${entry.key}: ${_pct(entry.value)}');
+                }
+                for(final entry in r.base.ranges.entries){
+                  final lower=_pct(entry.value.lower),upper=_pct(entry.value.upper);
+                  details.add('Vincolo · ${entry.key}: $lower – $upper');
+                }
+              }
             }else{
               final r=runHistoricalDiagnostic(insufficient:_negativeCase);
               message=r.candidate==null
                 ?'Campione demo insufficiente: ${r.sampleSize} osservazioni · nessuna stima.'
                 :'Campione inventato: ${r.sampleSize} osservazioni · ${r.days} giorni.';
+              final frequency=r.frequency,candidate=r.candidate;
+              if(frequency!=null&&candidate!=null){
+                for(var i=0;i<3;i++){
+                  final name=const ['1','X','2'][i];
+                  details.add('$name · Quota normalizzata: ${_pct(r.baseline[i])}');
+                  details.add('$name · Frequenza sintetica: ${_pct(frequency[i])}');
+                  details.add('$name · Stima sperimentale: ${_pct(candidate[i])}');
+                }
+              }
             }
-          }catch(_){message='Verifica tecnica non riuscita.';}
-          setState(()=>_result=message);
+          }catch(_){message='Verifica tecnica non riuscita.';details.clear();}
+          setState((){_result=message;_details=List.unmodifiable(details);});
         },child:const Text('Verifica laboratorio originale')),
       if(_result!=null)Text(_result!),
+      if(_details.isNotEmpty)ExpansionTile(
+        key:ValueKey(widget.intermarket?'native-intermarket-details':'native-historical-details'),
+        tilePadding:EdgeInsets.zero,
+        title:const Text('Dettagli matematici sintetici'),
+        children:[
+          Text(widget.intermarket
+            ?'Intervalli compatibili con le quote inventate, non probabilità calibrate di risultati reali.'
+            :'Frequenze inventate e stime sperimentali: non evidenza storica reale.'),
+          for(final detail in _details)Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Text(detail)),
+        ]),
     ])));
 }

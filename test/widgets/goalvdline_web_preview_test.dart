@@ -657,15 +657,26 @@ void main(){
         await tapVisible(find.byType(DrawerButton));
         await tapVisible(find.descendant(of:find.byType(Drawer),matching:find.text('Quote Lab')));
       }
+      await tapVisible(find.byKey(const Key('native-historical-check')));
+      await tapVisible(find.byKey(const Key('native-historical-details')));
+      expect(find.text('1 · Frequenza sintetica: 33.3%'),findsOneWidget);
+      expect(find.text('X · Frequenza sintetica: 33.3%'),findsOneWidget);
+      expect(find.text('2 · Frequenza sintetica: 33.3%'),findsOneWidget);
       await tapVisible(find.byKey(const Key('historical-negative-case')));
+      expect(find.byKey(const Key('native-historical-details')),findsNothing);
       await tapVisible(find.byKey(const Key('native-historical-check')));
       expect(find.text('Campione demo insufficiente: 60 osservazioni · nessuna stima.'),findsOneWidget);
       await tapVisible(find.byKey(const Key('lab-intermarket')));
       await tapVisible(find.byKey(const Key('native-intermarket-check')));
       expect(find.text('Vincoli demo elaborati: 8. Nessuna stima reale.'),findsOneWidget);
+      await tapVisible(find.byKey(const Key('native-intermarket-details')));
+      expect(find.text('Vincolo · 0-0: 20.0% – 20.0%'),findsOneWidget);
+      expect(find.text('Quota normalizzata · GOAL: 40.0%'),findsOneWidget);
       await tapVisible(find.byKey(const Key('intermarket-negative-case')));
+      expect(find.byKey(const Key('native-intermarket-details')),findsNothing);
       await tapVisible(find.byKey(const Key('native-intermarket-check')));
       expect(find.text('Vincoli demo non coerenti.'),findsOneWidget);
+      expect(find.byKey(const Key('native-intermarket-details')),findsNothing);
       expect(tester.takeException(),isNull);
     });
   }
