@@ -297,3 +297,38 @@ test('W21 reserved preview namespace never serves static lookalikes',async t=>{
     assert.notEqual(await r.text(),'must not serve');
   }
 });
+
+async function quotaCalendarChecks(t){
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'goalvdline-quota-calendar-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const password='local-test-only-not-a-real-password-1234';
+  const start=Date.parse('2026-12-10T12:00:00Z');let now=start;
+  const server=createPreviewServer({root:dir,password,enableDemoCalendar:true,clock:()=>now});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/_preview/calendar?date=';
+  const headers={Authorization:'Basic '+Buffer.from('preview:'+password).toString('base64')};
+  const get=date=>fetch(base+date,{headers});
+  const first=await get('2026-12-10');
+  assert.equal(first.status,200);
+  const data=await first.json();
+  assert.equal(data.source,'synthetic-demo');
+  assert.equal(data.cache,'miss');
+  assert.equal(data.fixtures[0].home,'Squadra demo A');
+  assert.equal((await get('2026-12-10&client=ios')).status,400);
+  assert.equal((await get('2026-12-30')).status,400);
+  now+=5*60000;
+  assert.equal((await (await get('2026-12-10')).json()).cache,'hit');
+  for(let i=11;i<=16;i++)assert.equal((await get('2026-12-'+i)).status,200);
+  const blocked=await get('2026-12-17');
+  assert.equal(blocked.status,503);
+  assert.equal(blocked.headers.get('retry-after'),'60');
+  assert.equal((await (await get('2026-12-10')).json()).cache,'hit');
+  now+=60000;
+  assert.equal((await get('2026-12-17')).status,200);
+  now=start+15*60000;
+  assert.equal((await (await get('2026-12-10')).json()).cache,'miss');
+  now=Date.parse('2026-12-11T00:00:00Z');
+  assert.equal((await get('2026-12-11')).status,503);
+}
+test('W23 protected synthetic quota calendar, bounded misses and stale snapshot',quotaCalendarChecks);

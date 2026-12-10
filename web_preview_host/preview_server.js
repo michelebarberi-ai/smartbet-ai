@@ -5,7 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const {createCalendarCache,syntheticCalendar}=require('./calendar_cache');
+const {createQuotaCalendar}=require('./quota_calendar');
 const {createLocalOwnerMfa,tokenFromCookie,ownerCookie}=require('./owner_mfa_local');
 
 const mime = {
@@ -39,7 +39,7 @@ function createPreviewServer({root,password,adminPassword,ownerMfaConfig,enableD
     return /^[a-f0-9]{64}$/.test(token)?digest(token).toString('hex'):null;
   };
   const cookie=(token,age)=>'preview_admin='+token+'; Path=/_preview/admin; HttpOnly; SameSite=Strict; Max-Age='+age;
-  const readCalendar=enableDemoCalendar===true?createCalendarCache({load:syntheticCalendar,clock}):null;
+  const readCalendar=enableDemoCalendar===true?createQuotaCalendar({clock}):null;
   const base=path.resolve(root);
   let failures=0, windowStart=clock();
   return http.createServer(async(req,res)=>{
