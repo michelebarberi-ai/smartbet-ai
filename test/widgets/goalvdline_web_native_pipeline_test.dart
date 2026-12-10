@@ -1,3 +1,4 @@
+import '../support/web_synthetic_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartbet_ai_new/ai/statistics_engine.dart';
 import 'package:smartbet_ai_new/ai/team_analyzer.dart';
@@ -61,5 +62,39 @@ void main(){
     expect(report.forecasts.fold<double>(0,(sum,f)=>sum+f.probability),closeTo(1,1e-8));
     expect(evaluate(kickoff,smartMarkets).forecasts,isEmpty);
     expect(evaluate(before,{}).forecasts,isEmpty);
+  });
+
+  test('W24A original cores compose on two fictional fixtures and 12 common markets',(){
+    final at=DateTime.utc(2030,1,1);
+    final first=runSyntheticPipeline(reverse:false,asOf:at);
+    final second=runSyntheticPipeline(reverse:true,asOf:at);
+    expect(first.fixtureId,isNot(second.fixtureId));
+    final repeat=runSyntheticPipeline(reverse:false,asOf:at);
+    expect(repeat.smartBet,first.smartBet);
+    expect(repeat.diego,first.diego);
+    expect(repeat.simulator,first.simulator);
+    const markets={'1','X','2','1X','X2','12','OVER 1.5','UNDER 1.5',
+      'OVER 2.5','UNDER 2.5','GOAL','NO GOAL'};
+    for(final result in [first,second]){
+      expect(result.meta.fixtureId,result.fixtureId);
+      expect(result.meta.forecasts.map((f)=>f.market).toSet(),markets);
+      for(final values in [result.smartBet,result.diego,result.simulator]){
+        expect(values.keys,containsAll(markets));
+        expect(values['1']!+values['X']!+values['2']!,closeTo(1,1e-8));
+        for(final pair in [['GOAL','NO GOAL'],['OVER 1.5','UNDER 1.5'],['OVER 2.5','UNDER 2.5']]){
+          expect(values[pair[0]]!+values[pair[1]]!,closeTo(1,1e-8));
+        }
+      }
+      final combined={for(final f in result.meta.forecasts) f.market:f.probability};
+      expect(combined['1']!+combined['X']!+combined['2']!,closeTo(1,1e-8));
+      for(final f in result.meta.forecasts){
+        expect(f.probability,closeTo(result.smartBet[f.market]!*.5+
+          result.diego[f.market]!*.375+result.simulator[f.market]!*.125,1e-8));
+        expect(f.simulatorInputSource,'diego');
+        expect(f.allowedForLiveSelection,isFalse);
+        expect(f.evidenceQualified,isFalse);
+      }
+    }
+    expect(()=>runSyntheticPipeline(reverse:false,asOf:DateTime.utc(2030,1,2)),throwsArgumentError);
   });
 }
