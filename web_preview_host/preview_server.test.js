@@ -332,3 +332,70 @@ async function quotaCalendarChecks(t){
   assert.equal((await get('2026-12-11')).status,503);
 }
 test('W23 protected synthetic quota calendar, bounded misses and stale snapshot',quotaCalendarChecks);
+
+
+test('W27 test-only MFA and scoped archive composition; never grants a production role',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'goalvdline-scoped-auth-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const {createLocalOwnerMfa}=require('./owner_mfa_local');
+  let now=Date.parse('2026-12-10T12:00:00Z');
+  const clock=()=>now;
+  // Published fictional test vectors; not accounts or production secrets.
+  const scopes=['demo-account-a','demo-account-b'];
+  const passwords=['fictional-scope-a-password-only-test','fictional-scope-b-password-only-test'];
+  const secrets=['GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ','JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'];
+  const auths=passwords.map((password,i)=>createLocalOwnerMfa({
+    passwordHash:makeScryptHash(password),totpSecret:secrets[i]},clock));
+  const stores=await Promise.all(scopes.map(account=>createSyntheticArchiveStore({directory:dir,account})));
+  const login=i=>auths[i].authenticate(passwords[i],totpForStep(decodeBase32(secrets[i]),Math.floor(now/30000)));
+  // Composition lives ONLY inside this test. Fixed fixture scope is chosen by
+  // the harness, not a requester; no new route or real account identity.
+  const scoped=(i,token)=>{
+    const verify=()=>{
+      if(!auths[i].verifySession(token))throw Error('DENIED');
+    };
+    return {
+      async read(){verify();return stores[i].read();},
+      async importRows({incomingAccount,rows,expectedGeneration,consent,confirmed}){
+        verify();
+        return stores[i].importRows({incomingAccount,rows,expectedGeneration,consent,confirmed});
+      },
+      async undo({expectedGeneration,confirmed}){
+        verify();return stores[i].rollback({expectedGeneration,confirmed});
+      },
+    };
+  };
+  const rows=[{id:'demo-scope-note',title:'Fictional note',revision:1,deleted:false}];
+  const request={incomingAccount:scopes[0],rows,expectedGeneration:0,consent:true,confirmed:true};
+  await assert.rejects(scoped(0,null).read(),/DENIED/);
+  const a=login(0),b=login(1);
+  assert.equal(a.status,200);assert.equal(b.status,200);
+  assert.notEqual(a.token,b.token);
+  const first=scoped(0,a.token),second=scoped(1,b.token);
+  await assert.rejects(scoped(1,a.token).read(),/DENIED/);
+  await assert.rejects(scoped(0,b.token).importRows(request),/DENIED/);
+  await assert.rejects(first.importRows({...request,incomingAccount:scopes[1]}),/DENIED/);
+  await assert.rejects(first.importRows({...request,consent:false}),/DENIED/);
+  await assert.rejects(first.importRows({...request,confirmed:false}),/DENIED/);
+  assert.equal((await first.read()).generation,0);
+  assert.equal((await first.importRows(request)).generation,1);
+  assert.deepEqual((await second.read()).rows,[]);
+  await assert.rejects(first.importRows(request),/STALE/);
+  auths[0].revoke(a.token);
+  await assert.rejects(first.read(),/DENIED/);
+  await assert.rejects(first.undo({expectedGeneration:1,confirmed:true}),/DENIED/);
+  assert.equal((await stores[0].read()).generation,1);
+  now+=60000;
+  const renewed=login(0);
+  assert.equal(renewed.status,200);
+  const current=scoped(0,renewed.token);
+  assert.equal((await current.read()).rows.length,1);
+  await assert.rejects(current.undo({expectedGeneration:1,confirmed:false}),/DENIED/);
+  assert.equal((await current.undo({expectedGeneration:1,confirmed:true})).generation,2);
+  assert.deepEqual((await current.read()).rows,[]);
+  now+=900000;
+  await assert.rejects(current.importRows({...request,expectedGeneration:2}),/DENIED/);
+  await assert.rejects(second.read(),/DENIED/);
+  assert.equal((await stores[0].read()).generation,2);
+  assert.equal((await stores[1].read()).generation,0);
+});

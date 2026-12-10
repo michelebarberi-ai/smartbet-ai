@@ -60,3 +60,5 @@ W25A: separate synthetic Historical insufficient-sample (60 observations/20 days
 W25B: expandable technical UI shows original Historical baseline/frequency/candidate and Intermarket normalized direct quotes/base bounds on fictional inputs only. No ranking or calibrated prediction. Details withheld on insufficient/incompatible cases, reset on scenario change. Responsive widget tests pending CI; genuine data, production transport and independent real-world validation remain unavailable.
 
 W26A: six unavailable sections retain originating route and fictional calendar identity; Analysis detail may explicitly save a fixed demo reminder into the active in-memory personal list, with duplicate rejection and grouped display. Not a forecast, generated coupon, real selection or persistent archive. CI pending; no operational service activated.
+
+W27: isolated test-only MFA/archive composition checks two fictional namespaces, token scope, consent, confirmation, stale generation, revocation, expiry and rollback. No new runtime route, identity or real sync; precheck only, not atomic session-bound authorization. CI pending; no deployment or costs.

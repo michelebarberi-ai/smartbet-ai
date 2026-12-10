@@ -23,3 +23,6 @@ The two completed offline roadmaps must not be reported as completion of the ope
 
 No new paid services, Render/Neon modifications, iOS changes, provider requests or deployment authorized by W21.
 The local HTTP test protects and checks bytes of the actual compiled bundle; it is not a browser execution test, exhaustive secret scan, penetration test or production security certification.
+
+## W27 operational boundary clarification
+W22–W26 extend offline diagnostics only. W27 test composes the B91 local MFA core with two isolated fictional archive stores, with explicit consent, confirmation, generation checks and rejection after revocation or expiry. This test harness does not implement a production authorization boundary, account enrollment, sync protocol, session-bound transaction or transport. No credentials or real archives may be used. Before real integration choose and verify an HTTPS host, authenticated account ownership and roles, durable shared quota and session state, provider rights, privacy and retention policy, transactional archive schema, and safe recovery. No new resource or spending authorization is implied.
