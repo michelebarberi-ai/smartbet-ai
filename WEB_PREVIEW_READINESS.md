@@ -62,3 +62,5 @@ W25B: expandable technical UI shows original Historical baseline/frequency/candi
 W26A: six unavailable sections retain originating route and fictional calendar identity; Analysis detail may explicitly save a fixed demo reminder into the active in-memory personal list, with duplicate rejection and grouped display. Not a forecast, generated coupon, real selection or persistent archive. CI pending; no operational service activated.
 
 W27: isolated test-only MFA/archive composition checks two fictional namespaces, token scope, consent, confirmation, stale generation, revocation, expiry and rollback. No new runtime route, identity or real sync; precheck only, not atomic session-bound authorization. CI pending; no deployment or costs.
+
+W28 candidate: cumulative CI adds Chrome widget-runtime acceptance and compiled bundle default-deny POST checks, updates project status and blockers. CI pending. Still not a production or private online site; no real data, actual full engine orchestration, secure hosting, real accounts, sync or persistent personal storage. Chrome test runtime is distinct from release-in-browser and physical-device tests.

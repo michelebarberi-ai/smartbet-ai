@@ -60,7 +60,7 @@ void main(){
       expect(find.text('Sincronizzazione reale disattivata'),findsOneWidget);
       await navigate('Impostazioni');
       expect(find.text('Area amministratore — non attiva'),findsOneWidget);
-      expect(find.text('Stato del progetto — W21'),findsOneWidget);
+      expect(find.text('Stato del progetto — W28'),findsOneWidget);
       await navigate('Calendario');
       await navigate('Dashboard');
       expect(find.byKey(const Key('web-all-modules')),findsOneWidget);
@@ -170,7 +170,7 @@ void main(){
       await tester.tap(settings);
       await tester.pumpAndSettle();
       expect(find.text('Area amministratore — non attiva'),findsOneWidget);
-      expect(find.text('Stato del progetto — W21'),findsOneWidget);
+      expect(find.text('Stato del progetto — W28'),findsOneWidget);
       expect(tester.takeException(),isNull);
     });
   }

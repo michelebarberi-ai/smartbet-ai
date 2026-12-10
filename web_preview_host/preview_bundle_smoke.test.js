@@ -34,6 +34,17 @@ test('W21 isolated compiled bundle protected and served byte-for-byte',async t=>
       crypto.createHash('sha256').update(expected).digest('hex'));
     assert.equal((await fetch(uri,{headers,method:'HEAD'})).status,200);
   }
+  // W28 default-deny checks on the actual compiled bundle; no opt-in sandboxes.
+  for(const endpoint of ['/_preview/owner/login','/_preview/admin/login','/_preview/archive/import','/_preview/sync','/_preview/engines']){
+    const r=await fetch(base+endpoint,{method:'POST',headers:{...headers,
+      Origin:base,'Content-Type':'application/json'},body:'{}'});
+    assert.equal(r.status,404,endpoint);
+    assert.equal(r.headers.get('set-cookie'),null);
+    assert.equal(r.headers.get('cache-control'),'no-store');
+    assert.equal(r.headers.get('x-frame-options'),'DENY');
+    assert.equal(r.headers.get('referrer-policy'),'no-referrer');
+    assert.equal(r.headers.get('cross-origin-resource-policy'),'same-origin');
+  }
   const html=await fs.readFile(path.join(root,'index.html'),'utf8');
   assert.match(html,/GoalVdLine Web/);
   assert.match(html,/flutter_bootstrap\.js/);

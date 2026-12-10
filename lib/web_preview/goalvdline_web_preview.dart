@@ -233,9 +233,12 @@ class _PreviewShellState extends State<_PreviewShell>{
     const SizedBox(height:12),
     _info('Sincronizzazione app e sito','Disattivata. Il confronto degli archivi in Storico usa esclusivamente dati inventati.',Icons.sync_disabled),
     const SizedBox(height:12),
-    _info('Stato del progetto — W21',
-      'Anteprima locale dimostrativa, non un sito operativo. Nuclei matematici e laboratori originali disponibili per verifiche offline; feed reali, motori completi, account, salvataggio permanente, HTTPS e secondo fattore non integrati. Nessun servizio pubblico attivo.',
+    _info('Stato del progetto — W28',
+      'Anteprima offline, non un sito operativo. Calendario sintetico, nuclei matematici, Quote Lab e archivi demo disponibili per collaudo. Feed reali, motori completi, account, salvataggio permanente, HTTPS e secondo fattore di produzione non integrati. Nessun servizio pubblico attivo.',
       Icons.fact_check_outlined),
+    const SizedBox(height:12),
+    _info('Prima della messa online',
+      'Da verificare: autorizzazione dati, quota condivisa, hosting HTTPS privato, identità e ruoli, archivi protetti e compatibilità sui dispositivi reali. Nessun collegamento attivo.',Icons.shield_outlined),
   ]);
   Widget _calendar()=>PreviewCalendar(onOpen:(fixture)=>setState((){
     _selectedFixture=fixture;_intermarket=false;_section=_calendarTarget;
