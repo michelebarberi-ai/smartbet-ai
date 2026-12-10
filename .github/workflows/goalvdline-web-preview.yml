@@ -40,6 +40,8 @@ jobs:
         run: node --test web_preview_host/protected_calendar_adapter.test.js
       - name: W29C isolated PostgreSQL quota reservation race
         run: bash web_preview_host/quota_ledger_candidate.test.sh
+      - name: W29D B65 proxy compatibility and quota hook (offline)
+        run: node --test web_preview_host/proxy_compatibility_candidate.test.js
       - name: Package minimal isolated project (no mobile assets or configuration)
         run: |
           PREVIEW_DIR="$RUNNER_TEMP/goalvdline-isolated"

@@ -72,3 +72,5 @@ W29B: disabled, unregistered protected calendar adapter candidate with explicit 
 W29C: PostgreSQL candidate reservation transaction and disposable CI race test; no actual database migration or consumer coverage. Default deny. Pending CI; reconciliation, cache/dispatch, real authorization and accounting across the unchanged iOS/proxy remain open.
 
 W29C1: fix PL/pgSQL CASE syntax after failed run 48537865012; all earlier stages passed, release compile and smoke were skipped. Exact rerun required.
+
+W29D: isolated compatible proxy core with B65 gate snapshot, fixed legacy bucket, authenticated-web dependency, single-flight/cache and injected reservation hooks. Tests only; no real consumer identity, SQL integration, transport or HTTP route. CI pending.
