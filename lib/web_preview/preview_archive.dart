@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'preview_research.dart';
 
 /// Synthetic synchronization contract exercise, deliberately in memory only.
 /// Never reads device storage, real account IDs or mobile histories.
@@ -198,13 +199,18 @@ const demoSavedSelections=[
   DemoSavedSelection('demo-s2','demo-f1','Aurora – Bosco','Paese demo A','Lega demo A','Mercato B'),
   DemoSavedSelection('demo-s3','demo-f2','Lago – Collina','Paese demo B','Lega demo B','Mercato A'),
 ];
+// W26: a fixed catalog of fictional fixture reminders, not market forecasts.
+final demoFixtureMarkers=List<DemoSavedSelection>.unmodifiable([
+  for(final f in previewFixtures)
+    DemoSavedSelection('demo-marker-${f.id}',f.id,f.label,'Paese demo',f.competition,'Promemoria demo — nessun pronostico'),
+]);
 class DemoPersonalList {
   final String name;
   final List<DemoSavedSelection> _rows=[];
   DemoPersonalList(this.name);
   List<DemoSavedSelection> get rows=>List.unmodifiable(_rows);
   bool add(DemoSavedSelection selection){
-    if(!demoSavedSelections.contains(selection) || _rows.any((r)=>r.id==selection.id))return false;
+    if((!demoSavedSelections.contains(selection)&&!demoFixtureMarkers.contains(selection)) || _rows.any((r)=>r.id==selection.id))return false;
     _rows.add(selection);
     return true;
   }

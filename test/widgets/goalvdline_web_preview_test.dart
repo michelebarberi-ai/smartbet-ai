@@ -680,4 +680,48 @@ void main(){
       expect(tester.takeException(),isNull);
     });
   }
+
+  test('W26 fixed fixture reminders reject duplicates and untrusted copies',(){
+    final archive=DemoPersonalArchive();
+    final marker=demoFixtureMarkers.firstWhere((r)=>r.fixtureId=='demo-c');
+    expect(archive.selected.add(marker),isTrue);
+    expect(archive.selected.add(marker),isFalse);
+    expect(archive.selected.add(DemoSavedSelection(marker.id,marker.fixtureId,marker.fixture,
+      marker.country,marker.competition,marker.market)),isFalse);
+    expect(archive.selected.groups['demo-c']!.single.market,'Promemoria demo — nessun pronostico');
+    expect(archive.create('Seconda prova'),isTrue);
+    expect(archive.selected.rows,isEmpty);
+    expect(archive.selected.add(marker),isTrue);
+  });
+  for(final size in [const Size(390,844),const Size(768,1024),const Size(1280,900)]){
+    testWidgets('W26 section calendar return and personal reminder at ${size.width}',(tester)async{
+      tester.view.physicalSize=size;
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const GoalVdLineWebPreview());
+      Future<void> tapVisible(Finder f)async{
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(),isNull);
+      }
+      await tapVisible(find.byKey(const Key('web-all-modules')));
+      await tapVisible(find.text('Combinazioni AI'));
+      await tapVisible(find.byKey(const Key('module-calendar-demo')));
+      await tapVisible(find.text('Città Nord – Valle Sud'));
+      expect(find.text('Servizio non attivo'),findsOneWidget);
+      expect(find.text('Partita demo selezionata: Città Nord – Valle Sud'),findsOneWidget);
+      await tapVisible(find.byKey(const Key('module-fixture-detail')));
+      expect(tester.widget<Text>(find.byKey(const Key('web-detail-fixture'))).data,'Città Nord – Valle Sud');
+      await tapVisible(find.byKey(const Key('web-detail-save-marker')));
+      expect(find.text('Promemoria demo salvato.'),findsOneWidget);
+      await tapVisible(find.byKey(const Key('web-detail-save-marker')));
+      expect(find.text('Promemoria demo già presente.'),findsOneWidget);
+      await tapVisible(find.byKey(const Key('web-detail-personal')));
+      expect(find.text('2 partite · 3 selezioni'),findsOneWidget);
+      await tapVisible(find.byKey(const ValueKey('demo-group-0-demo-c')));
+      expect(find.text('Promemoria demo — nessun pronostico'),findsOneWidget);
+    });
+  }
 }

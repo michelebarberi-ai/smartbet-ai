@@ -36,10 +36,16 @@ class _PreviewShellState extends State<_PreviewShell>{
   final _personalArchive=DemoPersonalArchive();
   PreviewFixture? _selectedFixture;
   int _calendarTarget=2;
-  void _select(int index)=>setState((){_section=index;_module=null;if(index==2)_intermarket=false;if(index==1)_calendarTarget=2;});
+  String _calendarModule='Analisi Partite';
+  String? _fixtureNotice;
+  void _select(int index)=>setState((){_section=index;_module=null;_fixtureNotice=null;if(index==2)_intermarket=false;if(index==1)_calendarTarget=2;});
   void _openLab(bool intermarket)=>setState((){_section=2;_module=null;_intermarket=intermarket;});
-  void _openModule(String name)=>setState((){_section=6;_module=name;});
-  void _chooseFixtureForAnalysis()=>setState((){_section=1;_calendarTarget=6;_module=null;});
+  void _openModule(String name)=>setState((){_section=6;_module=name;_fixtureNotice=null;});
+  void _chooseFixtureForAnalysis()=>_chooseFixtureForModule('Analisi Partite');
+  void _chooseFixtureForModule(String name)=>setState((){
+    _section=1;_calendarTarget=6;_calendarModule=name;_module=null;_fixtureNotice=null;
+  });
+  void _openSelectedDetail()=>setState((){_section=6;_module='Analisi Partite';_fixtureNotice=null;});
   @override
   Widget build(BuildContext context){
     final viewport=MediaQuery.sizeOf(context);
@@ -146,7 +152,7 @@ class _PreviewShellState extends State<_PreviewShell>{
       const SizedBox(height:12),
       _tiles([for(final entry in _appModules.entries)
         _tile(entry.key,'Anteprima',entry.value,Icons.folder_open,
-          onTap:()=>setState(()=>_module=entry.key))]),
+          onTap:()=>_openModule(entry.key))]),
     ]);
   }
   static const _blockedModules=<String,String>{
@@ -161,8 +167,13 @@ class _PreviewShellState extends State<_PreviewShell>{
     const SizedBox(height:12),
     _info('Servizio non attivo',_blockedModules[name]!,Icons.lock_outline),
     const SizedBox(height:8),
-    OutlinedButton.icon(onPressed:_chooseFixtureForAnalysis,
+    OutlinedButton.icon(key:const Key('module-calendar-demo'),onPressed:()=>_chooseFixtureForModule(name),
       icon:const Icon(Icons.calendar_month_outlined),label:const Text('Esplora calendario demo')),
+    if(_selectedFixture!=null)...[
+      Text('Partita demo selezionata: ${_selectedFixture!.label}',key:const Key('module-selected-fixture')),
+      OutlinedButton(key:const Key('module-fixture-detail'),onPressed:_openSelectedDetail,
+        child:const Text('Apri scheda partita demo')),
+    ],
     if(name=='Crea Schedina'||name=='Combinazioni AI')...[
       const SizedBox(height:12),
       _info('Archivio personale disponibile in prova',
@@ -202,6 +213,15 @@ class _PreviewShellState extends State<_PreviewShell>{
       ]),
       const SizedBox(height:12),
       const Text('Nessuna previsione, risultato ufficiale o dato live disponibile.'),
+      const SizedBox(height:8),
+      Text('Archivio attivo: ${_personalArchive.selected.name}'),
+      OutlinedButton.icon(key:const Key('web-detail-save-marker'),onPressed:()=>setState((){
+        final marker=demoFixtureMarkers.firstWhere((r)=>r.fixtureId==fixture.id);
+        _fixtureNotice=_personalArchive.selected.add(marker)?'Promemoria demo salvato.':'Promemoria demo già presente.';
+      }),icon:const Icon(Icons.bookmark_add_outlined),label:const Text('Aggiungi promemoria demo')),
+      if(_fixtureNotice!=null)Text(_fixtureNotice!),
+      OutlinedButton(key:const Key('web-detail-personal'),onPressed:()=>_openModule('Le mie schedine'),
+        child:const Text('Apri le mie schedine demo')),
     ]);
   }
   Widget _settings()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -219,7 +239,7 @@ class _PreviewShellState extends State<_PreviewShell>{
   ]);
   Widget _calendar()=>PreviewCalendar(onOpen:(fixture)=>setState((){
     _selectedFixture=fixture;_intermarket=false;_section=_calendarTarget;
-    _module=_calendarTarget==6?'Analisi Partite':null;
+    _module=_calendarTarget==6?_calendarModule:null;_fixtureNotice=null;
   }));
   Widget _engines()=>_tiles([
     _tile('SmartBet AI','1° motore','Modulo previsto',Icons.psychology_outlined,onTap:()=>_select(3)),
