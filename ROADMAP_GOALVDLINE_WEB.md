@@ -123,3 +123,5 @@ W29C1 passed 48538312399. Owner approved preparation of a separate compatible ba
 
 ## W29E — local PostgreSQL integration of proxy reservation hooks
 W29D passed 48540160467. Add parameterized query hooks, one-time completion outcome (success/failure) without refund or deletion, and integrate W29D proxy in the existing disposable PostgreSQL CI harness via strictly validated test-only psql bridge. Check cache sharing, reserve refusal, duplicate completion, failed upstream and unverified coverage. The provider responses and observation are synthetic. No actual provider, HTTP route, production migration, Neon or Render change. This proves local composition, not all-consumer coverage or a production database connection; trusted reconciliation, verified identity/rights, cross-instance cache, safe dispatch and private hosting are still open. CI pending. No new expenses. B91 and feature/api unchanged.
+
+W29E1: run 48741389347 failed at the malformed dollar-quote delimiters in the new completion function. Replace only the matching delimiters with $finish$; leave all SQL logic, test assertions and quota policy unchanged. CI pending.

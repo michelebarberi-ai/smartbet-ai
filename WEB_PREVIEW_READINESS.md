@@ -76,3 +76,5 @@ W29C1: fix PL/pgSQL CASE syntax after failed run 48537865012; all earlier stages
 W29D: isolated compatible proxy core with B65 gate snapshot, fixed legacy bucket, authenticated-web dependency, single-flight/cache and injected reservation hooks. Tests only; no real consumer identity, SQL integration, transport or HTTP route. CI pending.
 
 W29E: local PostgreSQL reservation/completion hooks integrated with isolated proxy in disposable CI only; synthetic transport, no production connectivity or verified coverage. CI pending.
+
+W29E1: fix malformed completion-function SQL delimiters after failed run 48741389347; earlier test stages passed, proxy integration and release compile/smoke remain unverified. CI pending.

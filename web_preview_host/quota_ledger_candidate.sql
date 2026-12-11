@@ -84,7 +84,7 @@ REVOKE ALL ON FUNCTION web_quota_candidate.reserve(text) FROM PUBLIC;
 CREATE FUNCTION web_quota_candidate.finish(p_id bigint,p_ok boolean) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY INVOKER
 SET search_path = pg_catalog, web_quota_candidate
-AS $
+AS $finish$
 BEGIN
   IF p_id IS NULL OR p_ok IS NULL THEN RETURN false; END IF;
   PERFORM 1 FROM web_quota_candidate.control WHERE singleton FOR UPDATE;
@@ -93,6 +93,6 @@ BEGIN
     WHERE id=p_id AND completed_at IS NULL;
   RETURN FOUND;
 END;
-$;
+$finish$;
 REVOKE ALL ON FUNCTION web_quota_candidate.finish(bigint,boolean) FROM PUBLIC;
 COMMIT;
