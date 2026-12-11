@@ -79,3 +79,8 @@ jobs:
           fi
       - name: Smoke test compiled bundle on local protected HTTP listener
         run: PREVIEW_SMOKE_ROOT="$RUNNER_TEMP/goalvdline-isolated/build/web" node --test web_preview_host/preview_bundle_smoke.test.js
+      - name: W34A execute compiled protected release in Chrome (local only)
+        run: |
+          export CHROME_EXECUTABLE="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$CHROME_EXECUTABLE"
+          PREVIEW_SMOKE_ROOT="$RUNNER_TEMP/goalvdline-isolated/build/web" node --test web_preview_host/preview_compiled_browser.test.js

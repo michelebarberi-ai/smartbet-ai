@@ -102,3 +102,5 @@ W32B: explicit demo-only JSON backup/restore, bounded and atomic, manual copy, n
 W33A: unregistered session-bound synthetic import protocol with single-use plans and pre-mutation authorization checks; real account enrollment, transactional revocation, actual personal-list/mobile mapping and deployment remain blocked. CI pending.
 
 W33B: exact B91 pure model test snapshot with provenance; older web-branch model loses fields and demo backup rejects incompatible schema. No actual migration or sync. CI pending.
+
+W34A: actual compiled Chrome startup via local protected HTTP, two viewport sizes, accessible rendered labels and external request denial. CI pending; actual Safari/iPhone, interactions and real-service gates remain open.
