@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:smartbet_ai_new/web_preview/native_smartbet_diagnostic.dart';
 import 'package:smartbet_ai_new/web_preview/synthetic_engine_exchange.dart';
 import '../support/web_synthetic_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -135,5 +136,20 @@ void main(){
     final missing=envelope();
     (missing['values'] as Map<String,Map<String,double>>)['diego']!.remove('X');
     expect(()=>read(missing),throwsFormatException);
+  });
+  test('W30A isolated SmartBet mathematics matches original B91 on both demo fixtures',(){
+    for(final reverse in [false,true]){
+      final actual=runNativeSmartBetDiagnostic(reverse:reverse);
+      final original=runSyntheticPipeline(reverse:reverse,asOf:DateTime.utc(2030,1,1));
+      for(final entry in const {'home':'1','draw':'X','away':'2'}.entries){
+        expect(actual.probabilities[entry.key]!/100,closeTo(original.smartBet[entry.value]!,1e-10));
+      }
+      for(final entry in const {'over15':'OVER 1.5','under15':'UNDER 1.5',
+        'over25':'OVER 2.5','under25':'UNDER 2.5','goal':'GOAL','noGoal':'NO GOAL'}.entries){
+        expect(actual.goalMarkets[entry.key]!/100,closeTo(original.smartBet[entry.value]!,1e-10));
+      }
+      expect(actual.score,inInclusiveRange(1,99));
+      expect(actual.expectedGoals['total'],closeTo(actual.expectedGoals['home']!+actual.expectedGoals['away']!,1e-10));
+    }
   });
 }

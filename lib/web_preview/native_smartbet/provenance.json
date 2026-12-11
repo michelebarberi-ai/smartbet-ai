@@ -1,0 +1,41 @@
+{
+  "sourceCommit": "dfd9c35971f48036ed1b4ff317be47678ea170b0",
+  "files": [
+    {
+      "source": "lib/ai/statistics_engine.dart",
+      "blob": "22826300f3094d8454f77b72973c1f78b74a8775",
+      "destination": "statistics_engine.dart",
+      "adaptation": "local imports only"
+    },
+    {
+      "source": "lib/ai/team_analyzer.dart",
+      "blob": "ff8b8b08ff1cd9b4792402d22cafd1b1b39071ed",
+      "destination": "team_analyzer.dart",
+      "adaptation": "local imports only"
+    },
+    {
+      "source": "lib/services/team_form_service.dart",
+      "blob": "a1380b4b3a9b165aa0d8afe025ee919142e8a97d",
+      "destination": "team_form_data.dart",
+      "adaptation": "data class only; network service excluded"
+    },
+    {
+      "source": "lib/services/team_statistics_service.dart",
+      "blob": "fa1da6cf8dbd9ffdd768a8b3e3dff9ae5c0eab36",
+      "destination": "team_statistics.dart",
+      "adaptation": "data class only; network service excluded"
+    },
+    {
+      "source": "lib/models/match_model.dart",
+      "blob": "99b0bc150594118d96ab9d41cb6314211066d62c",
+      "destination": "match_model.dart",
+      "adaptation": "unchanged"
+    },
+    {
+      "source": "lib/models/team_analysis.dart",
+      "blob": "d7fa9a8233a52593303d28700a227822acb73100",
+      "destination": "team_analysis.dart",
+      "adaptation": "unchanged"
+    }
+  ]
+}

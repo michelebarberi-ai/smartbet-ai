@@ -38,6 +38,8 @@ void main(){
       expect(find.text('Servizio non attivo'),findsOneWidget);
       await nav('Motori AI');
       expect(find.text('Integrazione reale non attiva'),findsOneWidget);
+      await tap(find.byKey(const Key('native-core-check')));
+      expect(find.byKey(const Key('native-smartbet-score')),findsOneWidget);
       await nav('Storico');
       expect(find.text('Sincronizzazione reale disattivata'),findsOneWidget);
       expect(tester.takeException(),isNull);

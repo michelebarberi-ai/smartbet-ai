@@ -80,3 +80,5 @@ W29E: local PostgreSQL reservation/completion hooks integrated with isolated pro
 W29E1: fix malformed completion-function SQL delimiters after failed run 48741389347; earlier test stages passed, proxy integration and release compile/smoke remain unverified. CI pending.
 
 W29F: conservative serialized observation update and local SQL tests, no new-day bootstrap, watermark advancement or real provider transport. CI pending; verified consumer coverage and provenance still unavailable.
+
+W30A: B91 SmartBet math source isolation and browser diagnostic on fictional form, parity test and Chrome widget checks pending CI. No full SmartBet orchestration, real data or Meta runtime integration. W29 real-service gates remain open.

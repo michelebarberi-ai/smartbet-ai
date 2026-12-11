@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'preview_research.dart';
 import 'native_core_diagnostic.dart';
+import 'native_smartbet_diagnostic.dart';
 import 'synthetic_engine_exchange.dart';
 import 'synthetic_exchange_panel.dart';
 
@@ -89,6 +90,7 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
   late PreviewFixture _fixture;
   String _market='1';
   NativeCoreDiagnostic? _diagnostic;
+  NativeSmartBetDiagnostic? _smartDiagnostic;
   bool _diagnosticFailed=false;
   @override
   void initState(){super.initState();_fixture=widget.initial??previewFixtures.first;}
@@ -153,10 +155,16 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
         OutlinedButton(key:const Key('native-core-check'),onPressed:(){
           try{
             final result=runNativeCoreDiagnostic();
-            setState((){_diagnostic=result;_diagnosticFailed=false;});
-          }catch(_){setState((){_diagnostic=null;_diagnosticFailed=true;});}
+            final smart=runNativeSmartBetDiagnostic();
+            setState((){_diagnostic=result;_smartDiagnostic=smart;_diagnosticFailed=false;});
+          }catch(_){setState((){_diagnostic=null;_smartDiagnostic=null;_diagnosticFailed=true;});}
         },child:const Text('Verifica codice originale')),
         if(_diagnosticFailed)const Text('Verifica tecnica non riuscita.'),
+        if(_smartDiagnostic!=null)...[
+          Text('Nucleo SmartBet: Smart Score ${_smartDiagnostic!.score}',key:const Key('native-smartbet-score')),
+          Text('1 / X / 2: ${_smartDiagnostic!.probabilities["home"]}% / ${_smartDiagnostic!.probabilities["draw"]}% / ${_smartDiagnostic!.probabilities["away"]}%'),
+          const Text('Formule B91 su forma inventata; non riferite alla partita selezionata.'),
+        ],
         if(_diagnostic!=null)...[
           Text('Nucleo Diego: ${_diagnostic!.diegoCore.simulations} simulazioni demo completate'),
           Text('Nucleo Poisson: ${_diagnostic!.simulatorCore.exactScores.length} celle di punteggio calcolate'),
