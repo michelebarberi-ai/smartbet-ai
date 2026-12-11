@@ -90,3 +90,5 @@ W30C: actual calculated synthetic four-core values validated and displayed for 1
 W31A: pinned existing B91 historical archive audit, original parser and chronological holdout, publisher CC BY 4.0 declaration with attribution and source caveats. Structural check complete; CI metrics pending, exact derivation/rights still unverified, no web bundle data copy or live activation.
 
 W31B: W31A holdout inadequate (252/524, 12 days, candidate Brier worse than baseline); original Intermarket feed parser connected to synthetic diagnostic only, complete fixed-identity snapshot required. CI pending; live data and rights still blocked.
+
+W31B1: fix conditional expression syntax in fictional feed; W31B failed before tests executed. All validations retained; CI pending.

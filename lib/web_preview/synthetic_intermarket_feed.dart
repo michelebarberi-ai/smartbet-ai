@@ -39,7 +39,7 @@ Map<String,dynamic> syntheticIntermarketFeedRow({bool incompatible=false}){
     'fixture':{'id':900000001},'update':'2025-01-01T10:00:00Z',
     'bookmakers':[
       {'id':900000001,'name':'Fonte demo','bets':[
-        bet(8,'Yes','No',incompatible?.8:.4),
+        bet(8,'Yes','No',incompatible ? 0.8 : 0.4),
         bet(5,'Over 1.5','Under 1.5',.6),
         bet(43,'Yes','No',.65),
         bet(44,'Yes','No',.55),
