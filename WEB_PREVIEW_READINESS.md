@@ -108,3 +108,5 @@ W34A: actual compiled Chrome startup via local protected HTTP, two viewport size
 W34B: actual release desktop pointer navigation and synthetic reminder/duplicate/archive verification, tablet startup added; CI pending. Real-device and operational gates remain open.
 
 W35A: inert private static hosting candidate and bundle limit audit, CI pending. No remote account or service exists; approval and verified owner-only Access required before deployment. No real data/account/sync activation.
+
+W35B: owner-authorized one-time private demo deployment gated by full CI and anonymous Access checks; no future automatic deployment. Pending CI; not yet published or verified.
