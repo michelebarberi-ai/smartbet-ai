@@ -56,7 +56,7 @@ async function until(check,label){
   }
   throw Error('Timed out: '+label);
 }
-test('W34A compiled protected release starts in Chrome at two viewport sizes', {timeout:140000},async t=>{
+test('W34B compiled protected release startup and desktop interactions', {timeout:240000},async t=>{
   const root=process.env.PREVIEW_SMOKE_ROOT,chrome=process.env.CHROME_EXECUTABLE;
   assert.ok(root&&path.isAbsolute(root),'Set absolute PREVIEW_SMOKE_ROOT');
   assert.ok(chrome&&path.isAbsolute(chrome),'Set absolute CHROME_EXECUTABLE');
@@ -114,10 +114,46 @@ test('W34A compiled protected release starts in Chrome at two viewport sizes', {
     }
   });
   await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
-  await send('Accessibility.enable');
+  await send('Accessibility.enable');await send('DOM.enable');
   await send('Fetch.enable',{handleAuthRequests:true,patterns:[{urlPattern:'*',requestStage:'Request'}]});
   assert.equal((await fetch(base)).status,401,'Anonymous document is protected');
-  for(const [width,height] of [[1280,900],[390,844]]){
+  function healthy(){
+    if(errors.length||authFailures.length||external.length)
+      throw Error('Browser failure: '+JSON.stringify({errors,authFailures,external}));
+  }
+  async function waitText(label){
+    await until(async()=>{
+      healthy();
+      const {nodes}=await send('Accessibility.getFullAXTree');
+      return nodes.filter(n=>!n.ignored).map(n=>n.name?.value||'').join(' ').includes(label);
+    },'rendered label '+label);
+  }
+  // Real pointer input at the rendered semantics element. Scroll the Flutter
+  // content using browser wheel input, not a Dart callback or a fake result.
+  async function clickButton(label){
+    let attempts=0;
+    const rect=await until(async()=>{
+      healthy();
+      const {nodes}=await send('Accessibility.getFullAXTree');
+      const matches=nodes.filter(n=>!n.ignored&&n.role?.value==='button'&&
+        n.backendDOMNodeId&&n.name?.value===label);
+      for(const node of matches){
+        const {object}=await send('DOM.resolveNode',{backendNodeId:node.backendDOMNodeId});
+        try{
+          const {result}=await send('Runtime.callFunctionOn',{objectId:object.objectId,
+            functionDeclaration:'function(){const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height,vw:innerWidth,vh:innerHeight};}',
+            returnByValue:true});
+          const v=result.value;
+          if(v&&v.w>0&&v.h>0&&v.x>=0&&v.x<v.vw&&v.y>=85&&v.y<v.vh-20)return v;
+        }finally{await send('Runtime.releaseObject',{objectId:object.objectId});}
+      }
+      if(++attempts%3===0)await send('Input.dispatchMouseEvent',{type:'mouseWheel',x:1000,y:740,deltaX:0,deltaY:attempts%18<12?430:-1500});
+      return false;
+    },'visible button '+label);
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',x:rect.x,y:rect.y,button:'left',clickCount:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:rect.x,y:rect.y,button:'left',clickCount:1});
+  }
+  for(const [width,height] of [[1280,900],[768,1024],[390,844]]){
     await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     const nav=await send('Page.navigate',{url:base+'/'});
     assert.ok(!nav.errorText,nav.errorText);
@@ -135,7 +171,19 @@ test('W34A compiled protected release starts in Chrome at two viewport sizes', {
     assert.match(result.value.title,/GoalVdLine Web/);
     assert.equal(responses.get(base+'/'),200);
     assert.equal(responses.get(base+'/main.dart.js'),200);
-    console.log('W34A rendered dashboard '+width+'x'+height+' through protected local release');
+    console.log('W34B rendered dashboard '+width+'x'+height+' through protected local release');
+    if(width===1280){
+      await clickButton('Analisi Partite');
+      await waitText('Nessuna previsione, risultato ufficiale o dato live disponibile.');
+      await clickButton('Aggiungi promemoria demo');
+      await waitText('Promemoria demo salvato.');
+      await clickButton('Aggiungi promemoria demo');
+      await waitText('Promemoria demo già presente.');
+      await clickButton('Apri le mie schedine demo');
+      await waitText('2 partite · 3 selezioni');
+      await waitText('2 mercati demo · 1 promemoria');
+      console.log('W34B desktop pointer navigation, reminder, duplicate and archive verified');
+    }
   }
   assert.ok(challenges>=1,'Browser used local Basic challenge');
   assert.deepEqual(errors,[]);

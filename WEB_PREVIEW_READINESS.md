@@ -104,3 +104,5 @@ W33A: unregistered session-bound synthetic import protocol with single-use plans
 W33B: exact B91 pure model test snapshot with provenance; older web-branch model loses fields and demo backup rejects incompatible schema. No actual migration or sync. CI pending.
 
 W34A: actual compiled Chrome startup via local protected HTTP, two viewport sizes, accessible rendered labels and external request denial. CI pending; actual Safari/iPhone, interactions and real-service gates remain open.
+
+W34B: actual release desktop pointer navigation and synthetic reminder/duplicate/archive verification, tablet startup added; CI pending. Real-device and operational gates remain open.
