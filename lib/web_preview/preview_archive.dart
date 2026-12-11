@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'preview_research.dart';
 
@@ -230,6 +231,44 @@ class DemoPersonalArchive {
   DemoPersonalArchive(){
     for(final row in demoSavedSelections.take(2)){selected.add(row);}
   }
+  // W32B: explicit, versioned backup of demo IDs only, no automatic storage.
+  String exportBackup()=>jsonEncode({
+    'schema':'goalvdline-personal-demo-v1',
+    'selected':selectedIndex,
+    'lists':[for(final list in _lists){
+      'name':list.name,'items':[for(final row in list.rows)row.id],
+    }],
+  });
+  /// Fully validate before replacing anything; never import real records.
+  bool restoreBackup(String input,{required bool confirmed}){
+    if(!confirmed||input.length>16000)return false;
+    try{
+      final root=jsonDecode(input);
+      if(root is! Map<String,dynamic>||root.length!=3||
+          root['schema']!='goalvdline-personal-demo-v1')return false;
+      final rows=root['lists'],index=root['selected'];
+      if(rows is! List||rows.isEmpty||rows.length>20||
+          index is! int||index<0||index>=rows.length)return false;
+      final catalog={for(final row in [...demoSavedSelections,...demoFixtureMarkers])row.id:row};
+      final names=<String>{},restored=<DemoPersonalList>[];
+      for(final raw in rows){
+        if(raw is! Map<String,dynamic>||raw.length!=2)return false;
+        final name=raw['name'],items=raw['items'];
+        if(name is! String||name.isEmpty||name.length>60||name!=name.trim()||
+            !names.add(name.toLowerCase())||items is! List||items.length>catalog.length)return false;
+        final list=DemoPersonalList(name);
+        for(final id in items){
+          if(id is! String)return false;
+          final row=catalog[id];
+          if(row==null||!list.add(row))return false;
+        }
+        restored.add(list);
+      }
+      _lists..clear()..addAll(restored);
+      selectedIndex=index;
+      return true;
+    }catch(_){return false;}
+  }
   List<DemoPersonalList> get lists=>List.unmodifiable(_lists);
   DemoPersonalList get selected=>_lists[selectedIndex];
   bool create(String value){
@@ -249,10 +288,13 @@ class PreviewPersonalLists extends StatefulWidget {
 }
 class _PreviewPersonalListsState extends State<PreviewPersonalLists>{
   final _name=TextEditingController();
+  final _backupInput=TextEditingController();
+  String? _exportedBackup,_backupNotice;
+  bool _confirmRestore=false;
   DemoSavedSelection _candidate=demoSavedSelections.first;
   String? _notice;
   @override
-  void dispose(){_name.dispose();super.dispose();}
+  void dispose(){_name.dispose();_backupInput.dispose();super.dispose();}
   @override
   Widget build(BuildContext context){
     final archive=widget.archive;
@@ -304,6 +346,34 @@ class _PreviewPersonalListsState extends State<PreviewPersonalLists>{
                 icon:const Icon(Icons.remove_circle_outline),
                 onPressed:()=>setState((){list.remove(row.id);_notice='Selezione rimossa.';}))),
           ])),
+      const SizedBox(height:16),
+      ExpansionTile(
+        key:const Key('demo-backup-panel'),
+        title:const Text('Copia di sicurezza demo'),
+        children:[
+          const Text('Copia manuale, non sincronizzata. Contiene nomi e identificativi inventati; non inserire dati personali. Il ripristino sostituisce tutte le liste demo.'),
+          OutlinedButton(key:const Key('demo-backup-export'),onPressed:()=>setState((){
+            _exportedBackup=archive.exportBackup();_backupNotice=null;
+          }),child:const Text('Genera copia JSON')),
+          if(_exportedBackup!=null)SelectableText(_exportedBackup!,key:const Key('demo-backup-json')),
+          const SizedBox(height:12),
+          TextField(key:const Key('demo-backup-input'),controller:_backupInput,
+            maxLength:16000,minLines:2,maxLines:4,
+            onChanged:(_)=>setState((){_confirmRestore=false;_backupNotice=null;}),
+            decoration:const InputDecoration(labelText:'Incolla copia JSON demo',border:OutlineInputBorder())),
+          CheckboxListTile(key:const Key('demo-backup-confirm'),contentPadding:EdgeInsets.zero,
+            title:const Text('Confermo la sostituzione delle liste demo'),
+            value:_confirmRestore,onChanged:(value)=>setState(()=>_confirmRestore=value??false)),
+          OutlinedButton(key:const Key('demo-backup-restore'),
+            onPressed:!_confirmRestore?null:()=>setState((){
+              final ok=archive.restoreBackup(_backupInput.text,confirmed:_confirmRestore);
+              _confirmRestore=false;
+              _backupNotice=ok?'Copia demo ripristinata.':'Copia non valida: archivio invariato.';
+              if(ok){_backupInput.clear();_exportedBackup=null;_notice=null;}
+            }),child:const Text('Ripristina copia demo')),
+          if(_backupNotice!=null)Text(_backupNotice!),
+        ],
+      ),
     ]);
   }
 }

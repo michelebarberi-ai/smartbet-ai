@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:smartbet_ai_new/web_preview/synthetic_exchange_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -765,4 +766,58 @@ void main(){
       expect(tester.takeException(),isNull);
     });
   }
+  test('W32B demo backup roundtrip and atomic rejection',(){
+    final source=DemoPersonalArchive();
+    source.selected.add(demoFixtureMarkers.first);
+    expect(source.create('Seconda lista'),isTrue);
+    source.selected.add(demoSavedSelections.last);
+    final backup=source.exportBackup();
+    final target=DemoPersonalArchive();
+    expect(target.restoreBackup(backup,confirmed:false),isFalse);
+    expect(target.lists.length,1);
+    expect(target.restoreBackup(backup,confirmed:true),isTrue);
+    expect(target.exportBackup(),backup);
+    expect(identical(target.selected.rows.single,demoSavedSelections.last),isTrue);
+    final invalid=<String>['bad', 'x'*16001];
+    Map<String,dynamic> decoded()=>jsonDecode(backup) as Map<String,dynamic>;
+    invalid.add(jsonEncode(decoded()..['selected']=99));
+    invalid.add(jsonEncode(decoded()..['schema']='real'));
+    final unknown=decoded();unknown['lists'][1]['items']=['real-fixture-123'];
+    invalid.add(jsonEncode(unknown));
+    final duplicate=decoded();duplicate['lists'][1]['items']=['demo-s3','demo-s3'];
+    invalid.add(jsonEncode(duplicate));
+    final names=decoded();names['lists'][1]['name']='ARCHIVIO DEMO';
+    invalid.add(jsonEncode(names));
+    for(final input in invalid){
+      expect(target.restoreBackup(input,confirmed:true),isFalse);
+      expect(target.exportBackup(),backup);
+    }
+  });
+  testWidgets('W32B explicit backup restore in personal archive',(tester)async{
+    final archive=DemoPersonalArchive();
+    final source=DemoPersonalArchive()..create('Ripristinata');
+    source.selected.add(demoFixtureMarkers.first);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:PreviewPersonalLists(archive:archive)))));
+    Future<void> tapVisible(Finder f)async{
+      await tester.ensureVisible(f);
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(),isNull);
+    }
+    await tapVisible(find.byKey(const Key('demo-backup-panel')));
+    await tapVisible(find.byKey(const Key('demo-backup-export')));
+    expect(tester.widget<SelectableText>(find.byKey(const Key('demo-backup-json'))).data,archive.exportBackup());
+    final input=find.byKey(const Key('demo-backup-input'));
+    final restore=find.byKey(const Key('demo-backup-restore'));
+    await tester.ensureVisible(input);
+    await tester.enterText(input,source.exportBackup());
+    await tester.pumpAndSettle();
+    expect(tester.widget<OutlinedButton>(restore).onPressed,isNull);
+    await tapVisible(find.byKey(const Key('demo-backup-confirm')));
+    await tapVisible(restore);
+    expect(find.text('Copia demo ripristinata.'),findsOneWidget);
+    expect(archive.exportBackup(),source.exportBackup());
+    expect(tester.widget<OutlinedButton>(restore).onPressed,isNull);
+  });
 }
