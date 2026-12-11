@@ -192,6 +192,7 @@ class _PreviewArchiveState extends State<PreviewArchive>{
 /// No odds, predictions, persistence, real fixture IDs or network access.
 class DemoSavedSelection {
   final String id,fixtureId,fixture,country,competition,market;
+  bool get isReminder=>demoFixtureMarkers.contains(this);
   const DemoSavedSelection(this.id,this.fixtureId,this.fixture,this.country,this.competition,this.market);
 }
 const demoSavedSelections=[
@@ -257,6 +258,7 @@ class _PreviewPersonalListsState extends State<PreviewPersonalLists>{
     final archive=widget.archive;
     final list=archive.selected;
     final groups=list.groups;
+    final reminders=list.rows.where((r)=>r.isReminder).length;
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('Archivio di prova in memoria. Squadre e mercati inventati; nessuna quota o previsione. I dati si azzerano ricaricando la pagina.'),
       const SizedBox(height:12),
@@ -275,6 +277,7 @@ class _PreviewPersonalListsState extends State<PreviewPersonalLists>{
       const SizedBox(height:12),
       Text('${groups.length} partite · ${list.rows.length} selezioni',
         style:Theme.of(context).textTheme.titleMedium),
+      if(reminders>0)Text('${list.rows.length-reminders} mercati demo · $reminders promemoria'),
       const SizedBox(height:8),
       DropdownButton<DemoSavedSelection>(key:const Key('demo-list-candidate'),isExpanded:true,value:_candidate,
         items:[for(final row in demoSavedSelections)
@@ -291,9 +294,9 @@ class _PreviewPersonalListsState extends State<PreviewPersonalLists>{
       for(final entry in groups.entries)
         Card(child:ExpansionTile(key:ValueKey('demo-group-${archive.selectedIndex}-${entry.key}'),
           title:Text(entry.value.first.fixture),
-          subtitle:Text('${entry.value.first.country} · ${entry.value.first.competition}\n${entry.value.length} mercati'),
+          subtitle:Text('${entry.value.first.country} · ${entry.value.first.competition}\n${entry.value.where((r)=>!r.isReminder).length} mercati${entry.value.any((r)=>r.isReminder)?' · ${entry.value.where((r)=>r.isReminder).length} promemoria':''}'),
           children:[
-            if(entry.value.length>1)const Padding(padding:EdgeInsets.all(12),
+            if(entry.value.where((r)=>!r.isReminder).length>1)const Padding(padding:EdgeInsets.all(12),
               child:Text('Mercati della stessa partita: non considerarli eventi indipendenti.')),
             for(final row in entry.value)
               ListTile(title:Text(row.market),trailing:IconButton(

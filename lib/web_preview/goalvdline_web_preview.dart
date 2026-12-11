@@ -46,6 +46,15 @@ class _PreviewShellState extends State<_PreviewShell>{
     _section=1;_calendarTarget=6;_calendarModule=name;_module=null;_fixtureNotice=null;
   });
   void _openSelectedDetail()=>setState((){_section=6;_module='Analisi Partite';_fixtureNotice=null;});
+  void _saveFixtureReminder(PreviewFixture fixture)=>setState((){
+    final marker=demoFixtureMarkers.firstWhere((r)=>r.fixtureId==fixture.id);
+    _fixtureNotice=_personalArchive.selected.add(marker)?'Promemoria demo salvato.':'Promemoria demo già presente.';
+  });
+  Widget _reminderDestination()=>DropdownButton<int>(
+    key:const Key('reminder-destination'),isExpanded:true,value:_personalArchive.selectedIndex,
+    items:[for(var i=0;i<_personalArchive.lists.length;i++)
+      DropdownMenuItem(value:i,child:Text(_personalArchive.lists[i].name,overflow:TextOverflow.ellipsis))],
+    onChanged:(i){if(i!=null)setState((){_personalArchive.selectedIndex=i;_fixtureNotice=null;});});
   @override
   Widget build(BuildContext context){
     final viewport=MediaQuery.sizeOf(context);
@@ -173,6 +182,15 @@ class _PreviewShellState extends State<_PreviewShell>{
       Text('Partita demo selezionata: ${_selectedFixture!.label}',key:const Key('module-selected-fixture')),
       OutlinedButton(key:const Key('module-fixture-detail'),onPressed:_openSelectedDetail,
         child:const Text('Apri scheda partita demo')),
+      const SizedBox(height:8),
+      const Text('Aggiungi alla mia schedina — solo promemoria demo'),
+      _reminderDestination(),
+      OutlinedButton.icon(key:const Key('module-save-marker'),
+        onPressed:()=>_saveFixtureReminder(_selectedFixture!),
+        icon:const Icon(Icons.bookmark_add_outlined),label:const Text('Aggiungi promemoria demo')),
+      if(_fixtureNotice!=null)Text(_fixtureNotice!),
+      OutlinedButton(key:const Key('module-open-destination'),
+        onPressed:()=>_openModule('Le mie schedine'),child:const Text('Apri schedina di destinazione')),
     ],
     if(name=='Crea Schedina'||name=='Combinazioni AI')...[
       const SizedBox(height:12),
@@ -215,10 +233,8 @@ class _PreviewShellState extends State<_PreviewShell>{
       const Text('Nessuna previsione, risultato ufficiale o dato live disponibile.'),
       const SizedBox(height:8),
       Text('Archivio attivo: ${_personalArchive.selected.name}'),
-      OutlinedButton.icon(key:const Key('web-detail-save-marker'),onPressed:()=>setState((){
-        final marker=demoFixtureMarkers.firstWhere((r)=>r.fixtureId==fixture.id);
-        _fixtureNotice=_personalArchive.selected.add(marker)?'Promemoria demo salvato.':'Promemoria demo già presente.';
-      }),icon:const Icon(Icons.bookmark_add_outlined),label:const Text('Aggiungi promemoria demo')),
+      _reminderDestination(),
+      OutlinedButton.icon(key:const Key('web-detail-save-marker'),onPressed:()=>_saveFixtureReminder(fixture),icon:const Icon(Icons.bookmark_add_outlined),label:const Text('Aggiungi promemoria demo')),
       if(_fixtureNotice!=null)Text(_fixtureNotice!),
       OutlinedButton(key:const Key('web-detail-personal'),onPressed:()=>_openModule('Le mie schedine'),
         child:const Text('Apri le mie schedine demo')),

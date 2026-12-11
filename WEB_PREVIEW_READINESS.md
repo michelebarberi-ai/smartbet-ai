@@ -94,3 +94,5 @@ W31B: W31A holdout inadequate (252/524, 12 days, candidate Brier worse than base
 W31B1: fix conditional expression syntax in fictional feed; W31B failed before tests executed. All validations retained; CI pending.
 
 W31B2: explicitly type synthetic price maps to permit boolean suspended fields; no changes to parser logic or test assertions. CI pending.
+
+W32A: explicit list destination and fictional reminder from all six unavailable services and match detail; separate market/reminder counts; no real forecasts, persistence or sync. CI pending.

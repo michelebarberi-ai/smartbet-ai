@@ -724,4 +724,45 @@ void main(){
       expect(find.text('Promemoria demo — nessun pronostico'),findsOneWidget);
     });
   }
+  for(final size in [const Size(390,844),const Size(1280,900)]){
+    testWidgets('W32A direct reminder destination across unavailable sections at ${size.width}',(tester)async{
+      tester.view.physicalSize=size;
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const GoalVdLineWebPreview());
+      Future<void> tapVisible(Finder f)async{
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(),isNull);
+      }
+      await tapVisible(find.byKey(const Key('dashboard-personal')));
+      await tester.ensureVisible(find.byKey(const Key('demo-list-name')));
+      await tester.enterText(find.byKey(const Key('demo-list-name')),'Seconda lista');
+      await tapVisible(find.byKey(const Key('demo-list-create')));
+      await tapVisible(find.text('Torna alle sezioni'));
+      for(final name in ['Crea Schedina','Combinazioni AI','X Premium','Analisi Live AI','Risultati del Giorno','Possibili Marcatori']){
+        await tapVisible(find.text(name));
+        await tapVisible(find.byKey(const Key('module-calendar-demo')));
+        await tapVisible(find.text('Città Nord – Valle Sud'));
+        expect(find.text('Servizio non attivo'),findsOneWidget);
+        final destination=find.byKey(const Key('reminder-destination'));
+        expect(tester.widget<DropdownButton<int>>(destination).items!.length,2);
+        tester.widget<DropdownButton<int>>(destination).onChanged!(name=='Crea Schedina'?0:1);
+        await tester.pumpAndSettle();
+        await tapVisible(find.byKey(const Key('module-save-marker')));
+        expect(find.text(name=='Crea Schedina'||name=='Combinazioni AI'?
+          'Promemoria demo salvato.':'Promemoria demo già presente.'),findsOneWidget);
+        await tapVisible(find.text('Torna alle sezioni'));
+      }
+      await tapVisible(find.text('Le mie schedine'));
+      expect(find.text('1 partite · 1 selezioni'),findsOneWidget);
+      expect(find.text('0 mercati demo · 1 promemoria'),findsOneWidget);
+      await tapVisible(find.widgetWithText(ChoiceChip,'Archivio demo'));
+      expect(find.text('2 partite · 3 selezioni'),findsOneWidget);
+      expect(find.text('2 mercati demo · 1 promemoria'),findsOneWidget);
+      expect(tester.takeException(),isNull);
+    });
+  }
 }
