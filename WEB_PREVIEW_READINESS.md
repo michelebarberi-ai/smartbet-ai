@@ -78,3 +78,5 @@ W29D: isolated compatible proxy core with B65 gate snapshot, fixed legacy bucket
 W29E: local PostgreSQL reservation/completion hooks integrated with isolated proxy in disposable CI only; synthetic transport, no production connectivity or verified coverage. CI pending.
 
 W29E1: fix malformed completion-function SQL delimiters after failed run 48741389347; earlier test stages passed, proxy integration and release compile/smoke remain unverified. CI pending.
+
+W29F: conservative serialized observation update and local SQL tests, no new-day bootstrap, watermark advancement or real provider transport. CI pending; verified consumer coverage and provenance still unavailable.

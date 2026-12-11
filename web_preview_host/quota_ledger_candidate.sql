@@ -95,4 +95,48 @@ BEGIN
 END;
 $finish$;
 REVOKE ALL ON FUNCTION web_quota_candidate.finish(bigint,boolean) FROM PUBLIC;
+-- W29F: conservative same-day observation update; trusted server input only.
+-- Cannot bootstrap coverage, advance the acknowledged watermark, refund an
+-- attempt, or authorize a new day. A separate verified reconciler is needed.
+CREATE FUNCTION web_quota_candidate.observe(
+  p_at timestamptz,p_daily_limit integer,p_daily_remaining integer,
+  p_minute_limit integer,p_minute_remaining integer
+) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER
+SET search_path = pg_catalog, web_quota_candidate
+AS $observe$
+DECLARE
+  c web_quota_candidate.control%ROWTYPE;
+  n timestamptz;
+  start_utc timestamptz;
+BEGIN
+  SELECT * INTO c FROM web_quota_candidate.control WHERE singleton FOR UPDATE;
+  n := clock_timestamp();
+  start_utc := date_trunc('day', n AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+  IF NOT FOUND OR c.coverage_verified IS DISTINCT FROM true OR
+    c.observed_at IS NULL OR c.observed_at < start_utc OR c.observed_at > n OR
+    p_at IS NULL OR p_at < start_utc OR p_at > n OR
+    n-p_at > interval '15 seconds' OR p_at <= c.observed_at THEN
+    RETURN false;
+  END IF;
+  -- A newer inconsistent observation quarantines the candidate. A stale
+  -- observation cannot supersede a newer accepted one.
+  IF p_daily_limit IS DISTINCT FROM 7500 OR c.daily_limit IS DISTINCT FROM 7500 OR
+    c.daily_remaining IS NULL OR p_daily_remaining IS NULL OR
+    p_daily_remaining < 0 OR p_daily_remaining > p_daily_limit OR
+    p_daily_remaining > c.daily_remaining OR
+    p_minute_limit IS NULL OR p_minute_limit < 1 OR
+    p_minute_remaining IS NULL OR p_minute_remaining < 0 OR
+    p_minute_remaining > p_minute_limit THEN
+    UPDATE web_quota_candidate.control SET coverage_verified=false WHERE singleton;
+    RETURN false;
+  END IF;
+  UPDATE web_quota_candidate.control SET observed_at=p_at,
+    daily_limit=p_daily_limit,daily_remaining=p_daily_remaining,
+    minute_limit=p_minute_limit,minute_remaining=p_minute_remaining
+    WHERE singleton;
+  RETURN true;
+END;
+$observe$;
+REVOKE ALL ON FUNCTION web_quota_candidate.observe(timestamptz,integer,integer,integer,integer) FROM PUBLIC;
 COMMIT;

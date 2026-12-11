@@ -34,3 +34,6 @@ echo 'W29C PostgreSQL atomic quota race passed'
 # W29E: exercise the Node proxy against this same disposable database.
 export W29_DISPOSABLE_TEST=yes W29_PSQL="$psql"
 node --test web_preview_host/quota_ledger_hooks_candidate.test.js
+
+# W29F: conservative observation and crash accounting checks.
+"$psql" -X -v ON_ERROR_STOP=1 -f web_preview_host/quota_reconciliation_candidate.test.sql
