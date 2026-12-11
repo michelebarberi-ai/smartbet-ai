@@ -92,3 +92,5 @@ W31A: pinned existing B91 historical archive audit, original parser and chronolo
 W31B: W31A holdout inadequate (252/524, 12 days, candidate Brier worse than baseline); original Intermarket feed parser connected to synthetic diagnostic only, complete fixed-identity snapshot required. CI pending; live data and rights still blocked.
 
 W31B1: fix conditional expression syntax in fictional feed; W31B failed before tests executed. All validations retained; CI pending.
+
+W31B2: explicitly type synthetic price maps to permit boolean suspended fields; no changes to parser logic or test assertions. CI pending.

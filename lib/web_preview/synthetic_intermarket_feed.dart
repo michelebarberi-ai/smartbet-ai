@@ -30,7 +30,7 @@ IntermarketSnapshot parseSyntheticIntermarketSnapshot({
 /// Provider-shaped fixture used only by the independent diagnostic and tests.
 Map<String,dynamic> syntheticIntermarketFeedRow({bool incompatible=false}){
   Map<String,dynamic> bet(int id,String positive,String negative,double p)=>{
-    'id':id,'values':[
+    'id':id,'values':<Map<String,dynamic>>[
       {'value':positive,'odd':(1/p).toString()},
       {'value':negative,'odd':(1/(1-p)).toString()},
     ],
