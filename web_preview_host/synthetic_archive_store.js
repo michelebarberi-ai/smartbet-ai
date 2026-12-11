@@ -78,10 +78,11 @@ async function createSyntheticArchiveStore({directory,account}){
     rows:s.rows,canRollback:s.backup!==null};}
   return {
     async read(){return publicState(await load());},
-    async importRows({incomingAccount,rows,expectedGeneration,consent,confirmed}){
+    async importRows({incomingAccount,rows,expectedGeneration,consent,confirmed,authorize=()=>true}){
       if(incomingAccount!==account||consent!==true||confirmed!==true)throw Error('DENIED');
       const incoming=checkedRows(rows);
       return exclusive(async s=>{
+        if(authorize()!==true)throw Error('DENIED');
         if(s.generation!==expectedGeneration)throw Error('STALE');
         const byId=new Map(s.rows.map(r=>[r.id,r]));
         let added=0,unchanged=0;const conflicts=[];
@@ -94,6 +95,7 @@ async function createSyntheticArchiveStore({directory,account}){
         if(byId.size>maxRows)throw Error('INVALID_ROWS');
         if(added){
           const next={...s,generation:s.generation+1,rows:[...byId.values()],backup:s.rows};
+          if(authorize()!==true)throw Error('DENIED');
           await persist(next);s=next;
         }
         return {...publicState(s),added,unchanged,conflicts};
@@ -110,4 +112,4 @@ async function createSyntheticArchiveStore({directory,account}){
     }
   };
 }
-module.exports={createSyntheticArchiveStore};
+module.exports={createSyntheticArchiveStore,checkedRows};

@@ -98,3 +98,5 @@ W31B2: explicitly type synthetic price maps to permit boolean suspended fields; 
 W32A: explicit list destination and fictional reminder from all six unavailable services and match detail; separate market/reminder counts; no real forecasts, persistence or sync. CI pending.
 
 W32B: explicit demo-only JSON backup/restore, bounded and atomic, manual copy, no automatic persistence or real sync. CI pending.
+
+W33A: unregistered session-bound synthetic import protocol with single-use plans and pre-mutation authorization checks; real account enrollment, transactional revocation, actual personal-list/mobile mapping and deployment remain blocked. CI pending.
