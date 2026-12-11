@@ -28,9 +28,9 @@ void main(){
         }
       }
       await nav('Impostazioni');
-      expect(find.text('Stato del progetto — W28'),findsOneWidget);
+      expect(find.text('Stato del progetto'),findsOneWidget);
       expect(find.text('Area amministratore — non attiva'),findsOneWidget);
-      expect(find.text('Prima della messa online'),findsOneWidget);
+      expect(find.text('Prima del collegamento reale'),findsOneWidget);
       await nav('Calendario');
       await tap(find.text('Città Nord – Valle Sud'));
       expect(find.text('Terna mancante: nessuna analisi.'),findsOneWidget);

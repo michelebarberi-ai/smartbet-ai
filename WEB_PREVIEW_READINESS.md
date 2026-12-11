@@ -114,3 +114,7 @@ W35B: owner-authorized one-time private demo deployment gated by full CI and ano
 W35B1: W35B run 48882591026 rejected workflow before job creation (zero jobs). Fix unquoted YAML expression containing colon-space by folded scalar, repin exact parent/commit message and select Node 22 for pinned Wrangler. No deployment script changes, no token use or remote mutation occurred in failed run. Same explicit one-time authorized demo-only deployment; full CI, Access checks, and fail-closed hostname disable retained. CI pending.
 
 W36A: compact action-first dashboard after owner's actual iPhone feedback. CI pending, not deployed; all real-data gates remain closed.
+
+W36A1: W36A run 48884343191 failed both Chrome widget tests on the renamed project status heading; update both obsolete headings to their new exact text. Keep all assertions and gates. No app logic or deployment changes. CI pending.
+
+W37 planned: professional competition and fixture statistics workspace with verified real data, charts, coverage, provenance and separate model validation; not implemented. Live feed authorization and quota gates remain open.
