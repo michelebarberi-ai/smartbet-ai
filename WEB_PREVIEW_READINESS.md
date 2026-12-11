@@ -110,3 +110,5 @@ W34B: actual release desktop pointer navigation and synthetic reminder/duplicate
 W35A: inert private static hosting candidate and bundle limit audit, CI pending. No remote account or service exists; approval and verified owner-only Access required before deployment. No real data/account/sync activation.
 
 W35B: owner-authorized one-time private demo deployment gated by full CI and anonymous Access checks; no future automatic deployment. Pending CI; not yet published or verified.
+
+W35B1: W35B run 48882591026 rejected workflow before job creation (zero jobs). Fix unquoted YAML expression containing colon-space by folded scalar, repin exact parent/commit message and select Node 22 for pinned Wrangler. No deployment script changes, no token use or remote mutation occurred in failed run. Same explicit one-time authorized demo-only deployment; full CI, Access checks, and fail-closed hostname disable retained. CI pending.

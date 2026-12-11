@@ -86,13 +86,21 @@ jobs:
           PREVIEW_SMOKE_ROOT="$RUNNER_TEMP/goalvdline-isolated/build/web" node --test web_preview_host/preview_compiled_browser.test.js
       - name: W35A inspect static hosting candidate (no upload or deploy)
         run: PREVIEW_SMOKE_ROOT="$RUNNER_TEMP/goalvdline-isolated/build/web" node --test web_preview_host/cloudflare_preview_candidate.test.js
+      - name: W35B select supported Node runtime
+        if: >-
+          ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/goalvdline-web-preview' && github.repository == 'michelebarberi-ai/smartbet-ai' && github.event.before == '0b94bf65f85d4567f93dac36c6aa7a1117937e05' && github.event.head_commit.message == 'deploy(web-w35b1): fix YAML for authorized one-time private synthetic preview' && github.run_attempt == 1 }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: W35B install pinned deployment CLI without Cloudflare credentials
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/goalvdline-web-preview' && github.repository == 'michelebarberi-ai/smartbet-ai' && github.event.before == '6384062b70930d0ca32b92e7e84674418bfdfae0' && github.event.head_commit.message == 'deploy(web-w35b): authorized one-time private synthetic preview' && github.run_attempt == 1 }}
+        if: >-
+          ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/goalvdline-web-preview' && github.repository == 'michelebarberi-ai/smartbet-ai' && github.event.before == '0b94bf65f85d4567f93dac36c6aa7a1117937e05' && github.event.head_commit.message == 'deploy(web-w35b1): fix YAML for authorized one-time private synthetic preview' && github.run_attempt == 1 }}
         run: |
           node --version
           npm install --prefix "$RUNNER_TEMP/goalvdline-deployer" --no-audit --no-fund --save-exact wrangler@4.173.0
       - name: W35B authorized one-time private deployment after all tests
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/goalvdline-web-preview' && github.repository == 'michelebarberi-ai/smartbet-ai' && github.event.before == '6384062b70930d0ca32b92e7e84674418bfdfae0' && github.event.head_commit.message == 'deploy(web-w35b): authorized one-time private synthetic preview' && github.run_attempt == 1 }}
+        if: >-
+          ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/goalvdline-web-preview' && github.repository == 'michelebarberi-ai/smartbet-ai' && github.event.before == '0b94bf65f85d4567f93dac36c6aa7a1117937e05' && github.event.head_commit.message == 'deploy(web-w35b1): fix YAML for authorized one-time private synthetic preview' && github.run_attempt == 1 }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
