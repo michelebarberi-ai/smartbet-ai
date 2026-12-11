@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'preview_research.dart';
 import 'native_core_diagnostic.dart';
 import 'native_smartbet_diagnostic.dart';
+import 'native_four_core_diagnostic.dart';
 import 'synthetic_engine_exchange.dart';
 import 'synthetic_exchange_panel.dart';
 
@@ -91,6 +92,7 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
   String _market='1';
   NativeCoreDiagnostic? _diagnostic;
   NativeSmartBetDiagnostic? _smartDiagnostic;
+  NativeFourCoreDiagnostic? _fourDiagnostic;
   bool _diagnosticFailed=false;
   @override
   void initState(){super.initState();_fixture=widget.initial??previewFixtures.first;}
@@ -156,14 +158,20 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
           try{
             final result=runNativeCoreDiagnostic();
             final smart=runNativeSmartBetDiagnostic();
-            setState((){_diagnostic=result;_smartDiagnostic=smart;_diagnosticFailed=false;});
-          }catch(_){setState((){_diagnostic=null;_smartDiagnostic=null;_diagnosticFailed=true;});}
+            final four=runNativeFourCoreDiagnostic(reverse:false,asOf:DateTime.utc(2030,1,1));
+            setState((){_diagnostic=result;_smartDiagnostic=smart;_fourDiagnostic=four;_diagnosticFailed=false;});
+          }catch(_){setState((){_diagnostic=null;_smartDiagnostic=null;_fourDiagnostic=null;_diagnosticFailed=true;});}
         },child:const Text('Verifica codice originale')),
         if(_diagnosticFailed)const Text('Verifica tecnica non riuscita.'),
         if(_smartDiagnostic!=null)...[
           Text('Nucleo SmartBet: Smart Score ${_smartDiagnostic!.score}',key:const Key('native-smartbet-score')),
           Text('1 / X / 2: ${_smartDiagnostic!.probabilities["home"]}% / ${_smartDiagnostic!.probabilities["draw"]}% / ${_smartDiagnostic!.probabilities["away"]}%'),
           const Text('Formule B91 su forma inventata; non riferite alla partita selezionata.'),
+        ],
+        if(_fourDiagnostic!=null)...[
+          Text('Nucleo Meta: ${_fourDiagnostic!.meta.forecasts.length} mercati demo confrontati',key:const Key('native-meta-check')),
+          const Text('Meta in ombra · senza storico · simulatore dipendente da Diego.'),
+          const Text('Nessuna selezione ufficiale e nessuna analisi della partita selezionata.'),
         ],
         if(_diagnostic!=null)...[
           Text('Nucleo Diego: ${_diagnostic!.diegoCore.simulations} simulazioni demo completate'),

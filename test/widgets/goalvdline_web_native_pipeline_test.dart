@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:smartbet_ai_new/web_preview/native_four_core_diagnostic.dart';
+import 'package:smartbet_ai_new/web_preview/native_smartbet/meta_shadow_core.dart' as shadow;
 import 'package:smartbet_ai_new/web_preview/native_smartbet_diagnostic.dart';
 import 'package:smartbet_ai_new/web_preview/synthetic_engine_exchange.dart';
 import '../support/web_synthetic_pipeline.dart';
@@ -151,5 +153,41 @@ void main(){
       expect(actual.score,inInclusiveRange(1,99));
       expect(actual.expectedGoals['total'],closeTo(actual.expectedGoals['home']!+actual.expectedGoals['away']!,1e-10));
     }
+  });
+  test('W30B isolated four-core composition matches B91 no-history forecasts',(){
+    final at=DateTime.utc(2030,1,1);
+    for(final reverse in [false,true]){
+      final actual=runNativeFourCoreDiagnostic(reverse:reverse,asOf:at);
+      final original=runSyntheticPipeline(reverse:reverse,asOf:at);
+      expect(actual.fixtureId,original.fixtureId);
+      expect(actual.smartBet,original.smartBet);
+      expect(actual.diego,original.diego);
+      expect(actual.simulator,original.simulator);
+      expect(actual.meta.forecasts.length,12);
+      for(final f in actual.meta.forecasts){
+        final expected=original.meta.forecasts.singleWhere((x)=>x.market==f.market);
+        expect(f.probability,closeTo(expected.probability,1e-10));
+        expect(f.smartBetWeight,expected.smartBetWeight);
+        expect(f.diegoWeight,expected.diegoWeight);
+        expect(f.simulatorWeight,expected.simulatorWeight);
+        expect(f.disagreementPoints,closeTo(expected.disagreementPoints,1e-10));
+        expect(f.status.name,expected.status.name);
+        expect(f.evidenceQualified,isFalse);
+        expect(f.allowedForLiveSelection,isFalse);
+      }
+    }
+    expect(()=>runNativeFourCoreDiagnostic(reverse:false,asOf:DateTime.utc(2030,1,2)),throwsArgumentError);
+  });
+  test('W30B shadow core refuses missing primary and does not count unproven simulator',(){
+    final at=DateTime.utc(2030,1,1),kickoff=DateTime.utc(2030,1,2);
+    final core=const shadow.GoalVdLineFourthBrainService();
+    final a=core.evaluate(fixtureId:900000001,country:'Demo',league:'Demo',
+      kickoffAt:kickoff,asOf:at,smartBet:{'1':.6,'X':.2},diego:{'1':.3},
+      simulator:{'1':.9},simulatorInputSource:'unknown',expanded:true);
+    expect(a.forecasts.length,1);
+    final f=a.forecasts.single;
+    expect(f.market,'1');expect(f.probability,closeTo(.45,1e-10));
+    expect(f.simulatorWeight,0);expect(f.status,shadow.GoalVdLineFourthBrainStatus.divergentShadow);
+    expect(f.allowedForLiveSelection,isFalse);
   });
 }

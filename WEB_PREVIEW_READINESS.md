@@ -82,3 +82,5 @@ W29E1: fix malformed completion-function SQL delimiters after failed run 4874138
 W29F: conservative serialized observation update and local SQL tests, no new-day bootstrap, watermark advancement or real provider transport. CI pending; verified consumer coverage and provenance still unavailable.
 
 W30A: B91 SmartBet math source isolation and browser diagnostic on fictional form, parity test and Chrome widget checks pending CI. No full SmartBet orchestration, real data or Meta runtime integration. W29 real-service gates remain open.
+
+W30B: four mathematical nuclei compose in isolated preview on fixed fictional data, Meta no-history shadow branch only; B91 parity and Chrome diagnostic tests pending. No real orchestration, evidence, selection or data connectivity.

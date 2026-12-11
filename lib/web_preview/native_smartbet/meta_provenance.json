@@ -1,0 +1,16 @@
+{
+  "sourceCommit": "dfd9c35971f48036ed1b4ff317be47678ea170b0",
+  "source": "lib/services/goalvdline_fourth_brain_service.dart",
+  "sourceBlob": "5a883d8e1c918693afe9123f076c152d91af4d95",
+  "adaptations": [
+    "retain forecast/report/status types, common market definitions, validation, SmartBet mapping, no-history evaluate weighting and sorting",
+    "exclude history, storage, orchestration, native extended comparison and adapters",
+    "fix historical parent weight to original no-history 0.5, evidence false",
+    "local AnalysisResult import"
+  ],
+  "compositionSource": {
+    "commit": "90957160c8b8c7a7644bf7d8a661f92049fdff72",
+    "path": "test/support/web_synthetic_pipeline.dart",
+    "adaptation": "browser-safe imports and diagnostic names only"
+  }
+}

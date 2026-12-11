@@ -40,6 +40,8 @@ void main(){
       expect(find.text('Integrazione reale non attiva'),findsOneWidget);
       await tap(find.byKey(const Key('native-core-check')));
       expect(find.byKey(const Key('native-smartbet-score')),findsOneWidget);
+      expect(find.byKey(const Key('native-meta-check')),findsOneWidget);
+      expect(find.text('Nucleo Meta: 12 mercati demo confrontati'),findsOneWidget);
       await nav('Storico');
       expect(find.text('Sincronizzazione reale disattivata'),findsOneWidget);
       expect(tester.takeException(),isNull);
