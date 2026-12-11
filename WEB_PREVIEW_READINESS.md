@@ -88,3 +88,5 @@ W30B: four mathematical nuclei compose in isolated preview on fixed fictional da
 W30C: actual calculated synthetic four-core values validated and displayed for 12 common markets, with primary disagreement; fixed case only, no data feed or evidence. CI pending.
 
 W31A: pinned existing B91 historical archive audit, original parser and chronological holdout, publisher CC BY 4.0 declaration with attribution and source caveats. Structural check complete; CI metrics pending, exact derivation/rights still unverified, no web bundle data copy or live activation.
+
+W31B: W31A holdout inadequate (252/524, 12 days, candidate Brier worse than baseline); original Intermarket feed parser connected to synthetic diagnostic only, complete fixed-identity snapshot required. CI pending; live data and rights still blocked.

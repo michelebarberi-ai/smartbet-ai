@@ -1,3 +1,4 @@
+import 'synthetic_intermarket_feed.dart';
 import '../services/goalvdline_quote_lab.dart';
 import 'native_research/goalvdline_intermarket.dart';
 import 'native_research/goalvdline_intermarket_constraints.dart';
@@ -23,18 +24,11 @@ class NativeIntermarketDiagnostic{
   const NativeIntermarketDiagnostic(this.base,this.expanded,this.summary);
 }
 NativeIntermarketDiagnostic runIntermarketDiagnostic({bool incompatible=false}){
-  // Coherent abstract event frequencies converted to fictional complementary prices.
-  IntermarketPair pair(double p)=>IntermarketPair(1/p,1/(1-p));
-  final snapshot=IntermarketSnapshot(fixtureId:900000001,bookmakerId:900000001,
-    bookmaker:'Fonte demo',updatedAt:DateTime.utc(2025,1,1,10),
-    pairs:{
-      IntermarketMarket.bothScore:pair(incompatible ? .8 : .4),
-      IntermarketMarket.over15:pair(.6),
-      IntermarketMarket.homeScores:pair(.65),
-      IntermarketMarket.awayScores:pair(.55),
-    });
-  if(!snapshot.usable(fixture:900000001,kickoff:DateTime.utc(2025,1,1,15),
-    now:DateTime.utc(2025,1,1,11)))throw StateError('Snapshot demo non valido');
+  // Parse provider-shaped fictional data using the original B91 parser.
+  final snapshot=parseSyntheticIntermarketSnapshot(
+    rows:[syntheticIntermarketFeedRow(incompatible:incompatible)],
+    fixtureId:900000001,bookmakerId:900000001,bookmaker:'Fonte demo',
+    kickoff:DateTime.utc(2025,1,1,15),now:DateTime.utc(2025,1,1,11));
   final base=const GoalVdLineIntermarket().analyze(snapshot);
   final expanded=const GoalVdLineIntermarketConstraints().analyze(snapshot);
   final ranges={...base.ranges,...expanded.ranges};
