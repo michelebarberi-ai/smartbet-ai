@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'synthetic_engine_exchange.dart';
 import 'native_smartbet/statistics_engine.dart';
 import 'native_smartbet/team_analyzer.dart';
 import '../models/analysis_result.dart';
@@ -69,4 +71,27 @@ NativeFourCoreDiagnostic runNativeFourCoreDiagnostic({required bool reverse,requ
     smartBet:smartMarkets,diego:diego,simulator:simulator,
     simulatorInputSource:'diego',expanded:true);
   return NativeFourCoreDiagnostic(fixtureId,smartMarkets,diego,simulator,meta);
+}
+
+/// W30C: validate the calculated outputs, never use the invented UI vector.
+/// This format is deliberately limited to the two synthetic fixtures.
+SyntheticEngineExchange validateNativeFourCoreDiagnostic(NativeFourCoreDiagnostic result){
+  final at=result.meta.evaluatedAt;
+  if(result.meta.fixtureId!=result.fixtureId||
+      result.meta.forecasts.length!=SyntheticEngineExchange.markets.length||
+      result.meta.forecasts.any((f)=>f.allowedForLiveSelection||f.evidenceQualified||
+        f.simulatorInputSource!='diego')){
+    throw const FormatException('Invalid native diagnostic provenance');
+  }
+  Map<String,double> common(Map<String,double> row)=>{
+    for(final market in SyntheticEngineExchange.markets)market:row[market]!,
+  };
+  return SyntheticEngineExchange.decode(jsonEncode({
+    'schema':SyntheticEngineExchange.schema,'source':'synthetic-only',
+    'fixtureId':result.fixtureId,'asOf':at.toIso8601String(),
+    'simulatorInputSource':'diego','allowedForLiveSelection':false,'evidenceQualified':false,
+    'values':{'smartBet':common(result.smartBet),'diego':common(result.diego),
+      'simulator':common(result.simulator),
+      'meta':{for(final f in result.meta.forecasts)f.market:f.probability}},
+  }),expectedFixtureId:result.fixtureId,expectedAsOf:at);
 }

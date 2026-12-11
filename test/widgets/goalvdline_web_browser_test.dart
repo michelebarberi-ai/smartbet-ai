@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:smartbet_ai_new/web_preview/native_four_core_diagnostic.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartbet_ai_new/web_preview/goalvdline_web_preview.dart';
 
@@ -42,6 +43,22 @@ void main(){
       expect(find.byKey(const Key('native-smartbet-score')),findsOneWidget);
       expect(find.byKey(const Key('native-meta-check')),findsOneWidget);
       expect(find.text('Nucleo Meta: 12 mercati demo confrontati'),findsOneWidget);
+      final packet=validateNativeFourCoreDiagnostic(runNativeFourCoreDiagnostic(reverse:false,asOf:DateTime.utc(2030,1,1)));
+      final marketFinder=find.byKey(const Key('native-computed-market'));
+      expect(marketFinder,findsOneWidget);
+      expect(tester.widget<DropdownButton<String>>(marketFinder).items!.length,12);
+      void verifyValues(String market){
+        for(final e in const {'smartBet':'SmartBet','diego':'Diego','simulator':'Simulatore','meta':'Meta'}.entries){
+          final text=tester.widget<Text>(find.byKey(ValueKey('native-computed-${e.key}')));
+          expect(text.data,'${e.value} · ${(packet.values[e.key]![market]!*100).toStringAsFixed(1)}%');
+        }
+      }
+      verifyValues('1');
+      // Exercise the same selection callback without relying on menu placement.
+      tester.widget<DropdownButton<String>>(marketFinder).onChanged!('OVER 2.5');
+      await tester.pumpAndSettle();
+      verifyValues('OVER 2.5');
+      expect(find.byKey(const Key('native-computed-gap')),findsOneWidget);
       await nav('Storico');
       expect(find.text('Sincronizzazione reale disattivata'),findsOneWidget);
       expect(tester.takeException(),isNull);

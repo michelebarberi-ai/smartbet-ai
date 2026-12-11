@@ -93,6 +93,8 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
   NativeCoreDiagnostic? _diagnostic;
   NativeSmartBetDiagnostic? _smartDiagnostic;
   NativeFourCoreDiagnostic? _fourDiagnostic;
+  SyntheticEngineExchange? _fourPacket;
+  String _nativeMarket='1';
   bool _diagnosticFailed=false;
   @override
   void initState(){super.initState();_fixture=widget.initial??previewFixtures.first;}
@@ -159,8 +161,9 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
             final result=runNativeCoreDiagnostic();
             final smart=runNativeSmartBetDiagnostic();
             final four=runNativeFourCoreDiagnostic(reverse:false,asOf:DateTime.utc(2030,1,1));
-            setState((){_diagnostic=result;_smartDiagnostic=smart;_fourDiagnostic=four;_diagnosticFailed=false;});
-          }catch(_){setState((){_diagnostic=null;_smartDiagnostic=null;_fourDiagnostic=null;_diagnosticFailed=true;});}
+            final validated=validateNativeFourCoreDiagnostic(four);
+            setState((){_diagnostic=result;_smartDiagnostic=smart;_fourDiagnostic=four;_fourPacket=validated;_nativeMarket='1';_diagnosticFailed=false;});
+          }catch(_){setState((){_diagnostic=null;_smartDiagnostic=null;_fourDiagnostic=null;_fourPacket=null;_nativeMarket='1';_diagnosticFailed=true;});}
         },child:const Text('Verifica codice originale')),
         if(_diagnosticFailed)const Text('Verifica tecnica non riuscita.'),
         if(_smartDiagnostic!=null)...[
@@ -172,6 +175,22 @@ class _PreviewEngineComparisonState extends State<PreviewEngineComparison>{
           Text('Nucleo Meta: ${_fourDiagnostic!.meta.forecasts.length} mercati demo confrontati',key:const Key('native-meta-check')),
           const Text('Meta in ombra · senza storico · simulatore dipendente da Diego.'),
           const Text('Nessuna selezione ufficiale e nessuna analisi della partita selezionata.'),
+          if(_fourPacket!=null)...[
+            const Divider(),
+            const Text('Risultati calcolati dai nuclei B91',style:TextStyle(fontWeight:FontWeight.bold)),
+            const Text('Caso tecnico: Demo A – Demo B · dati inventati, calcoli originali.'),
+            DropdownButton<String>(key:const Key('native-computed-market'),isExpanded:true,value:_nativeMarket,
+              items:[for(final m in SyntheticEngineExchange.markets)DropdownMenuItem(value:m,child:Text(m))],
+              onChanged:(m){if(m!=null)setState(()=>_nativeMarket=m);}),
+            for(final e in const {'smartBet':'SmartBet','diego':'Diego','simulator':'Simulatore','meta':'Meta'}.entries)...[
+              Text('${e.value} · ${_pct(_fourPacket!.values[e.key]![_nativeMarket]!)}',key:ValueKey('native-computed-${e.key}')),
+              LinearProgressIndicator(value:_fourPacket!.values[e.key]![_nativeMarket]!,color:const Color(0xFF34D399)),
+              const SizedBox(height:8),
+            ],
+            Text('Scostamento SmartBet / Diego: ${_fourDiagnostic!.meta.forecasts.singleWhere((f)=>f.market==_nativeMarket).disagreementPoints.toStringAsFixed(1)} pp',key:const Key('native-computed-gap')),
+            Text(_fourDiagnostic!.meta.forecasts.singleWhere((f)=>f.market==_nativeMarket).disagreementPoints>=20?'Divergenza elevata · Meta in ombra':'Confronto esplorativo · Meta in ombra'),
+            const Text('Accordo non equivale ad accuratezza. Nessuna evidenza storica.'),
+          ],
         ],
         if(_diagnostic!=null)...[
           Text('Nucleo Diego: ${_diagnostic!.diegoCore.simulations} simulazioni demo completate'),

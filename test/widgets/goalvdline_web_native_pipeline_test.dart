@@ -190,4 +190,19 @@ void main(){
     expect(f.simulatorWeight,0);expect(f.status,shadow.GoalVdLineFourthBrainStatus.divergentShadow);
     expect(f.allowedForLiveSelection,isFalse);
   });
+  test('W30C validated exchange contains only calculated B91 diagnostic outputs',(){
+    for(final reverse in [false,true]){
+      final result=runNativeFourCoreDiagnostic(reverse:reverse,asOf:DateTime.utc(2030,1,1));
+      final packet=validateNativeFourCoreDiagnostic(result);
+      expect(packet.fixtureId,result.fixtureId);
+      expect(packet.allowedForLiveSelection,isFalse);
+      expect(packet.evidenceQualified,isFalse);
+      for(final market in SyntheticEngineExchange.markets){
+        expect(packet.values['smartBet']![market],result.smartBet[market]);
+        expect(packet.values['diego']![market],result.diego[market]);
+        expect(packet.values['simulator']![market],result.simulator[market]);
+        expect(packet.values['meta']![market],result.meta.forecasts.singleWhere((f)=>f.market==market).probability);
+      }
+    }
+  });
 }

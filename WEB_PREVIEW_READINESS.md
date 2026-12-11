@@ -84,3 +84,5 @@ W29F: conservative serialized observation update and local SQL tests, no new-day
 W30A: B91 SmartBet math source isolation and browser diagnostic on fictional form, parity test and Chrome widget checks pending CI. No full SmartBet orchestration, real data or Meta runtime integration. W29 real-service gates remain open.
 
 W30B: four mathematical nuclei compose in isolated preview on fixed fictional data, Meta no-history shadow branch only; B91 parity and Chrome diagnostic tests pending. No real orchestration, evidence, selection or data connectivity.
+
+W30C: actual calculated synthetic four-core values validated and displayed for 12 common markets, with primary disagreement; fixed case only, no data feed or evidence. CI pending.
