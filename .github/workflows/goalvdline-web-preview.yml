@@ -84,3 +84,5 @@ jobs:
           export CHROME_EXECUTABLE="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           test -x "$CHROME_EXECUTABLE"
           PREVIEW_SMOKE_ROOT="$RUNNER_TEMP/goalvdline-isolated/build/web" node --test web_preview_host/preview_compiled_browser.test.js
+      - name: W35A inspect static hosting candidate (no upload or deploy)
+        run: PREVIEW_SMOKE_ROOT="$RUNNER_TEMP/goalvdline-isolated/build/web" node --test web_preview_host/cloudflare_preview_candidate.test.js
