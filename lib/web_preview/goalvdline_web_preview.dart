@@ -18,7 +18,8 @@ class GoalVdLineWebPreview extends StatelessWidget{
     title:'GoalVdLine Web — anteprima',
     theme:ThemeData(useMaterial3:true,brightness:Brightness.dark,
       scaffoldBackgroundColor:_night,
-      colorScheme:ColorScheme.fromSeed(seedColor:_emerald,brightness:Brightness.dark),
+      colorScheme:ColorScheme.fromSeed(seedColor:_emerald,brightness:Brightness.dark).copyWith(
+        primary:_emerald,surface:_night,surfaceContainerLow:_panel,surfaceContainer:_panel),
       cardColor:_panel),
     home:const _PreviewShell(),
   );
@@ -61,9 +62,12 @@ class _PreviewShellState extends State<_PreviewShell>{
     // Avoid a non-scrollable desktop rail on short landscape windows.
     final wide=viewport.width>=900&&viewport.height>=680;
     return Scaffold(
-      appBar:AppBar(backgroundColor:_night,
-        title:const Text('GoalVdLine Web',overflow:TextOverflow.ellipsis,style:TextStyle(color:_emerald,fontWeight:FontWeight.bold)),
-        actions:const [Padding(padding:EdgeInsets.only(right:16),child:Chip(label:Text('Anteprima locale')))]),
+      appBar:AppBar(backgroundColor:_night,centerTitle:false,titleSpacing:wide?18:0,
+        title:Text('GoalVdLine Web',maxLines:1,
+          style:TextStyle(color:_emerald,fontSize:wide?22:18,fontWeight:FontWeight.w800)),
+        actions:const [Padding(padding:EdgeInsets.only(right:12),child:Tooltip(
+          message:'Anteprima dimostrativa, dati reali non collegati',
+          child:Chip(visualDensity:VisualDensity.compact,label:Text('Demo'))))]),
       drawer:wide?null:Drawer(child:SafeArea(child:ListView(children:[
         const Padding(padding:EdgeInsets.all(20),child:Text('GoalVdLine AI',style:TextStyle(fontSize:22,color:_emerald))),
         for(var i=0;i<_titles.length;i++)
@@ -83,11 +87,20 @@ class _PreviewShellState extends State<_PreviewShell>{
           child:Align(alignment:Alignment.topCenter,child:ConstrainedBox(
             constraints:const BoxConstraints(maxWidth:1120),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text(_titles[_section],style:Theme.of(context).textTheme.headlineMedium),
+              Text(_titles[_section],style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w700)),
               const SizedBox(height:8),
-              const Text('Prototipo senza collegamento ai dati reali. Nessun pronostico, account o sincronizzazione attivi.',
-                style:TextStyle(color:Colors.white70)),
-              const SizedBox(height:24),
+              Container(
+                width:double.infinity,
+                padding:const EdgeInsets.symmetric(horizontal:10,vertical:8),
+                decoration:BoxDecoration(color:const Color(0xFF102338),borderRadius:BorderRadius.circular(10),
+                  border:Border.all(color:const Color(0xFF2C4154))),
+                child:const Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Icon(Icons.info_outline,color:Color(0xFFEABF78),size:16),
+                  SizedBox(width:8),
+                  Expanded(child:Text('Prototipo senza collegamento ai dati reali. Nessun pronostico, account o sincronizzazione attivi.',
+                    style:TextStyle(color:Colors.white70,fontSize:12,height:1.35))),
+                ])),
+              const SizedBox(height:14),
               switch(_section){
                 0=>_dashboard(),
                 1=>_calendar(),
@@ -105,25 +118,65 @@ class _PreviewShellState extends State<_PreviewShell>{
     );
   }
   Widget _dashboard()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    _tiles([
-      _tile('Calendario','N/D','Feed non collegato',Icons.calendar_month_outlined,onTap:()=>_select(1)),
-      _tile('Motori AI','4 moduli','Accesso previsto',Icons.psychology_outlined,onTap:()=>_select(3)),
-      _tile('Quote Lab','N/D','Studio indipendente',Icons.insights,onTap:()=>_select(2)),
+    const Text('Analisi e strumenti',style:TextStyle(fontSize:18,fontWeight:FontWeight.w700)),
+    const SizedBox(height:10),
+    _quickGrid([
+      _quick('Crea Schedina',Icons.receipt_long_outlined,()=>_openModule('Crea Schedina'),featured:true,key:const Key('dashboard-create')),
+      _quick('Combinazioni AI',Icons.auto_awesome_outlined,()=>_openModule('Combinazioni AI'),key:const Key('dashboard-combinations')),
+      _quick('Analisi Partite',Icons.analytics_outlined,()=>_openModule('Analisi Partite'),key:const Key('dashboard-analysis')),
+      _quick('X Premium',Icons.stars_outlined,()=>_openModule('X Premium'),key:const Key('dashboard-x')),
+      _quick('Analisi Live AI',Icons.monitor_heart_outlined,()=>_openModule('Analisi Live AI'),key:const Key('dashboard-live')),
+      _quick('Risultati del Giorno',Icons.scoreboard_outlined,()=>_openModule('Risultati del Giorno'),key:const Key('dashboard-results')),
+      _quick('Possibili Marcatori',Icons.sports_soccer,()=>_openModule('Possibili Marcatori'),key:const Key('dashboard-scorers')),
+      _quick('Le mie schedine',Icons.folder_outlined,()=>_openModule('Le mie schedine'),key:const Key('dashboard-personal')),
+    ]),
+    const SizedBox(height:10),
+    Align(alignment:Alignment.centerLeft,child:TextButton.icon(
+      key:const Key('web-all-modules'),onPressed:()=>_select(6),
+      icon:const Icon(Icons.apps_outlined,size:18),label:const Text('Tutte le sezioni dell’app'))),
+    const SizedBox(height:10),
+    const Text('Dati e ricerca',style:TextStyle(fontSize:18,fontWeight:FontWeight.w700)),
+    const SizedBox(height:8),
+    _quickGrid([
+      _quick('Calendario demo',Icons.calendar_month_outlined,()=>_select(1)),
+      _quick('Historical',Icons.history,()=>_openLab(false)),
+      _quick('Intermarket',Icons.insights,()=>_openLab(true)),
+      _quick('Motori AI · demo',Icons.psychology_outlined,()=>_select(3)),
+    ]),
+    const SizedBox(height:18),
+    const Text('Moduli di analisi',style:TextStyle(fontSize:18,fontWeight:FontWeight.w700)),
+    const SizedBox(height:8),
+    _quickGrid([
+      _quick('SmartBet AI',Icons.psychology_outlined,()=>_select(3)),
+      _quick('Diego AI',Icons.psychology_outlined,()=>_select(3)),
+      _quick('Simulatore AI',Icons.memory,()=>_select(3)),
+      _quick('Meta AI',Icons.hub_outlined,()=>_select(3)),
     ]),
     const SizedBox(height:12),
-    FilledButton.icon(key:const Key('web-all-modules'),onPressed:()=>_select(6),icon:const Icon(Icons.apps_outlined),label:const Text('Tutte le sezioni dell’app')),
-    const SizedBox(height:12),
-    Wrap(spacing:8,runSpacing:8,children:[
-      OutlinedButton.icon(key:const Key('dashboard-analysis'),onPressed:()=>_openModule('Analisi Partite'),icon:const Icon(Icons.analytics_outlined),label:const Text('Analisi Partite')),
-      OutlinedButton.icon(key:const Key('dashboard-personal'),onPressed:()=>_openModule('Le mie schedine'),icon:const Icon(Icons.folder_outlined),label:const Text('Le mie schedine')),
-    ]),
-    const SizedBox(height:24),
-    const Text('Moduli di analisi',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
-    const SizedBox(height:12),
-    _engines(),
-    const SizedBox(height:24),
     _info('Monitoraggio statistico','Confronto tra probabilità implicite e dati storici. Le metriche saranno disponibili dopo osservazioni verificate.',Icons.bar_chart),
   ]);
+  Widget _quickGrid(List<Widget> children)=>LayoutBuilder(builder:(context,c){
+    final columns=c.maxWidth>=680?4:c.maxWidth>=270?2:1;
+    final width=(c.maxWidth-8*(columns-1))/columns;
+    return Wrap(spacing:8,runSpacing:8,children:[
+      for(final child in children)SizedBox(width:width,child:child),
+    ]);
+  });
+  Widget _quick(String title,IconData icon,VoidCallback onTap,{Key? key,bool featured=false})=>
+    OutlinedButton(
+      key:key,onPressed:onTap,
+      style:OutlinedButton.styleFrom(
+        minimumSize:const Size(0,82),padding:const EdgeInsets.symmetric(horizontal:6,vertical:9),
+        backgroundColor:featured?const Color(0xFF12483B):_panel,
+        foregroundColor:Colors.white,
+        side:BorderSide(color:featured?_emerald:const Color(0xFF294357)),
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))),
+      child:Column(mainAxisSize:MainAxisSize.min,children:[
+        Icon(icon,color:_emerald,size:23),
+        const SizedBox(height:5),
+        Text(title,textAlign:TextAlign.center,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w600,height:1.2)),
+      ]),
+    );
   // W11: connected demo routes, with explicit gates for unavailable services.
   static const _appModules=<String,String>{
     'Crea Schedina':'Modulo non collegato.',
@@ -159,9 +212,8 @@ class _PreviewShellState extends State<_PreviewShell>{
       const SizedBox(height:8),
       const Text('Le sezioni non collegate sono soltanto anteprime di navigazione.'),
       const SizedBox(height:12),
-      _tiles([for(final entry in _appModules.entries)
-        _tile(entry.key,'Anteprima',entry.value,Icons.folder_open,
-          onTap:()=>_openModule(entry.key))]),
+      _quickGrid([for(final entry in _appModules.entries)
+        _quick(entry.key,Icons.folder_open,()=>_openModule(entry.key))]),
     ]);
   }
   static const _blockedModules=<String,String>{
@@ -249,12 +301,12 @@ class _PreviewShellState extends State<_PreviewShell>{
     const SizedBox(height:12),
     _info('Sincronizzazione app e sito','Disattivata. Il confronto degli archivi in Storico usa esclusivamente dati inventati.',Icons.sync_disabled),
     const SizedBox(height:12),
-    _info('Stato del progetto — W28',
-      'Anteprima offline, non un sito operativo. Calendario sintetico, nuclei matematici, Quote Lab e archivi demo disponibili per collaudo. Feed reali, motori completi, account, salvataggio permanente, HTTPS e secondo fattore di produzione non integrati. Nessun servizio pubblico attivo.',
+    _info('Stato del progetto',
+      'Anteprima dimostrativa, non un sito operativo. Calendario sintetico, nuclei matematici, Quote Lab e archivi demo disponibili per collaudo. Feed reali, orchestrazione completa, account applicativi e salvataggio permanente non integrati.',
       Icons.fact_check_outlined),
     const SizedBox(height:12),
-    _info('Prima della messa online',
-      'Da verificare: autorizzazione dati, quota condivisa, hosting HTTPS privato, identità e ruoli, archivi protetti e compatibilità sui dispositivi reali. Nessun collegamento attivo.',Icons.shield_outlined),
+    _info('Prima del collegamento reale',
+      'Da verificare: autorizzazione dati, quota condivisa, identità e ruoli applicativi, archivi protetti e compatibilità sui dispositivi reali. Nessun feed reale collegato.',Icons.shield_outlined),
   ]);
   Widget _calendar()=>PreviewCalendar(onOpen:(fixture)=>setState((){
     _selectedFixture=fixture;_intermarket=false;_section=_calendarTarget;

@@ -61,7 +61,7 @@ void main(){
       expect(find.text('Sincronizzazione reale disattivata'),findsOneWidget);
       await navigate('Impostazioni');
       expect(find.text('Area amministratore — non attiva'),findsOneWidget);
-      expect(find.text('Stato del progetto — W28'),findsOneWidget);
+      expect(find.text('Stato del progetto'),findsOneWidget);
       await navigate('Calendario');
       await navigate('Dashboard');
       expect(find.byKey(const Key('web-all-modules')),findsOneWidget);
@@ -171,7 +171,7 @@ void main(){
       await tester.tap(settings);
       await tester.pumpAndSettle();
       expect(find.text('Area amministratore — non attiva'),findsOneWidget);
-      expect(find.text('Stato del progetto — W28'),findsOneWidget);
+      expect(find.text('Stato del progetto'),findsOneWidget);
       expect(tester.takeException(),isNull);
     });
   }
@@ -820,4 +820,32 @@ void main(){
     expect(archive.exportBackup(),source.exportBackup());
     expect(tester.widget<OutlinedButton>(restore).onPressed,isNull);
   });
+  for(final size in [const Size(320,640),const Size(390,844),const Size(768,1024),const Size(1280,900)]){
+    testWidgets('W36A compact home actions and full title at ${size.width}',(tester)async{
+      tester.view.physicalSize=size;
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const GoalVdLineWebPreview());
+      expect(find.text('GoalVdLine Web'),findsOneWidget);
+      expect(find.text('Anteprima locale'),findsNothing);
+      final keys=['dashboard-create','dashboard-combinations','dashboard-analysis','dashboard-x',
+        'dashboard-live','dashboard-results','dashboard-scorers','dashboard-personal'];
+      for(final key in keys){
+        final finder=find.byKey(Key(key));
+        expect(finder,findsOneWidget);
+        expect(tester.getSize(finder).height,lessThan(120));
+      }
+      final first=find.byKey(const Key('dashboard-create'));
+      final second=find.byKey(const Key('dashboard-combinations'));
+      expect(tester.getTopLeft(first).dy,tester.getTopLeft(second).dy);
+      expect(tester.getTopLeft(second).dx,greaterThan(tester.getTopLeft(first).dx));
+      expect(first.hitTestable(),findsOneWidget);
+      expect(find.byKey(const Key('dashboard-analysis')).hitTestable(),findsOneWidget);
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(find.text('Servizio non attivo'),findsOneWidget);
+      expect(tester.takeException(),isNull);
+    });
+  }
 }
