@@ -100,3 +100,5 @@ W32A: explicit list destination and fictional reminder from all six unavailable 
 W32B: explicit demo-only JSON backup/restore, bounded and atomic, manual copy, no automatic persistence or real sync. CI pending.
 
 W33A: unregistered session-bound synthetic import protocol with single-use plans and pre-mutation authorization checks; real account enrollment, transactional revocation, actual personal-list/mobile mapping and deployment remain blocked. CI pending.
+
+W33B: exact B91 pure model test snapshot with provenance; older web-branch model loses fields and demo backup rejects incompatible schema. No actual migration or sync. CI pending.

@@ -36,6 +36,8 @@ jobs:
         run: flutter test --no-pub test/widgets/goalvdline_web_intermarket_feed_test.dart
       - name: W28 Chrome widget runtime acceptance (not release browser test)
         run: flutter test --platform chrome --no-pub test/widgets/goalvdline_web_browser_test.dart
+      - name: W33B B91 mobile coupon schema compatibility audit (fictional only)
+        run: flutter test --no-pub test/widgets/goalvdline_web_mobile_schema_test.dart
       - name: W33A session-bound synthetic archive protocol (no routes)
         run: node --test web_preview_host/synthetic_sync_candidate.test.js
       - name: Test local access gate

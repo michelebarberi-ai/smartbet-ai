@@ -1,0 +1,15 @@
+{
+  "sourceCommit": "dfd9c35971f48036ed1b4ff317be47678ea170b0",
+  "sourcePath": "lib/services/personal_coupon_store.dart",
+  "sourceBlob": "ad4dd1dd4946c29437ad69f55bbcdbd1c6971d4b",
+  "extraction": [
+    "personalMarketKey through PersonalSourceEvidence before local store",
+    "PersonalResearchObservation through PersonalVerifiedScore to end of file"
+  ],
+  "excluded": [
+    "PersonalCouponStore",
+    "Flutter foundation and SharedPreferences imports"
+  ],
+  "legacyBranchBlob": "96c925da78780b771e485873867c78fc6633395d",
+  "testOnly": true
+}
