@@ -86,3 +86,5 @@ W30A: B91 SmartBet math source isolation and browser diagnostic on fictional for
 W30B: four mathematical nuclei compose in isolated preview on fixed fictional data, Meta no-history shadow branch only; B91 parity and Chrome diagnostic tests pending. No real orchestration, evidence, selection or data connectivity.
 
 W30C: actual calculated synthetic four-core values validated and displayed for 12 common markets, with primary disagreement; fixed case only, no data feed or evidence. CI pending.
+
+W31A: pinned existing B91 historical archive audit, original parser and chronological holdout, publisher CC BY 4.0 declaration with attribution and source caveats. Structural check complete; CI metrics pending, exact derivation/rights still unverified, no web bundle data copy or live activation.

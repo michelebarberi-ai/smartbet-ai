@@ -28,6 +28,10 @@ jobs:
         run: flutter test --no-pub test/widgets/goalvdline_web_preview_test.dart
       - name: Validate original B91 four-engine offline composition
         run: flutter test --no-pub test/widgets/goalvdline_web_native_pipeline_test.dart
+      - name: W31A read-only B91 historical archive audit (no publication)
+        run: |
+          test "$(git hash-object assets/quote_lab_tipsaudit_v1.csv)" = be4648e0a989d65b5157c60cfe2d9a8d8f61258c
+          flutter test --no-pub test/widgets/goalvdline_web_quote_archive_audit_test.dart
       - name: W28 Chrome widget runtime acceptance (not release browser test)
         run: flutter test --platform chrome --no-pub test/widgets/goalvdline_web_browser_test.dart
       - name: Test local access gate
