@@ -74,3 +74,5 @@ W29C: PostgreSQL candidate reservation transaction and disposable CI race test; 
 W29C1: fix PL/pgSQL CASE syntax after failed run 48537865012; all earlier stages passed, release compile and smoke were skipped. Exact rerun required.
 
 W29D: isolated compatible proxy core with B65 gate snapshot, fixed legacy bucket, authenticated-web dependency, single-flight/cache and injected reservation hooks. Tests only; no real consumer identity, SQL integration, transport or HTTP route. CI pending.
+
+W29E: local PostgreSQL reservation/completion hooks integrated with isolated proxy in disposable CI only; synthetic transport, no production connectivity or verified coverage. CI pending.

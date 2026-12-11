@@ -20,7 +20,10 @@ INSERT INTO web_quota_candidate.control DEFAULT VALUES;
 CREATE TABLE web_quota_candidate.attempt (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   client text NOT NULL CHECK (client IN ('ios','web')),
-  reserved_at timestamptz NOT NULL
+  reserved_at timestamptz NOT NULL,
+  completed_at timestamptz,
+  outcome boolean,
+  CHECK ((completed_at IS NULL) = (outcome IS NULL))
 );
 CREATE INDEX ON web_quota_candidate.attempt (reserved_at,client);
 REVOKE ALL ON ALL TABLES IN SCHEMA web_quota_candidate FROM PUBLIC;
@@ -77,4 +80,19 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION web_quota_candidate.reserve(text) FROM PUBLIC;
+-- Completion is single-use, never deletes or refunds a reservation.
+CREATE FUNCTION web_quota_candidate.finish(p_id bigint,p_ok boolean) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER
+SET search_path = pg_catalog, web_quota_candidate
+AS $
+BEGIN
+  IF p_id IS NULL OR p_ok IS NULL THEN RETURN false; END IF;
+  PERFORM 1 FROM web_quota_candidate.control WHERE singleton FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  UPDATE web_quota_candidate.attempt SET completed_at=clock_timestamp(),outcome=p_ok
+    WHERE id=p_id AND completed_at IS NULL;
+  RETURN FOUND;
+END;
+$;
+REVOKE ALL ON FUNCTION web_quota_candidate.finish(bigint,boolean) FROM PUBLIC;
 COMMIT;

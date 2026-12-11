@@ -30,3 +30,7 @@ test "$("$psql" -X -v ON_ERROR_STOP=1 -Atc 'SELECT count(*) FROM web_quota_candi
 # A fresh connection must still see the consumed quota.
 test -z "$("$psql" -X -v ON_ERROR_STOP=1 -Atc "SELECT web_quota_candidate.reserve('web')")"
 echo 'W29C PostgreSQL atomic quota race passed'
+
+# W29E: exercise the Node proxy against this same disposable database.
+export W29_DISPOSABLE_TEST=yes W29_PSQL="$psql"
+node --test web_preview_host/quota_ledger_hooks_candidate.test.js
