@@ -1,0 +1,236 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'smartbet_analysis_history_store.dart';
+import 'smartbet_analysis_market_settlement.dart';
+
+/// Research ledger. A versioned forecast is immutable and never inferred
+/// from another engine. The caller must supply genuine pre-match evidence.
+class BrainForecast {
+  final SmartBetAnalysisEngine engine;
+  final int fixtureId;
+  final String modelVersion, parameterVersion, market, country, league;
+  final DateTime kickoff, recordedAt, inputsKnownAt;
+  final double probability;
+
+  BrainForecast({
+    required this.engine, required this.fixtureId,
+    required this.modelVersion, required this.parameterVersion,
+    required String market, required this.country, required this.league,
+    required this.kickoff, required this.recordedAt,
+    required this.inputsKnownAt, required this.probability,
+  }) : market = normalizeAnalysisMarket(market) {
+    if (fixtureId <= 0 || modelVersion.trim().isEmpty ||
+        parameterVersion.trim().isEmpty || country.trim().isEmpty ||
+        league.trim().isEmpty || !supports(this.market) ||
+        !recordedAt.isBefore(kickoff) || inputsKnownAt.isAfter(recordedAt) ||
+        !probability.isFinite || probability < 0 || probability > 1) {
+      throw ArgumentError('Invalid pre-match forecast');
+    }
+  }
+
+  /// Conservative binary full-time markets only. No push/partial settlement.
+  static bool supports(String market) =>
+      const {'1', 'X', '2', '1X', 'X2', '12', 'GOAL', 'NO GOAL'}
+          .contains(market) ||
+      RegExp(r'^(OVER|UNDER) [0-9]+\.5$').hasMatch(market);
+
+  String get key => jsonEncode([
+    engine.name, fixtureId, market, modelVersion, parameterVersion,
+  ]);
+
+  Map<String, dynamic> toJson() => {
+    'engine': engine.name, 'fixture': fixtureId, 'model': modelVersion,
+    'parameters': parameterVersion, 'market': market, 'country': country,
+    'league': league, 'kickoff': kickoff.toUtc().toIso8601String(),
+    'recorded': recordedAt.toUtc().toIso8601String(),
+    'inputsKnown': inputsKnownAt.toUtc().toIso8601String(),
+    'probability': probability,
+  };
+
+  factory BrainForecast.fromJson(Map<String, dynamic> j) => BrainForecast(
+    engine: SmartBetAnalysisEngine.values.byName(j['engine'] as String),
+    fixtureId: j['fixture'] as int, modelVersion: j['model'] as String,
+    parameterVersion: j['parameters'] as String, market: j['market'] as String,
+    country: j['country'] as String, league: j['league'] as String,
+    kickoff: DateTime.parse(j['kickoff'] as String),
+    recordedAt: DateTime.parse(j['recorded'] as String),
+    inputsKnownAt: DateTime.parse(j['inputsKnown'] as String),
+    probability: (j['probability'] as num).toDouble(),
+  );
+}
+
+/// Final score supplied by a verified-results adapter (not a prediction).
+/// This ledger validates shape and timing, not the external provider itself.
+class BrainOutcome {
+  final int fixtureId, homeGoals, awayGoals;
+  final DateTime kickoff, knownAt;
+  final String source;
+
+  BrainOutcome({required this.fixtureId, required this.homeGoals,
+    required this.awayGoals, required this.kickoff, required this.knownAt,
+    required this.source}) {
+    if (fixtureId <= 0 || homeGoals < 0 || awayGoals < 0 ||
+        !knownAt.isAfter(kickoff) || source.trim().isEmpty) {
+      throw ArgumentError('Invalid final result');
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+    'fixture': fixtureId, 'home': homeGoals, 'away': awayGoals,
+    'kickoff': kickoff.toUtc().toIso8601String(),
+    'known': knownAt.toUtc().toIso8601String(), 'source': source,
+  };
+
+  factory BrainOutcome.fromJson(Map<String, dynamic> j) => BrainOutcome(
+    fixtureId: j['fixture'] as int, homeGoals: j['home'] as int,
+    awayGoals: j['away'] as int, kickoff: DateTime.parse(j['kickoff'] as String),
+    knownAt: DateTime.parse(j['known'] as String), source: j['source'] as String,
+  );
+}
+
+class BrainExperience {
+  final BrainForecast forecast;
+  final BrainOutcome outcome;
+  final bool occurred;
+  const BrainExperience(this.forecast, this.outcome, this.occurred);
+
+  /// Signed probability error; not proof of a causal model weakness.
+  double get residual => (occurred ? 1.0 : 0.0) - forecast.probability;
+  double get brier => residual * residual;
+}
+
+/// Local research memory, deliberately separate from live learning settings.
+/// Serializes writes within this isolate, does not overwrite past forecasts.
+/// Conflicting scores quarantine the fixture rather than silently relabeling it.
+class BrainMemoryStore {
+  BrainMemoryStore._();
+  static final instance = BrainMemoryStore._();
+  static const storageKey = 'goalvdline_b92_brain_memory_v1';
+  static const maxForecasts = 30000;
+  Future<void> _tail = Future<void>.value();
+
+  Future<T> _serial<T>(Future<T> Function() action) {
+    final work = _tail.then((_) => action());
+    _tail = work.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return work;
+  }
+
+  _MemoryData _read(SharedPreferences prefs) {
+    final raw = prefs.getString(storageKey);
+    if (raw == null) return _MemoryData();
+    final json = jsonDecode(raw) as Map<String, dynamic>;
+    if (json['schema'] != 1) throw StateError('Unknown memory schema');
+    final data = _MemoryData();
+    for (final raw in json['forecasts'] as List) {
+      final f = BrainForecast.fromJson(Map<String, dynamic>.from(raw as Map));
+      if (data.forecasts.containsKey(f.key)) {
+        throw StateError('Duplicate stored forecast');
+      }
+      data.forecasts[f.key] = f;
+    }
+    for (final raw in json['outcomes'] as List) {
+      final o = BrainOutcome.fromJson(Map<String, dynamic>.from(raw as Map));
+      if (data.outcomes.containsKey(o.fixtureId)) {
+        throw StateError('Duplicate stored result');
+      }
+      data.outcomes[o.fixtureId] = o;
+    }
+    data.quarantined.addAll((json['quarantined'] as List).cast<int>());
+    return data;
+  }
+
+  Future<void> _save(SharedPreferences prefs, _MemoryData data) async {
+    final ok = await prefs.setString(storageKey, jsonEncode({
+      'schema': 1,
+      'forecasts': data.forecasts.values.map((f) => f.toJson()).toList(),
+      'outcomes': data.outcomes.values.map((o) => o.toJson()).toList(),
+      'quarantined': data.quarantined.toList(),
+    }));
+    if (!ok) throw StateError('Memory write failed');
+  }
+
+  /// Returns false for an existing versioned key. First capture always wins.
+  /// observedAt defaults to the device clock; tests may inject a fixed clock.
+  Future<bool> capture(BrainForecast forecast, {DateTime? observedAt}) =>
+      _serial(() async {
+    final now = observedAt ?? DateTime.now();
+    if (forecast.recordedAt.isAfter(now) || !now.isBefore(forecast.kickoff)) {
+      throw ArgumentError('Capture must actually precede kickoff');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final data = _read(prefs);
+    if (data.forecasts.containsKey(forecast.key)) return false;
+    if (data.forecasts.length >= maxForecasts) {
+      throw StateError('Memory capacity reached; export required');
+    }
+    data.forecasts[forecast.key] = forecast;
+    await _save(prefs, data);
+    return true;
+  });
+
+  /// No backdating of corrections. A conflicting score/kickoff is excluded
+  /// from subsequent research until a separate reviewed reconciliation exists.
+  Future<bool> settle(BrainOutcome outcome, {DateTime? observedAt}) =>
+      _serial(() async {
+    if (outcome.knownAt.isAfter(observedAt ?? DateTime.now())) {
+      throw ArgumentError('Result not yet known');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final data = _read(prefs);
+    if (!data.forecasts.values.any((f) => f.fixtureId == outcome.fixtureId)) {
+      return false;
+    }
+    if (data.quarantined.contains(outcome.fixtureId)) return false;
+    final old = data.outcomes[outcome.fixtureId];
+    if (old != null) {
+      if (old.kickoff != outcome.kickoff ||
+          old.homeGoals != outcome.homeGoals ||
+          old.awayGoals != outcome.awayGoals) {
+        data.quarantined.add(outcome.fixtureId);
+        await _save(prefs, data);
+      }
+      return false;
+    }
+    if (data.forecasts.values.any((f) =>
+        f.fixtureId == outcome.fixtureId && f.kickoff != outcome.kickoff)) {
+      data.quarantined.add(outcome.fixtureId);
+      await _save(prefs, data);
+      return false;
+    }
+    data.outcomes[outcome.fixtureId] = outcome;
+    await _save(prefs, data);
+    return true;
+  });
+
+  /// Separate memory for each engine AND model/parameter version. Only
+  /// outcomes strictly known before the requested cutoff can be used.
+  Future<List<BrainExperience>> experiences({
+    required SmartBetAnalysisEngine engine, required String modelVersion,
+    required String parameterVersion, required DateTime asOf,
+  }) => _serial(() async {
+    final data = _read(await SharedPreferences.getInstance());
+    final rows = <BrainExperience>[];
+    for (final f in data.forecasts.values) {
+      if (f.engine != engine || f.modelVersion != modelVersion ||
+          f.parameterVersion != parameterVersion ||
+          data.quarantined.contains(f.fixtureId)) continue;
+      final o = data.outcomes[f.fixtureId];
+      if (o == null || o.kickoff != f.kickoff ||
+          !o.knownAt.isBefore(asOf)) continue;
+      final result = SmartBetAnalysisMarketSettlement.evaluate(
+        market: f.market, homeGoals: o.homeGoals, awayGoals: o.awayGoals);
+      if (result == SmartBetAnalysisSettlement.unsupported) continue;
+      rows.add(BrainExperience(f, o, result == SmartBetAnalysisSettlement.correct));
+    }
+    rows.sort((a, b) => a.forecast.recordedAt.compareTo(b.forecast.recordedAt));
+    return List<BrainExperience>.unmodifiable(rows);
+  });
+}
+
+class _MemoryData {
+  final forecasts = <String, BrainForecast>{};
+  final outcomes = <int, BrainOutcome>{};
+  final quarantined = <int>{};
+}

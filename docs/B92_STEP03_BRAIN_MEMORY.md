@@ -1,0 +1,5 @@
+# B92 step 03 — Individual memory foundation
+
+New local, versioned research ledger separates engine, model and parameter version. Each first pre-match forecast is immutable; only binary full-time markets are supported in this increment. Inputs must be dated no later than forecast, capture before kickoff. Final scores have source and known-at timestamps. Conflicting scores/kickoffs are quarantined. Experiences expose signed residual and Brier independently, even without the other engines.
+
+This is a storage and read API, not an activated learning system. Existing live capture and result resolver remain unchanged; integration, verified source provenance, archive import, contextual error taxonomy, candidate evaluation and promotion/rollback are future increments. Historical B91 data must not be relabeled as B92 predictions. The timestamp supplied by an adapter must be genuine; the local service is not external proof. No training on bookmaker data. Tests are synthetic. SharedPreferences is local and capacity-limited; no paid services or synchronization added.
