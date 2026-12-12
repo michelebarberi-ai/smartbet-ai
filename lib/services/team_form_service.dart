@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
 import 'api_rate_limiter.dart';
+import 'goalvdline_b92_fixture_evidence.dart';
 
 class TeamFormData {
   final int teamId;
@@ -242,6 +243,7 @@ class TeamFormService {
         return null;
       }
 
+      B92FixtureEvidenceCache.instance.ingest(responseData, observedAt: DateTime.now().toUtc());
       final result = _calculateForm(teamId: teamId, fixtures: responseData);
 
       if (result == null) {

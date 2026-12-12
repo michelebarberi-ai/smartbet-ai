@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
 import 'api_rate_limiter.dart';
+import 'goalvdline_b92_fixture_evidence.dart';
 
 class HistoricalFixtureSample {
   final int fixtureId;
@@ -300,6 +301,8 @@ class HistoricalTeamService {
         'FIXTURE TOTALI API: '
         '${fixtures.length}',
       );
+
+      B92FixtureEvidenceCache.instance.ingest(fixtures, observedAt: DateTime.now().toUtc());
 
       final data = _calculateStatistics(
         fixtures,

@@ -10,7 +10,7 @@ import '../services/goalvdline_quote_lab_starter.dart';
 import '../services/smartbet_analysis_history_store.dart';
 
 typedef _Input = ({String csv, String bookmaker, String phase, QuoteLabOdds odds, DateTime asOf, List<QuoteLabSample>? localRows, String? excludeId});
-typedef _Output = ({int rows, QuoteLabEstimate estimate, QuoteLabValidation validation});
+typedef _Output = ({int rows, QuoteLabEstimate estimate, QuoteLabValidation validation, QuoteLabFrozenAudit? frozen});
 
 _Output _research(_Input input) {
   const lab = GoalVdLineQuoteLab();
@@ -19,7 +19,12 @@ _Output _research(_Input input) {
     estimate: lab.estimate(odds: input.odds, history: rows,
       bookmaker: input.bookmaker, phase: input.phase, asOf: input.asOf, excludeId: input.excludeId),
     validation: lab.validate(rows, bookmaker: input.bookmaker,
-      phase: input.phase, asOf: input.asOf));
+      phase: input.phase, asOf: input.asOf),
+    frozen: input.asOf.isAfter(DateTime.utc(2026,10,22)) &&
+      input.bookmaker == GoalVdLineQuoteLabStarter.bookmaker &&
+      input.phase == GoalVdLineQuoteLabStarter.phase && input.localRows == null
+      ? lab.auditFrozen(rows, bookmaker: input.bookmaker, phase: input.phase,
+        freeze: DateTime.utc(2026,10,22), asOf: input.asOf) : null);
 }
 
 class GoalVdLineQuoteLabScreen extends StatefulWidget {
@@ -262,6 +267,21 @@ class _GoalVdLineQuoteLabScreenState extends State<GoalVdLineQuoteLabScreen> {
               :'Il candidato non migliora il Brier delle quote nel test.'),
           Text(validation.adequate?'Campione esplorativo: non prova di superiorità.':
             'Validazione insufficiente (100 partite e 30 giorni minimi).'),
+          if(output.frozen!=null)...[
+            const Divider(),
+            const Text('Audit esplorativo congelato al 22/10/2026 UTC'),
+            Text('Apprendimento: ${output.frozen!.training} · '
+              'Validazione: ${output.frozen!.holdout} · '
+              'Idonei: ${output.frozen!.evaluated} · Giorni: ${output.frozen!.days}'),
+            Text('Copertura: ${output.frozen!.coverage==null?"N/D":_pct(output.frozen!.coverage!)}'),
+            Text('Brier quote: ${_metric(output.frozen!.baselineBrier)} · '
+              'Brier candidato: ${_metric(output.frozen!.candidateBrier)}'),
+            Text('Log Loss quote: ${_metric(output.frozen!.baselineLogLoss)} · '
+              'Log Loss candidato: ${_metric(output.frozen!.candidateLogLoss)}'),
+            Text(output.frozen!.eligibleForFurtherStudy
+              ?'Soglie esplorative superate; richiede una nuova validazione.'
+              :'Nessuna evidenza sufficiente per un miglioramento.'),
+          ],
           const Text('La provenienza dei CSV importati non è verificata automaticamente. '
             'Nessuna previsione è integrata nelle schedine.'),
         ],

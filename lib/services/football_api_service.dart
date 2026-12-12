@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'api_rate_limiter.dart';
+import 'goalvdline_b92_fixture_evidence.dart';
+import 'goalvdline_brain_memory.dart';
 
 class FootballApiService {
   static const String _backendUrl = 'https://smartbet-ai-y6gw.onrender.com';
@@ -34,7 +36,9 @@ class FootballApiService {
         (errors is List && errors.isNotEmpty)) {
       throw StateError('Provider fixture detail error');
     }
-    return List<dynamic>.from(data['response'] as List);
+    final rows = List<dynamic>.from(data['response'] as List);
+    await _observeResearch(rows);
+    return rows;
   }
 
   /// Explicit historical research, using the existing proxy and quota.
@@ -62,7 +66,9 @@ class FootballApiService {
     if ((errors is Map && errors.isNotEmpty) || (errors is List && errors.isNotEmpty)) {
       throw StateError('Provider storico non disponibile');
     }
-    return List<dynamic>.from(data['response'] as List);
+    final rows = List<dynamic>.from(data['response'] as List);
+    await _observeResearch(rows);
+    return rows;
   }
 
   Future<List<dynamic>> getNextMatches() async {
@@ -125,6 +131,20 @@ class FootballApiService {
 
     print('========================================');
 
+    await _observeResearch(fixtures);
     return fixtures;
+  }
+
+  // Reuse received data; no new API calls. Research failures do not break feed.
+  Future<void> _observeResearch(List<dynamic> rows) async {
+    try {
+      final now = DateTime.now().toUtc();
+      final outcomes = B92FixtureEvidenceCache.instance.ingest(rows, observedAt: now);
+      if (outcomes.isNotEmpty) {
+        await BrainMemoryStore.instance.settleBundle(outcomes, observedAt: now);
+      }
+    } catch (_) {
+      // Research is isolated from the operational calendar and resolver.
+    }
   }
 }

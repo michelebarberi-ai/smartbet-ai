@@ -14,6 +14,7 @@ import 'european_league_strength_snapshot_store.dart';
 import 'goalvdline_comparison_store.dart';
 import 'diego_ai_multi_market_value_service.dart';
 import 'match_dossier_builder.dart';
+import 'goalvdline_b92_research_capture.dart';
 import 'odds_service.dart';
 import 'team_league_cache_store.dart';
 import 'value_bet_calculator.dart';
@@ -239,6 +240,12 @@ class DiegoAiService {
     );
 
     final engine = GoalVdLineMatchEngine.simulate(input);
+    try {
+      await GoalVdLineB92ResearchCapture.instance.capture(
+        match: match, dossier: dossier, nativeDiego: engine);
+    } catch (error) {
+      debugPrint('B92 research capture unavailable: $error');
+    }
 
     // Engine SHADOW:
     // esiste solo in debug e non influenza Diego reale.

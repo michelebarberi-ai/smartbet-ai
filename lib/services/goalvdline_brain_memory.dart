@@ -227,6 +227,70 @@ class BrainMemoryStore {
     rows.sort((a, b) => a.forecast.recordedAt.compareTo(b.forecast.recordedAt));
     return List<BrainExperience>.unmodifiable(rows);
   });
+
+  /// One atomic append for a pre-match research run. Never overwrites the
+  /// original versioned forecasts and never partially writes a full bundle.
+  Future<int> captureBundle(List<BrainForecast> forecasts, {
+    DateTime? observedAt,
+  }) => _serial(() async {
+    if (forecasts.isEmpty) return 0;
+    final now = observedAt ?? DateTime.now();
+    if (forecasts.any((f) =>
+        f.recordedAt.isAfter(now) || !now.isBefore(f.kickoff))) {
+      throw ArgumentError('Capture must actually precede kickoff');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final data = _read(prefs);
+    final before = data.forecasts.length;
+    for (final f in forecasts) {
+      data.forecasts.putIfAbsent(f.key, () => f);
+    }
+    if (data.forecasts.length > maxForecasts) {
+      throw StateError('Memory capacity reached; export required');
+    }
+    final added = data.forecasts.length - before;
+    if (added > 0) await _save(prefs, data);
+    return added;
+  });
+
+  /// Batch outcomes from a feed that has already been requested by the app.
+  /// Only fixtures with captured forecasts are written; conflicts quarantine.
+  Future<int> settleBundle(List<BrainOutcome> outcomes, {
+    DateTime? observedAt,
+  }) => _serial(() async {
+    if (outcomes.isEmpty) return 0;
+    final now = observedAt ?? DateTime.now();
+    if (outcomes.any((o) => o.knownAt.isAfter(now))) {
+      throw ArgumentError('Result not yet known');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final data = _read(prefs);
+    final kickoffs = <int, Set<DateTime>>{};
+    for (final f in data.forecasts.values) {
+      (kickoffs[f.fixtureId] ??= <DateTime>{}).add(f.kickoff);
+    }
+    var changed = false;
+    var added = 0;
+    for (final o in outcomes) {
+      final times = kickoffs[o.fixtureId];
+      if (times == null || data.quarantined.contains(o.fixtureId)) continue;
+      final old = data.outcomes[o.fixtureId];
+      if (times.length != 1 || !times.contains(o.kickoff) ||
+          (old != null && (old.kickoff != o.kickoff ||
+            old.homeGoals != o.homeGoals || old.awayGoals != o.awayGoals))) {
+        changed = data.quarantined.add(o.fixtureId) || changed;
+        continue;
+      }
+      if (old == null) {
+        data.outcomes[o.fixtureId] = o;
+        changed = true;
+        added++;
+      }
+    }
+    if (changed) await _save(prefs, data);
+    return added;
+  });
+
   /// Read-only current archive inventory. Metrics are never mixed across
   /// versions or market/competition segments. Quarantine is current state,
   /// not a reconstruction of past quarantine decisions.
