@@ -1,0 +1,7 @@
+# B92 step 05 — Diego contextual candidate, first increment
+
+The existing Diego dossier and native engine remain unchanged. The new research module accepts only a native Diego baseline contract and timestamped contextual evidence per fixture/team: rest, availability, lineup, seasonal objective, coaching change, tactical matchup, travel, weather and documented news. Facts and hypotheses are explicitly separate; unknown remains unknown; contradictory aggregate facts are excluded from quantitative evaluation. No odds or other engine inputs. Source verification and baseline provenance are adapter responsibilities, not proved by the typed input.
+
+V1 makes a separate, unvalidated rest-sensitivity scenario using a fixed bounded coefficient, only with both teams' documented rest and when the baseline has not already accounted for rest. The distribution is derived from Diego-native goal rates; the reference distribution is a Poisson reconstruction, not an exact reproduction of the existing Monte Carlo output. Other context categories are recorded for review, not assigned invented probability effects. No inference about private mental states.
+
+This is not a new live expert or web research agent. It has not been wired to the dossier, external evidence sources, memory ledger or live forecasts. Real availability timestamps, evidence adapters, error-conditioned learning, validation and promotion remain required. No extra API calls, paid services or deployment. Tests are synthetic.
