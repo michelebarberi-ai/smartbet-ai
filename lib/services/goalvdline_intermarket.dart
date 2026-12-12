@@ -18,6 +18,7 @@ class IntermarketQuoteGroup{
     outcomes=List.unmodifiable(labels),odds=List.unmodifiable(prices);
   double get sum=>odds.fold<double>(0,(a,b)=>a+1/b);
   bool get valid=>outcomes.length==odds.length&&odds.length>=2&&
+    outcomes.every((x)=>x.trim().isNotEmpty)&&outcomes.toSet().length==outcomes.length&&
     odds.every((x)=>x.isFinite&&x>1&&x<=1000)&&sum>=1-1e-8&&sum<=1.5;
   Map<String,double> get normalized=>{for(var i=0;i<outcomes.length;i++)outcomes[i]:(1/odds[i])/sum};
   bool same(IntermarketQuoteGroup other)=>odds.length==other.odds.length&&

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// Independent, offline research model. No sporting inputs, no betting
 /// execution, no coupling with any official forecast or coupon.
 class QuoteLabOdds {
@@ -48,6 +50,27 @@ class QuoteLabValidation {
   bool get adequate => evaluated >= 100 && days >= 30;
 }
 
+
+/// Frozen chronological audit, separate from the operational quote estimate.
+/// Coverage is essential: paired scores concern only eligible holdout rows.
+class QuoteLabFrozenAudit {
+  final int training, holdout, evaluated, days;
+  final double? allBaselineBrier, baselineBrier, candidateBrier;
+  final double? baselineLogLoss, candidateLogLoss;
+  const QuoteLabFrozenAudit({required this.training, required this.holdout,
+    required this.evaluated, required this.days, this.allBaselineBrier,
+    this.baselineBrier, this.candidateBrier, this.baselineLogLoss,
+    this.candidateLogLoss});
+  double? get coverage => holdout == 0 ? null : evaluated / holdout;
+  bool get adequate => evaluated >= 100 && days >= 30 &&
+    (coverage ?? 0) >= .5;
+  bool get eligibleForFurtherStudy => adequate &&
+    candidateBrier != null && baselineBrier != null &&
+    candidateLogLoss != null && baselineLogLoss != null &&
+    baselineBrier! - candidateBrier! >= .002 &&
+    candidateLogLoss! <= baselineLogLoss!;
+}
+
 /// Fixed neighbourhood and shrinkage, declared before seeing outcomes.
 /// For a given source and quote phase, use distinct historical fixtures.
 /// Holdout is a chronological split; no parameter tuning on holdout.
@@ -87,7 +110,7 @@ class GoalVdLineQuoteLab {
     if (!odds.valid) throw ArgumentError('Quote non valide o margine anomalo');
     final p = odds.baseline;
     final rows = clean(history.where((r) =>
-      r.bookmaker == bookmaker && r.phase == phase));
+      r.bookmaker == bookmaker && r.phase == phase && r.knownAt.isBefore(asOf)));
     return _estimateClean(odds, p, rows, asOf, excludeId);
   }
 
@@ -136,6 +159,51 @@ class GoalVdLineQuoteLab {
     }
     return QuoteLabValidation(n,test.length,days.length,
       n==0?null:base/n,n==0?null:candidate/n);
+  }
+
+
+  /// Freeze both model parameters and available history before the first
+  /// holdout quote. Use a predeclared date, never optimize it on the holdout.
+  QuoteLabFrozenAudit auditFrozen(Iterable<QuoteLabSample> history, {
+    required String bookmaker, required String phase,
+    required DateTime freeze, required DateTime asOf,
+  }) {
+    if (!freeze.isBefore(asOf)) throw ArgumentError('Invalid audit cutoff');
+    final rows = clean(history.where((r) => r.bookmaker == bookmaker &&
+      r.phase == phase && r.knownAt.isBefore(asOf)));
+    final train = rows.where((r) => r.knownAt.isBefore(freeze)).toList();
+    final test = rows.where((r) => r.quotedAt.isAfter(freeze)).toList();
+    double all = 0, base = 0, candidate = 0, baseLog = 0, candidateLog = 0;
+    var n = 0;
+    final days = <String>{};
+    double brier(List<double> p, int outcome) {
+      double score = 0;
+      for (var i = 0; i < 3; i++) {
+        final d = p[i] - (i == outcome ? 1.0 : 0.0);
+        score += d * d;
+      }
+      return score;
+    }
+    for (final r in test) {
+      final p = r.odds.baseline;
+      final b = brier(p, r.outcome);
+      all += b;
+      final c = _estimateClean(r.odds, p, train, freeze, r.id).candidate;
+      if (c == null) continue;
+      n++;
+      days.add(_day(r.kickoff));
+      base += b;
+      candidate += brier(c, r.outcome);
+      baseLog -= math.log(p[r.outcome].clamp(1e-12, 1.0));
+      candidateLog -= math.log(c[r.outcome].clamp(1e-12, 1.0));
+    }
+    return QuoteLabFrozenAudit(training: train.length, holdout: test.length,
+      evaluated: n, days: days.length,
+      allBaselineBrier: test.isEmpty ? null : all / test.length,
+      baselineBrier: n == 0 ? null : base / n,
+      candidateBrier: n == 0 ? null : candidate / n,
+      baselineLogLoss: n == 0 ? null : baseLog / n,
+      candidateLogLoss: n == 0 ? null : candidateLog / n);
   }
 
   /// Explicit import of externally sourced rows, not independent verification.

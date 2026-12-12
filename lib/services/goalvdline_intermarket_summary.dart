@@ -106,12 +106,32 @@ class GoalVdLineIntermarketSummary {
   }
   /// One actual snapshot per bookmaker. No pooled constraints or average.
   List<IntermarketSourceSummary> latest(Iterable<IntermarketSourceSummary> rows){
+    final list=rows.toList();
+    // Never compare quotes from different fixtures.
+    if(list.map((r)=>r.snapshot.fixtureId).toSet().length>1)return const [];
     final byBook=<int,IntermarketSourceSummary>{};
-    for(final row in rows){
-      final old=byBook[row.snapshot.bookmakerId];
-      if(old==null||row.snapshot.updatedAt.isAfter(old.snapshot.updatedAt))byBook[row.snapshot.bookmakerId]=row;
+    final conflicts=<int>{};
+    bool same(IntermarketSnapshot a,IntermarketSnapshot b)=>
+      a.bookmaker==b.bookmaker&&a.pairs.length==b.pairs.length&&
+      a.pairs.entries.every((e)=>b.pairs[e.key]?.yes==e.value.yes&&
+        b.pairs[e.key]?.no==e.value.no)&&
+      a.additional.length==b.additional.length&&a.additional.entries.every((e){
+        final g=b.additional[e.key];return g!=null&&e.value.same(g);
+      });
+    for(final row in list){
+      final s=row.snapshot;
+      if(s.fixtureId<=0||s.bookmakerId<=0||s.bookmaker.trim().isEmpty)continue;
+      final old=byBook[s.bookmakerId];
+      if(old==null||s.updatedAt.isAfter(old.snapshot.updatedAt)){
+        byBook[s.bookmakerId]=row;
+        conflicts.remove(s.bookmakerId);
+      }else if(s.updatedAt==old.snapshot.updatedAt&&
+          (!same(s,old.snapshot)||row.consistent!=old.consistent)){
+        conflicts.add(s.bookmakerId);
+      }
     }
-    return List.unmodifiable(byBook.values);
+    return List.unmodifiable(byBook.entries.where((e)=>!conflicts.contains(e.key))
+      .map((e)=>e.value));
   }
   List<IntermarketComparison> compareSources(Iterable<IntermarketSourceSummary> rows,{required bool cross}){
     final groups=<String,List<String>>{};
