@@ -1,0 +1,242 @@
+import 'dart:math' as math;
+
+/// Raw, verified regulation-time statistics. Adapters must attest source,
+/// availability and fixture identity; never reconstruct historical availability.
+class SimulatorMatchEvidence {
+  final int fixtureId, homeId, awayId, homeShotsOnTarget, awayShotsOnTarget;
+  final int homeGoals, awayGoals;
+  final String competition, source;
+  final DateTime kickoff, knownAt;
+  const SimulatorMatchEvidence({
+    required this.fixtureId, required this.homeId, required this.awayId,
+    required this.homeShotsOnTarget, required this.awayShotsOnTarget,
+    required this.homeGoals, required this.awayGoals,
+    required this.competition, required this.source,
+    required this.kickoff, required this.knownAt,
+  });
+
+  // V1 excludes games where conversion cannot be reconstructed (e.g. some
+  // own goals), rather than fabricating shots or conversion rates.
+  bool get valid => fixtureId > 0 && homeId > 0 && awayId > 0 &&
+    homeId != awayId && homeGoals >= 0 && awayGoals >= 0 &&
+    homeShotsOnTarget >= homeGoals && awayShotsOnTarget >= awayGoals &&
+    homeShotsOnTarget <= 50 && awayShotsOnTarget <= 50 &&
+    competition.trim().isNotEmpty && source.trim().isNotEmpty &&
+    knownAt.isAfter(kickoff);
+
+  bool sameAs(SimulatorMatchEvidence r) =>
+    fixtureId == r.fixtureId && homeId == r.homeId && awayId == r.awayId &&
+    homeShotsOnTarget == r.homeShotsOnTarget &&
+    awayShotsOnTarget == r.awayShotsOnTarget &&
+    homeGoals == r.homeGoals && awayGoals == r.awayGoals &&
+    competition == r.competition && source == r.source &&
+    kickoff == r.kickoff && knownAt == r.knownAt;
+}
+
+class SimulatorTeamProfile {
+  final int matches;
+  final double shotsFor, shotsAgainst, conversionFor, conversionAgainst;
+  const SimulatorTeamProfile(this.matches, this.shotsFor, this.shotsAgainst,
+    this.conversionFor, this.conversionAgainst);
+}
+
+class SimulatorPhaseGoal {
+  final double minute;
+  final bool home;
+  final int homeScore, awayScore;
+  const SimulatorPhaseGoal(this.minute, this.home, this.homeScore, this.awayScore);
+}
+
+class AutonomousSimulationReport {
+  final int simulations, referenceMatches;
+  final SimulatorTeamProfile homeProfile, awayProfile;
+  final double homeBaseShots, awayBaseShots, homeConversion, awayConversion;
+  final double meanHomeGoals, meanAwayGoals;
+  final Map<String, double> probabilities, exactScores;
+  final List<double> meanPhaseGoals;
+  final List<SimulatorPhaseGoal> illustrativeGoals;
+  final String illustrativeHalftime, illustrativeFulltime;
+  const AutonomousSimulationReport({
+    required this.simulations, required this.referenceMatches,
+    required this.homeProfile, required this.awayProfile,
+    required this.homeBaseShots, required this.awayBaseShots,
+    required this.homeConversion, required this.awayConversion,
+    required this.meanHomeGoals, required this.meanAwayGoals,
+    required this.probabilities, required this.exactScores,
+    required this.meanPhaseGoals, required this.illustrativeGoals,
+    required this.illustrativeHalftime, required this.illustrativeFulltime,
+  });
+}
+
+/// Research-only third brain. No sibling model, xG or odds inputs.
+/// Time-dependent marked point process: shot-on-target arrivals and goal
+/// conversion, changing intensity as score and phase evolve.
+class GoalVdLineAutonomousSimulator {
+  const GoalVdLineAutonomousSimulator();
+  static const modelVersion = 'B92_AUTONOMOUS_PHASE_V1';
+  static const parameterVersion = 'research_v1';
+  static const minimumTeamMatches = 5;
+  static const minimumCompetitionMatches = 20;
+  static const phaseFactors = [.92, .98, 1.02, .98, 1.04, 1.06];
+
+  AutonomousSimulationReport? simulate({
+    required Iterable<SimulatorMatchEvidence> history,
+    required int fixtureId, required int homeId, required int awayId,
+    required String competition, required DateTime kickoff,
+    required DateTime asOf, required bool neutral,
+    int simulations = 20000, int seed = 0,
+  }) {
+    if (simulations < 1000 || simulations > 50000) {
+      throw ArgumentError.value(simulations, 'simulations');
+    }
+    if (fixtureId <= 0 || homeId <= 0 || awayId <= 0 ||
+        homeId == awayId || competition.trim().isEmpty ||
+        !asOf.isBefore(kickoff)) return null;
+
+    final unique = <int, SimulatorMatchEvidence>{};
+    final conflicts = <int>{};
+    for (final r in history) {
+      if (!r.valid || r.fixtureId == fixtureId ||
+          !r.knownAt.isBefore(asOf)) continue;
+      final old = unique[r.fixtureId];
+      if (old != null && !old.sameAs(r)) conflicts.add(r.fixtureId);
+      unique.putIfAbsent(r.fixtureId, () => r);
+    }
+    for (final id in conflicts) {
+      unique.remove(id);
+    }
+    final rows = unique.values.where((r) =>
+      r.competition == competition).toList();
+    if (rows.length < minimumCompetitionMatches) return null;
+    final home = _TeamTotals(), away = _TeamTotals();
+    var shots = 0, goals = 0, leagueHomeShots = 0, leagueAwayShots = 0;
+    for (final r in rows) {
+      shots += r.homeShotsOnTarget + r.awayShotsOnTarget;
+      goals += r.homeGoals + r.awayGoals;
+      leagueHomeShots += r.homeShotsOnTarget;
+      leagueAwayShots += r.awayShotsOnTarget;
+      home.add(r, homeId);
+      away.add(r, awayId);
+    }
+    if (home.matches < minimumTeamMatches || away.matches < minimumTeamMatches ||
+        shots == 0) return null;
+    // Explicit research shrinkage towards competition-wide observed rates.
+    // Priors prevent zero/unstable conversion in small samples.
+    final leagueShots = shots / (2 * rows.length);
+    final leagueConversion = (goals + 5.0) / (shots + 20);
+    final hp = home.profile(leagueShots, leagueConversion);
+    final ap = away.profile(leagueShots, leagueConversion);
+    // Without a neutral-venue flag on historical rows, observed venue split
+    // is an exploratory proxy only. Disable it for neutral target fixtures.
+    final venueH = neutral ? 1.0 :
+      ((leagueHomeShots + 20 * leagueShots) /
+        (rows.length + 20) / leagueShots).clamp(.75, 1.25).toDouble();
+    final venueA = neutral ? 1.0 :
+      ((leagueAwayShots + 20 * leagueShots) /
+        (rows.length + 20) / leagueShots).clamp(.75, 1.25).toDouble();
+    final hs = (hp.shotsFor * ap.shotsAgainst / leagueShots * venueH)
+      .clamp(.1, 18.0).toDouble();
+    final awayShots = (ap.shotsFor * hp.shotsAgainst / leagueShots * venueA)
+      .clamp(.1, 18.0).toDouble();
+    final hc = (hp.conversionFor * ap.conversionAgainst / leagueConversion)
+      .clamp(.02, .85).toDouble();
+    final ac = (ap.conversionFor * hp.conversionAgainst / leagueConversion)
+      .clamp(.02, .85).toDouble();
+
+    final rng = math.Random((fixtureId ^ seed ^ 0x524210) & 0x7fffffff);
+    final counts = <String, int>{
+      '1': 0, 'X': 0, '2': 0, '1X': 0, 'X2': 0, '12': 0,
+      'GOAL': 0, 'NO GOAL': 0, 'OVER 1.5': 0, 'UNDER 1.5': 0,
+      'OVER 2.5': 0, 'UNDER 2.5': 0,
+    };
+    final scoreCounts = <String, int>{};
+    final phaseGoals = List<int>.filled(6, 0);
+    final illustrative = <SimulatorPhaseGoal>[];
+    var totalH = 0, totalA = 0;
+    var half = '0-0', full = '0-0';
+    for (var trial = 0; trial < simulations; trial++) {
+      var h = 0, a = 0;
+      for (var phase = 0; phase < 6; phase++) {
+        var time = phase * 15.0;
+        final end = time + 15;
+        while (true) {
+          final hr = hs / 90 * intensityMultiplier(phase, h - a);
+          final ar = awayShots / 90 * intensityMultiplier(phase, a - h);
+          final rate = hr + ar;
+          time += -math.log(1 - rng.nextDouble()) / rate;
+          if (time >= end) break;
+          final isHome = rng.nextDouble() < hr / rate;
+          if (rng.nextDouble() >= (isHome ? hc : ac)) continue;
+          if (isHome) { h++; } else { a++; }
+          phaseGoals[phase]++;
+          if (trial == 0) {
+            illustrative.add(SimulatorPhaseGoal(time, isHome, h, a));
+          }
+        }
+        if (trial == 0 && phase == 2) half = '$h-$a';
+      }
+      if (trial == 0) full = '$h-$a';
+      totalH += h;
+      totalA += a;
+      void add(String market) => counts[market] = counts[market]! + 1;
+      add(h > a ? '1' : (h == a ? 'X' : '2'));
+      if (h >= a) add('1X');
+      if (h <= a) add('X2');
+      if (h != a) add('12');
+      add(h > 0 && a > 0 ? 'GOAL' : 'NO GOAL');
+      add(h + a >= 2 ? 'OVER 1.5' : 'UNDER 1.5');
+      add(h + a >= 3 ? 'OVER 2.5' : 'UNDER 2.5');
+      final key = '$h-$a';
+      scoreCounts.update(key, (n) => n + 1, ifAbsent: () => 1);
+    }
+    final scores = scoreCounts.entries.toList()..sort((a, b) {
+      final count = b.value.compareTo(a.value);
+      return count != 0 ? count : a.key.compareTo(b.key);
+    });
+    return AutonomousSimulationReport(
+      simulations: simulations, referenceMatches: rows.length,
+      homeProfile: hp, awayProfile: ap,
+      homeBaseShots: hs, awayBaseShots: awayShots,
+      homeConversion: hc, awayConversion: ac,
+      meanHomeGoals: totalH / simulations, meanAwayGoals: totalA / simulations,
+      probabilities: Map.unmodifiable({
+        for (final e in counts.entries) e.key: e.value / simulations,
+      }),
+      exactScores: Map.unmodifiable({
+        for (final e in scores) e.key: e.value / simulations,
+      }),
+      meanPhaseGoals: List.unmodifiable(phaseGoals.map((n) => n / simulations)),
+      illustrativeGoals: List.unmodifiable(illustrative),
+      illustrativeHalftime: half, illustrativeFulltime: full,
+    );
+  }
+
+  /// Uncalibrated scenario assumptions, not empirically learned effects.
+  /// A trailing team increases its shot intensity, especially late.
+  static double intensityMultiplier(int phase, int goalDifference) {
+    final late = phase / 5;
+    final state = goalDifference < 0 ? 1.08 + .14 * late :
+      (goalDifference > 0 ? 1 - .06 - .08 * late : 1.0);
+    return phaseFactors[phase] * state;
+  }
+}
+
+class _TeamTotals {
+  int matches = 0, shotsFor = 0, shotsAgainst = 0, goalsFor = 0, goalsAgainst = 0;
+  void add(SimulatorMatchEvidence r, int team) {
+    if (r.homeId != team && r.awayId != team) return;
+    final home = r.homeId == team;
+    matches++;
+    shotsFor += home ? r.homeShotsOnTarget : r.awayShotsOnTarget;
+    shotsAgainst += home ? r.awayShotsOnTarget : r.homeShotsOnTarget;
+    goalsFor += home ? r.homeGoals : r.awayGoals;
+    goalsAgainst += home ? r.awayGoals : r.homeGoals;
+  }
+
+  SimulatorTeamProfile profile(double shots, double conversion) =>
+    SimulatorTeamProfile(matches,
+      (shotsFor + 5 * shots) / (matches + 5),
+      (shotsAgainst + 5 * shots) / (matches + 5),
+      (goalsFor + 20 * conversion) / (shotsFor + 20),
+      (goalsAgainst + 20 * conversion) / (shotsAgainst + 20));
+}
