@@ -127,8 +127,8 @@ class DiegoContextCandidate {
     // Requires both teams' rest and a baseline that does not already use rest.
     final comparable = !baseline.restAlreadyIncluded &&
         homeRest != null && awayRest != null;
-    final hf = comparable ? _restFactor(homeRest ?? 96) : 1.0;
-    final af = comparable ? _restFactor(awayRest ?? 96) : 1.0;
+    final hf = comparable ? _restFactor(homeRest) : 1.0;
+    final af = comparable ? _restFactor(awayRest) : 1.0;
     final applied = comparable && (hf != 1 || af != 1);
     return DiegoContextReview(
       documented: List.unmodifiable(facts.values.toList()..sort(_compare)),
