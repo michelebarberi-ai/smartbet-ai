@@ -11,7 +11,11 @@ import '../services/smartbet_analysis_history_store.dart';
 /// owner session check. No controls for promotion or live probability changes.
 class GoalVdLineAiLearningCenter extends StatefulWidget {
   final Future<bool> Function() verifySession;
-  const GoalVdLineAiLearningCenter({super.key, required this.verifySession});
+  /// Optional dependency for deterministic widget tests. Production uses
+  /// the local ledger and still verifies the owner session before any read.
+  final Future<List<BrainMemorySegment>> Function(DateTime)? readInventory;
+  const GoalVdLineAiLearningCenter({super.key, required this.verifySession,
+    this.readInventory});
 
   @override
   State<GoalVdLineAiLearningCenter> createState() =>
@@ -62,7 +66,7 @@ class _GoalVdLineAiLearningCenterState extends State<GoalVdLineAiLearningCenter>
       _error = false;
     });
     try {
-      final verified = await widget.verifySession();
+      final verified = await widget.verifySession().timeout(const Duration(seconds: 30));
       if (!mounted || request != _request) return;
       if (!verified) {
         setState(() {
@@ -71,8 +75,10 @@ class _GoalVdLineAiLearningCenterState extends State<GoalVdLineAiLearningCenter>
         });
         return;
       }
-      final rows = await BrainMemoryStore.instance.inventory(
-        asOf: DateTime.now().toUtc());
+      final asOf = DateTime.now().toUtc();
+      final rows = await (widget.readInventory?.call(asOf) ??
+        BrainMemoryStore.instance.inventory(asOf: asOf))
+        .timeout(const Duration(seconds: 15));
       if (!mounted || request != _request) return;
       setState(() {
         _rows = rows;

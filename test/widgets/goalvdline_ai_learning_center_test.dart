@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,15 +53,33 @@ void main() {
 
   testWidgets('denied session does not display any archive data', (tester) async {
     await tester.pumpWidget(MaterialApp(home:
-      GoalVdLineAiLearningCenter(verifySession: () async => false)));
+      GoalVdLineAiLearningCenter(verifySession: () async => false,
+        readInventory: (_) async => throw StateError('Denied session must not read'))));
     await tester.pumpAndSettle();
     expect(find.textContaining('Sessione non valida'), findsOneWidget);
     expect(find.text('SmartBet AI'), findsNothing);
   });
 
+  testWidgets('archive timeout ends loading without invented metrics', (tester) async {
+    final pending = Completer<List<BrainMemorySegment>>();
+    await tester.pumpWidget(MaterialApp(home:
+      GoalVdLineAiLearningCenter(verifySession: () async => true,
+        readInventory: (_) => pending.future)));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pump();
+    expect(find.textContaining('Verifica o archivio non disponibile'), findsOneWidget);
+    expect(find.textContaining('Previsioni registrate'), findsNothing);
+    pending.complete(const <BrainMemorySegment>[]);
+    await tester.pump();
+    expect(find.textContaining('Verifica o archivio non disponibile'), findsOneWidget);
+  });
+
   testWidgets('verified owner sees honest empty state and can change engine', (tester) async {
     await tester.pumpWidget(MaterialApp(home:
-      GoalVdLineAiLearningCenter(verifySession: () async => true)));
+      GoalVdLineAiLearningCenter(verifySession: () async => true,
+        readInventory: (_) async => const <BrainMemorySegment>[])));
     await tester.pumpAndSettle();
     expect(find.textContaining('Previsioni registrate: 0'), findsOneWidget);
     expect(find.textContaining('Nessuna esperienza registrata'), findsOneWidget);
