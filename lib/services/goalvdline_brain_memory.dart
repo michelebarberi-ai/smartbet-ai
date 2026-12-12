@@ -13,6 +13,7 @@ class BrainForecast {
   final String modelVersion, parameterVersion, market, country, league;
   final DateTime kickoff, recordedAt, inputsKnownAt;
   final double probability;
+  final List<String> contextFacts;
 
   BrainForecast({
     required this.engine, required this.fixtureId,
@@ -20,12 +21,15 @@ class BrainForecast {
     required String market, required this.country, required this.league,
     required this.kickoff, required this.recordedAt,
     required this.inputsKnownAt, required this.probability,
-  }) : market = normalizeAnalysisMarket(market) {
+    List<String> contextFacts = const [],
+  }) : market = normalizeAnalysisMarket(market),
+       contextFacts = List.unmodifiable(contextFacts) {
     if (fixtureId <= 0 || modelVersion.trim().isEmpty ||
         parameterVersion.trim().isEmpty || country.trim().isEmpty ||
         league.trim().isEmpty || !supports(this.market) ||
         !recordedAt.isBefore(kickoff) || inputsKnownAt.isAfter(recordedAt) ||
-        !probability.isFinite || probability < 0 || probability > 1) {
+        !probability.isFinite || probability < 0 || probability > 1 ||
+        contextFacts.length > 18 || contextFacts.any((s) => s.isEmpty || s.length > 500)) {
       throw ArgumentError('Invalid pre-match forecast');
     }
   }
@@ -47,6 +51,7 @@ class BrainForecast {
     'recorded': recordedAt.toUtc().toIso8601String(),
     'inputsKnown': inputsKnownAt.toUtc().toIso8601String(),
     'probability': probability,
+    if (contextFacts.isNotEmpty) 'contextFacts': contextFacts,
   };
 
   factory BrainForecast.fromJson(Map<String, dynamic> j) => BrainForecast(
@@ -58,6 +63,7 @@ class BrainForecast {
     recordedAt: DateTime.parse(j['recorded'] as String),
     inputsKnownAt: DateTime.parse(j['inputsKnown'] as String),
     probability: (j['probability'] as num).toDouble(),
+    contextFacts: (j['contextFacts'] as List?)?.cast<String>() ?? const [],
   );
 }
 
@@ -305,6 +311,7 @@ class BrainMemoryStore {
         f.country, f.league, f.market);
       final total = groups.putIfAbsent(key, () => _SegmentTotals());
       total.recorded++;
+      if (f.contextFacts.isNotEmpty) total.withContext++;
       if (data.quarantined.contains(f.fixtureId)) {
         total.excluded++;
         continue;
@@ -337,6 +344,7 @@ class BrainMemoryStore {
       return BrainMemorySegment(engine: k.$1, modelVersion: k.$2,
         parameterVersion: k.$3, country: k.$4, league: k.$5, market: k.$6,
         recorded: t.recorded, resolved: t.resolved, pending: t.pending,
+        withContext: t.withContext,
         excluded: t.excluded, occurred: t.occurred, distinctDays: t.days.length,
         brier: t.resolved == 0 ? null : t.brier / t.resolved,
         residual: t.resolved == 0 ? null : t.residual / t.resolved);
@@ -352,19 +360,20 @@ class BrainMemoryStore {
 class BrainMemorySegment {
   final SmartBetAnalysisEngine engine;
   final String modelVersion, parameterVersion, country, league, market;
-  final int recorded, resolved, pending, excluded, occurred, distinctDays;
+  final int recorded, resolved, pending, excluded, occurred, distinctDays, withContext;
   final double? brier, residual;
   const BrainMemorySegment({required this.engine, required this.modelVersion,
     required this.parameterVersion, required this.country, required this.league,
     required this.market, required this.recorded, required this.resolved,
     required this.pending, required this.excluded, required this.occurred,
-    required this.distinctDays, required this.brier, required this.residual});
+    required this.distinctDays, required this.brier, required this.residual,
+    this.withContext = 0});
   String get label => '${engine.name} | $modelVersion | $parameterVersion | '
     '$country | $league | $market';
 }
 
 class _SegmentTotals {
-  int recorded = 0, resolved = 0, pending = 0, excluded = 0, occurred = 0;
+  int recorded = 0, resolved = 0, pending = 0, excluded = 0, occurred = 0, withContext = 0;
   double brier = 0, residual = 0;
   final days = <String>{};
 }

@@ -139,7 +139,7 @@ class FootballApiService {
   Future<void> _observeResearch(List<dynamic> rows) async {
     try {
       final now = DateTime.now().toUtc();
-      final outcomes = B92FixtureEvidenceCache.instance.ingest(rows, observedAt: now);
+      final outcomes = await B92FixtureEvidenceCache.instance.observe(rows, observedAt: now);
       if (outcomes.isNotEmpty) {
         await BrainMemoryStore.instance.settleBundle(outcomes, observedAt: now);
       }

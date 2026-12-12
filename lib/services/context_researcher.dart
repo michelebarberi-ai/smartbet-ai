@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import '../models/match_model.dart';
 import 'api_rate_limiter.dart';
+import '../ai/diego_context_candidate.dart';
+import 'goalvdline_b92_diego_context_adapter.dart';
 
 class MatchContext {
   final List<String> recentMatchesHome;
@@ -19,6 +21,7 @@ class MatchContext {
   final List<String> probableLineupsAway;
 
   final int confidence;
+  final List<DiegoContextEvidence> researchEvidence;
 
   const MatchContext({
     required this.recentMatchesHome,
@@ -29,6 +32,7 @@ class MatchContext {
     required this.probableLineupsHome,
     required this.probableLineupsAway,
     required this.confidence,
+    this.researchEvidence = const [],
   });
 
   Map<String, dynamic> toJson() {
@@ -49,14 +53,16 @@ class _FixtureInjuryData {
   final List<String> home;
   final List<String> away;
 
-  const _FixtureInjuryData({required this.home, required this.away});
+  final List<DiegoContextEvidence> evidence;
+  const _FixtureInjuryData({required this.home, required this.away, this.evidence = const []});
 }
 
 class _FixtureLineupData {
   final List<String> home;
   final List<String> away;
 
-  const _FixtureLineupData({required this.home, required this.away});
+  final List<DiegoContextEvidence> evidence;
+  const _FixtureLineupData({required this.home, required this.away, this.evidence = const []});
 }
 
 class ContextResearcher {
@@ -129,6 +135,7 @@ class ContextResearcher {
             fixtureId: match.fixtureId,
             homeTeamId: match.homeTeamId,
             awayTeamId: match.awayTeamId,
+            targetKickoff: DateTime.tryParse(match.date),
           );
 
     // ==========================================================
@@ -147,6 +154,7 @@ class ContextResearcher {
             awayTeamId: match.awayTeamId,
             homeTeamName: match.homeTeam,
             awayTeamName: match.awayTeam,
+            targetKickoff: DateTime.tryParse(match.date),
           );
 
     // ==========================================================
@@ -208,6 +216,7 @@ class ContextResearcher {
       probableLineupsHome: lineupData.home,
       probableLineupsAway: lineupData.away,
       confidence: confidence,
+      researchEvidence: List.unmodifiable([...injuryData.evidence, ...lineupData.evidence]),
     );
   }
 
@@ -537,6 +546,7 @@ class ContextResearcher {
   // ============================================================
 
   Future<_FixtureInjuryData> _getFixtureInjuries({
+    DateTime? targetKickoff,
     required int fixtureId,
     required int homeTeamId,
     required int awayTeamId,
@@ -649,7 +659,12 @@ class ContextResearcher {
         '${limitedAway.length}',
       );
 
-      return _FixtureInjuryData(home: limitedHome, away: limitedAway);
+      final evidence = targetKickoff == null ? const <DiegoContextEvidence>[] :
+        const B92DiegoContextAdapter().summarize(fixtureId: fixtureId,
+          homeId: homeTeamId, awayId: awayTeamId, kickoff: targetKickoff,
+          observedAt: DateTime.now().toUtc(), kind: DiegoContextKind.availability,
+          rows: data);
+      return _FixtureInjuryData(home: limitedHome, away: limitedAway, evidence: evidence);
     } catch (e) {
       print('ASSENZE FIXTURE EXCEPTION: $e');
 
@@ -662,6 +677,7 @@ class ContextResearcher {
   // ============================================================
 
   Future<_FixtureLineupData> _getFixtureLineups({
+    DateTime? targetKickoff,
     required int fixtureId,
     required int homeTeamId,
     required int awayTeamId,
@@ -802,7 +818,12 @@ class ContextResearcher {
         '${awayResult.length}',
       );
 
-      return _FixtureLineupData(home: homeResult, away: awayResult);
+      final evidence = targetKickoff == null ? const <DiegoContextEvidence>[] :
+        const B92DiegoContextAdapter().summarize(fixtureId: fixtureId,
+          homeId: homeTeamId, awayId: awayTeamId, kickoff: targetKickoff,
+          observedAt: DateTime.now().toUtc(), kind: DiegoContextKind.lineup,
+          rows: data);
+      return _FixtureLineupData(home: homeResult, away: awayResult, evidence: evidence);
     } catch (e) {
       print('LINEUP FIXTURE EXCEPTION: $e');
 

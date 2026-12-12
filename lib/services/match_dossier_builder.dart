@@ -347,6 +347,7 @@ class MatchDossierBuilder {
       headToHead: headToHead,
       dataConfidence: dossierConfidence,
       preMatchOnly: true,
+      researchEvidence: context.researchEvidence,
     );
 
     // ==========================================================

@@ -302,7 +302,12 @@ class HistoricalTeamService {
         '${fixtures.length}',
       );
 
-      B92FixtureEvidenceCache.instance.ingest(fixtures, observedAt: DateTime.now().toUtc());
+      try {
+        await B92FixtureEvidenceCache.instance.observe(fixtures,
+          observedAt: DateTime.now().toUtc());
+      } catch (_) {
+        // Research archive cannot block the stable historical calculation.
+      }
 
       final data = _calculateStatistics(
         fixtures,

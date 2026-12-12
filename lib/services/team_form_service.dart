@@ -243,7 +243,12 @@ class TeamFormService {
         return null;
       }
 
-      B92FixtureEvidenceCache.instance.ingest(responseData, observedAt: DateTime.now().toUtc());
+      try {
+        await B92FixtureEvidenceCache.instance.observe(responseData,
+          observedAt: DateTime.now().toUtc());
+      } catch (_) {
+        // Research archive cannot block the stable form calculation.
+      }
       final result = _calculateForm(teamId: teamId, fixtures: responseData);
 
       if (result == null) {

@@ -1,3 +1,5 @@
+import '../ai/diego_context_candidate.dart';
+
 class MatchDossier {
   // ============================================================
   // PARTITA
@@ -90,6 +92,8 @@ class MatchDossier {
   final int dataConfidence;
 
   final bool preMatchOnly;
+  // Local research metadata, deliberately excluded from backend JSON.
+  final List<DiegoContextEvidence> researchEvidence;
 
   // ============================================================
   // COSTRUTTORE
@@ -133,6 +137,7 @@ class MatchDossier {
     // Qualità
     required this.dataConfidence,
     required this.preMatchOnly,
+    this.researchEvidence = const [],
   });
 
   // ============================================================

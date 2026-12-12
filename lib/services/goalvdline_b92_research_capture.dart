@@ -56,6 +56,7 @@ class GoalVdLineB92ResearchCapture {
         DateTime.tryParse(dossier.matchDate) != kickoff ||
         _completed.contains(match.fixtureId) || !_inFlight.add(match.fixtureId)) return 0;
     try {
+      await cache.initialize();
       final domestic = match.leagueType == 'domestic' &&
         !match.isNational && !match.isFriendly && !match.isEuropeanCup;
       final input = (fixture: match.fixtureId, home: match.homeTeamId,
@@ -65,8 +66,8 @@ class GoalVdLineB92ResearchCapture {
         shots: domestic ? cache.shotHistory(match.leagueId, now) :
           <SimulatorMatchEvidence>[]);
       final sports = await compute(_evaluateSports, input);
-      // Dossier strings lack publication dates. No new contextual effects
-      // inferred. The candidate's own no-context baseline is still observable.
+      // Only typed, observed provider evidence is admitted. No numeric injury
+      // or lineup effect is invented or counted a second time.
       final diego = dossier.dataConfidence > 0 && nativeDiego.dataConfidence > 0
         ? const DiegoContextCandidate().review(
           baseline: DiegoNativeBaseline(fixtureId: match.fixtureId,
@@ -75,19 +76,19 @@ class GoalVdLineB92ResearchCapture {
             homeExpectedGoals: nativeDiego.expectedHomeGoals,
             awayExpectedGoals: nativeDiego.expectedAwayGoals,
             restAlreadyIncluded: true),
-          evidence: const [], asOf: now)
+          evidence: dossier.researchEvidence, asOf: now)
         : null;
       final recorded = clock().toUtc();
       if (recorded.isBefore(now) || !recorded.isBefore(kickoff)) return 0;
       final forecasts = <BrainForecast>[];
       void add(SmartBetAnalysisEngine engine, String version, String parameters,
-          Map<String,double> values) {
+          Map<String,double> values, {List<String> contextFacts = const []}) {
         for (final e in values.entries) {
           forecasts.add(BrainForecast(engine: engine, fixtureId: match.fixtureId,
             modelVersion: version, parameterVersion: parameters, market: e.key,
             country: match.country, league: match.league, kickoff: kickoff,
             recordedAt: recorded, inputsKnownAt: now,
-            probability: e.value.clamp(0,1).toDouble()));
+            probability: e.value.clamp(0,1).toDouble(), contextFacts: contextFacts));
         }
       }
       Map<String,double> markets(double h, double d, double a, double over,
@@ -103,7 +104,11 @@ class GoalVdLineB92ResearchCapture {
         final d = diego.restScenario;
         add(SmartBetAnalysisEngine.diego, DiegoContextCandidate.modelVersion,
           DiegoContextCandidate.parameterVersion,
-          markets(d.home,d.draw,d.away,d.over25,d.bothScore));
+          markets(d.home,d.draw,d.away,d.over25,d.bothScore),
+          contextFacts: [
+            for (final fact in diego.documented)
+              '${fact.teamId} | ${fact.kind.name} | ${fact.observedAt.toUtc().toIso8601String()} | ${fact.source} | ${fact.statement}',
+          ]);
       }
       if (sim != null) {
         add(SmartBetAnalysisEngine.simulator, GoalVdLineAutonomousSimulator.modelVersion,
