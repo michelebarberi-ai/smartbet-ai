@@ -227,6 +227,82 @@ class BrainMemoryStore {
     rows.sort((a, b) => a.forecast.recordedAt.compareTo(b.forecast.recordedAt));
     return List<BrainExperience>.unmodifiable(rows);
   });
+  /// Read-only current archive inventory. Metrics are never mixed across
+  /// versions or market/competition segments. Quarantine is current state,
+  /// not a reconstruction of past quarantine decisions.
+  Future<List<BrainMemorySegment>> inventory({required DateTime asOf}) =>
+      _serial(() async {
+    final data = _read(await SharedPreferences.getInstance());
+    final groups = <(SmartBetAnalysisEngine, String, String, String, String, String),
+        _SegmentTotals>{};
+    for (final f in data.forecasts.values) {
+      if (f.recordedAt.isAfter(asOf)) continue;
+      final key = (f.engine, f.modelVersion, f.parameterVersion,
+        f.country, f.league, f.market);
+      final total = groups.putIfAbsent(key, () => _SegmentTotals());
+      total.recorded++;
+      if (data.quarantined.contains(f.fixtureId)) {
+        total.excluded++;
+        continue;
+      }
+      final o = data.outcomes[f.fixtureId];
+      if (o == null || !o.knownAt.isBefore(asOf)) {
+        total.pending++;
+        continue;
+      }
+      if (o.kickoff != f.kickoff) {
+        total.excluded++;
+        continue;
+      }
+      final result = SmartBetAnalysisMarketSettlement.evaluate(
+        market: f.market, homeGoals: o.homeGoals, awayGoals: o.awayGoals);
+      if (result == SmartBetAnalysisSettlement.unsupported) {
+        total.excluded++;
+        continue;
+      }
+      final hit = result == SmartBetAnalysisSettlement.correct;
+      final exp = BrainExperience(f, o, hit);
+      total.resolved++;
+      if (hit) total.occurred++;
+      total.brier += exp.brier;
+      total.residual += exp.residual;
+      total.days.add(f.kickoff.toUtc().toIso8601String().substring(0, 10));
+    }
+    final rows = groups.entries.map((entry) {
+      final k = entry.key, t = entry.value;
+      return BrainMemorySegment(engine: k.$1, modelVersion: k.$2,
+        parameterVersion: k.$3, country: k.$4, league: k.$5, market: k.$6,
+        recorded: t.recorded, resolved: t.resolved, pending: t.pending,
+        excluded: t.excluded, occurred: t.occurred, distinctDays: t.days.length,
+        brier: t.resolved == 0 ? null : t.brier / t.resolved,
+        residual: t.resolved == 0 ? null : t.residual / t.resolved);
+    }).toList()..sort((a, b) {
+      final count = b.recorded.compareTo(a.recorded);
+      return count != 0 ? count : a.label.compareTo(b.label);
+    });
+    return List<BrainMemorySegment>.unmodifiable(rows);
+  });
+
+}
+
+class BrainMemorySegment {
+  final SmartBetAnalysisEngine engine;
+  final String modelVersion, parameterVersion, country, league, market;
+  final int recorded, resolved, pending, excluded, occurred, distinctDays;
+  final double? brier, residual;
+  const BrainMemorySegment({required this.engine, required this.modelVersion,
+    required this.parameterVersion, required this.country, required this.league,
+    required this.market, required this.recorded, required this.resolved,
+    required this.pending, required this.excluded, required this.occurred,
+    required this.distinctDays, required this.brier, required this.residual});
+  String get label => '${engine.name} | $modelVersion | $parameterVersion | '
+    '$country | $league | $market';
+}
+
+class _SegmentTotals {
+  int recorded = 0, resolved = 0, pending = 0, excluded = 0, occurred = 0;
+  double brier = 0, residual = 0;
+  final days = <String>{};
 }
 
 class _MemoryData {

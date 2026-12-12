@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/goalvdline_owner_session_client.dart';
 import 'goalvdline_owner_setup_screen.dart';
+import 'goalvdline_ai_learning_center.dart';
 import '../widgets/goalvdline_central_learning_consent_card.dart';
 import 'smartbet_learning_monitor_screen.dart';
 import 'smartbet_learning_overview_screen.dart';
@@ -296,6 +297,17 @@ class _GoalVdLineOwnerAccessScreenState extends State<GoalVdLineOwnerAccessScree
       Card(
         child: Column(
           children: [
+            ListTile(
+              key: const Key('b92-ai-learning-center-entry'),
+              leading: const Icon(Icons.psychology_outlined),
+              title: const Text('AI Learning Center'),
+              subtitle: const Text('Identità, versioni ed esperienze dei quattro motori'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _openProtected(
+                GoalVdLineAiLearningCenter(verifySession: _client.hasValidSession),
+              ),
+            ),
+            const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.query_stats_outlined),
               title: const Text('Statistiche, campionati e QuoteLab'),
