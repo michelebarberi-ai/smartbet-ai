@@ -118,43 +118,59 @@ class GoalVdLineB92ResearchCapture {
           });
       }
 
-      // The first three independent candidate outputs are captured together.
-      // Meta uses their exact versions and known historical outcomes only.
+      // Persist native candidates before Meta; retries must never replace
+      // earlier snapshots or use a different probability than the ledger.
       final store = BrainMemoryStore.instance;
-      if (smart != null && diego != null && sim != null) {
+      var count = await store.captureBundle(forecasts, observedAt: clock().toUtc());
+      final first = await store.forecastsForFixture(match.fixtureId, asOf: clock().toUtc());
+      final originals = first.where((f) =>
+        f.kickoff == kickoff && f.country == match.country && f.league == match.league &&
+        (switch (f.engine) {
+          SmartBetAnalysisEngine.smartBet =>
+            f.modelVersion == SmartBetRatingCandidate.modelVersion &&
+            f.parameterVersion == SmartBetRatingCandidate.parameterVersion,
+          SmartBetAnalysisEngine.diego =>
+            f.modelVersion == DiegoContextCandidate.modelVersion &&
+            f.parameterVersion == DiegoContextCandidate.parameterVersion,
+          SmartBetAnalysisEngine.simulator =>
+            f.modelVersion == GoalVdLineAutonomousSimulator.modelVersion &&
+            f.parameterVersion == GoalVdLineAutonomousSimulator.parameterVersion,
+          SmartBetAnalysisEngine.metaAi => false,
+        })).toList();
+      const marketsToReview = ['1','X','2','OVER 2.5','UNDER 2.5','GOAL','NO GOAL'];
+      final complete = marketsToReview.every((m) =>
+        originals.where((f) => f.market == m).length == 3);
+      if (complete) {
         final history = <BrainExperience>[];
+        final historyCutoff = clock().toUtc();
         for (final engine in GoalVdLineMetaCandidate.engines) {
-          final f = forecasts.firstWhere((f) => f.engine == engine);
+          final f = originals.firstWhere((f) => f.engine == engine);
           history.addAll(await store.experiences(engine: engine,
             modelVersion: f.modelVersion, parameterVersion: f.parameterVersion,
-            asOf: recorded));
+            asOf: historyCutoff));
         }
         final metaAt = clock().toUtc();
-        if (!metaAt.isBefore(recorded) && metaAt.isBefore(kickoff)) {
-          // Keep the exploratory Meta estimate even when it abstains, so
-          // its judgment policy can be evaluated prospectively, never live.
+        if (!metaAt.isBefore(historyCutoff) && metaAt.isBefore(kickoff)) {
           final meta = <BrainForecast>[];
-          for (final market in const ['1','X','2','OVER 2.5','UNDER 2.5','GOAL','NO GOAL']) {
+          for (final market in marketsToReview) {
             final report = const GoalVdLineMetaCandidate().evaluate(
-              forecasts: forecasts.where((f) => f.market == market).toList(),
-              history: history, asOf: metaAt, autonomousSimulator: true);
+              forecasts: originals.where((f) => f.market == market).toList(),
+              history: history, asOf: historyCutoff, autonomousSimulator: true);
             final p = report.exploratoryProbability;
             if (p == null) continue;
             meta.add(BrainForecast(engine: SmartBetAnalysisEngine.metaAi,
               fixtureId: match.fixtureId, modelVersion: GoalVdLineMetaCandidate.modelVersion,
               parameterVersion: GoalVdLineMetaCandidate.parameterVersion, market: market,
               country: match.country, league: match.league, kickoff: kickoff,
-              recordedAt: metaAt, inputsKnownAt: metaAt, probability: p));
+              recordedAt: metaAt, inputsKnownAt: historyCutoff, probability: p,
+              reviewStatus: report.status.name));
           }
-          forecasts.addAll(meta);
+          count += await store.captureBundle(meta, observedAt: clock().toUtc());
+          if (meta.length == marketsToReview.length) {
+            if (_completed.length >= _maximumRemembered) _completed.clear();
+            _completed.add(match.fixtureId);
+          }
         }
-      }
-      final count = await store.captureBundle(forecasts, observedAt: clock().toUtc());
-      // Retry partial coverage on a later fresh analysis. Bounded set only
-      // suppresses repeated complete runs in this process.
-      if (smart != null && diego != null && sim != null) {
-        if (_completed.length >= _maximumRemembered) _completed.clear();
-        _completed.add(match.fixtureId);
       }
       return count;
     } finally {

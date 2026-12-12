@@ -139,6 +139,7 @@ class _GoalVdLineAiLearningCenterState extends State<GoalVdLineAiLearningCenter>
     final pending = selected.fold<int>(0, (s, r) => s + r.pending);
     final excluded = selected.fold<int>(0, (s, r) => s + r.excluded);
     final contextual = selected.fold<int>(0, (s, r) => s + r.withContext);
+    final abstentions = selected.fold<int>(0, (s, r) => s + r.abstained);
     return ListView(padding: const EdgeInsets.all(16), children: [
       const Text('EVOLUTION AI • RICERCA',
         style: TextStyle(color: Color(0xFF34D399), fontWeight: FontWeight.bold)),
@@ -165,6 +166,8 @@ class _GoalVdLineAiLearningCenterState extends State<GoalVdLineAiLearningCenter>
           Text('Risolte: $resolved • In attesa: $pending • Escluse: $excluded'),
           if (_engine == SmartBetAnalysisEngine.diego)
             Text('Previsioni con contesto documentato: $contextual'),
+          if (_engine == SmartBetAnalysisEngine.metaAi)
+            Text('Stime esplorative con astensione: $abstentions'),
           const Text('Conteggi di previsioni, non di partite uniche.'),
           const SizedBox(height: 8),
           const Text('Validazione prospettica e apprendimento operativo: non dimostrati.'),

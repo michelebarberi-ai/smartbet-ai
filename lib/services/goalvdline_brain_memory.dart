@@ -14,6 +14,7 @@ class BrainForecast {
   final DateTime kickoff, recordedAt, inputsKnownAt;
   final double probability;
   final List<String> contextFacts;
+  final String? reviewStatus;
 
   BrainForecast({
     required this.engine, required this.fixtureId,
@@ -22,6 +23,7 @@ class BrainForecast {
     required this.kickoff, required this.recordedAt,
     required this.inputsKnownAt, required this.probability,
     List<String> contextFacts = const [],
+    this.reviewStatus,
   }) : market = normalizeAnalysisMarket(market),
        contextFacts = List.unmodifiable(contextFacts) {
     if (fixtureId <= 0 || modelVersion.trim().isEmpty ||
@@ -29,6 +31,8 @@ class BrainForecast {
         league.trim().isEmpty || !supports(this.market) ||
         !recordedAt.isBefore(kickoff) || inputsKnownAt.isAfter(recordedAt) ||
         !probability.isFinite || probability < 0 || probability > 1 ||
+        (reviewStatus != null && (engine != SmartBetAnalysisEngine.metaAi ||
+          !const {'insufficientSources','insufficientHistory','divergent','correlated','research'}.contains(reviewStatus))) ||
         contextFacts.length > 18 || contextFacts.any((s) => s.isEmpty || s.length > 500)) {
       throw ArgumentError('Invalid pre-match forecast');
     }
@@ -52,6 +56,7 @@ class BrainForecast {
     'inputsKnown': inputsKnownAt.toUtc().toIso8601String(),
     'probability': probability,
     if (contextFacts.isNotEmpty) 'contextFacts': contextFacts,
+    if (reviewStatus != null) 'reviewStatus': reviewStatus,
   };
 
   factory BrainForecast.fromJson(Map<String, dynamic> j) => BrainForecast(
@@ -64,6 +69,7 @@ class BrainForecast {
     inputsKnownAt: DateTime.parse(j['inputsKnown'] as String),
     probability: (j['probability'] as num).toDouble(),
     contextFacts: (j['contextFacts'] as List?)?.cast<String>() ?? const [],
+    reviewStatus: j['reviewStatus'] as String?,
   );
 }
 
@@ -259,6 +265,16 @@ class BrainMemoryStore {
     return added;
   });
 
+  /// Read immutable original forecasts, not values recomputed on retry.
+  Future<List<BrainForecast>> forecastsForFixture(int fixtureId, {
+    required DateTime asOf,
+  }) => _serial(() async {
+    final data = _read(await SharedPreferences.getInstance());
+    if (data.quarantined.contains(fixtureId)) return const <BrainForecast>[];
+    return List<BrainForecast>.unmodifiable(data.forecasts.values.where((f) =>
+      f.fixtureId == fixtureId && !f.recordedAt.isAfter(asOf)));
+  });
+
   /// Batch outcomes from a feed that has already been requested by the app.
   /// Only fixtures with captured forecasts are written; conflicts quarantine.
   Future<int> settleBundle(List<BrainOutcome> outcomes, {
@@ -312,6 +328,7 @@ class BrainMemoryStore {
       final total = groups.putIfAbsent(key, () => _SegmentTotals());
       total.recorded++;
       if (f.contextFacts.isNotEmpty) total.withContext++;
+      if (f.reviewStatus != null && f.reviewStatus != 'research') total.abstained++;
       if (data.quarantined.contains(f.fixtureId)) {
         total.excluded++;
         continue;
@@ -344,7 +361,7 @@ class BrainMemoryStore {
       return BrainMemorySegment(engine: k.$1, modelVersion: k.$2,
         parameterVersion: k.$3, country: k.$4, league: k.$5, market: k.$6,
         recorded: t.recorded, resolved: t.resolved, pending: t.pending,
-        withContext: t.withContext,
+        withContext: t.withContext, abstained: t.abstained,
         excluded: t.excluded, occurred: t.occurred, distinctDays: t.days.length,
         brier: t.resolved == 0 ? null : t.brier / t.resolved,
         residual: t.resolved == 0 ? null : t.residual / t.resolved);
@@ -360,20 +377,20 @@ class BrainMemoryStore {
 class BrainMemorySegment {
   final SmartBetAnalysisEngine engine;
   final String modelVersion, parameterVersion, country, league, market;
-  final int recorded, resolved, pending, excluded, occurred, distinctDays, withContext;
+  final int recorded, resolved, pending, excluded, occurred, distinctDays, withContext, abstained;
   final double? brier, residual;
   const BrainMemorySegment({required this.engine, required this.modelVersion,
     required this.parameterVersion, required this.country, required this.league,
     required this.market, required this.recorded, required this.resolved,
     required this.pending, required this.excluded, required this.occurred,
     required this.distinctDays, required this.brier, required this.residual,
-    this.withContext = 0});
+    this.withContext = 0, this.abstained = 0});
   String get label => '${engine.name} | $modelVersion | $parameterVersion | '
     '$country | $league | $market';
 }
 
 class _SegmentTotals {
-  int recorded = 0, resolved = 0, pending = 0, excluded = 0, occurred = 0, withContext = 0;
+  int recorded = 0, resolved = 0, pending = 0, excluded = 0, occurred = 0, withContext = 0, abstained = 0;
   double brier = 0, residual = 0;
   final days = <String>{};
 }
