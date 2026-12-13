@@ -6,6 +6,8 @@ import '../services/smartbet_analysis_comparison_store.dart';
 import '../services/smartbet_analysis_history_store.dart';
 import '../services/smartbet_analysis_result_resolver.dart';
 import '../services/smartbet_learning_coordinator.dart';
+import '../services/goalvdline_ui_edition.dart';
+import '../widgets/goalvdline_public_learning_card.dart';
 import '../widgets/ai_card.dart';
 import '../widgets/goalvdline_daily_matches_card.dart';
 import 'create_ai_coupon_screen.dart';
@@ -71,7 +73,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final DashboardStore _dashboard = DashboardStore.instance;
 
   final SmartBetAnalysisHistoryStore _analysisHistory =
@@ -96,7 +98,25 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     _dashboard.initialize();
+    WidgetsBinding.instance.addObserver(this);
     _refreshAnalysisHistory();
+  }
+
+  // B57: automatic foreground-only resolution. This does not schedule work
+  // on locked iOS devices, upload user data or activate a paid worker.
+  DateTime? _lastAutomaticResolve;
+  static const Duration _automaticResolveInterval = Duration(minutes: 30);
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    _refreshAnalysisHistory();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<SmartBetAnalysisResultResolutionSummary>? _historyUpdate;
@@ -117,7 +137,13 @@ class _HomeScreenState extends State<HomeScreen> {
     return summary;
   }
 
-  Future<void> _refreshAnalysisHistory() async {
+  Future<void> _refreshAnalysisHistory({bool force = false}) async {
+    final now = DateTime.now();
+    if (!force && _lastAutomaticResolve != null &&
+        now.difference(_lastAutomaticResolve!) < _automaticResolveInterval) {
+      return;
+    }
+    _lastAutomaticResolve = now;
     try {
       await _updateResults();
     } catch (error) {
@@ -126,7 +152,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refreshHome() async {
-    await Future.wait([_dashboard.refresh(), _refreshAnalysisHistory()]);
+    await Future.wait([_dashboard.refresh(), _refreshAnalysisHistory(force: true)]);
   }
 
   // ============================================================
@@ -526,6 +552,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
 
+                  if (!GoalVdLineUiEdition.internalDiagnostics)
+                    GoalVdLinePublicLearningCard(
+                      records: analysisHistory.records,
+                    ),
+                  if (GoalVdLineUiEdition.internalDiagnostics)
                   ExpansionTile(
                     initiallyExpanded: false,
                     backgroundColor: const Color(0xFF1F2937),
