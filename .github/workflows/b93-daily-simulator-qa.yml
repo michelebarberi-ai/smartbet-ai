@@ -2,7 +2,7 @@ name: B93 Daily Simulator regression (no deploy)
 
 on:
   push:
-    branches: [feature/b93-simulator-daily]
+    branches: [feature/b93-simulator-daily, release/b93-testflight]
   workflow_dispatch:
 
 permissions:

@@ -9,7 +9,7 @@ const qa = fs.readFileSync(path.join(root, '.github/workflows/b76-flutter-valida
 const pubspec = fs.readFileSync(path.join(root, 'pubspec.yaml'), 'utf8');
 
 test('B83: release version and exact upload authorization', () => {
-  assert.match(pubspec, /^version: 1\.2\.5\+(?:83|84|85|86|87|88|89|90|91|92)$/m);
+  assert.match(pubspec, /^version: 1\.2\.5\+(?:83|84|85|86|87|88|89|90|91|92|93)$/m);
   assert.match(wf, /^      - release\/b83-testflight$/m);
   assert.equal((wf.match(/github\.ref != 'refs\/heads\/release\/b83-testflight'/g)||[]).length,2);
   assert.match(wf,/github\.ref == 'refs\/heads\/release\/b83-testflight' &&\s*github\.event\.head_commit\.message == 'release\(build83\): authorize TestFlight upload'/);
