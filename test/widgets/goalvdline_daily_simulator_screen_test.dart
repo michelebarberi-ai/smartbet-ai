@@ -49,6 +49,19 @@ void size(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
+/// A lazy ListView may build a widget before it is actually on screen.
+/// Flush layout after scrolling, and verify that taps can reach the target.
+Future<void> reveal(WidgetTester tester, Finder target) async {
+  if (target.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(target, 180,
+      scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+  }
+  await Scrollable.ensureVisible(tester.element(target), alignment: 0.3);
+  await tester.pumpAndSettle();
+  expect(target.hitTestable(), findsOneWidget);
+}
+
 void main() {
   testWidgets('menu replaces the old tile; opening does not start network work', (tester) async {
     size(tester);
@@ -56,7 +69,7 @@ void main() {
     final tile = find.text('Simulazione\nPartite AI');
     expect(tile,findsOneWidget);
     expect(find.text('Risultati del\nGiorno'),findsNothing);
-    await tester.ensureVisible(tile);
+    await reveal(tester, tile);
     await tester.tap(tile);
     await tester.pumpAndSettle();
     expect(find.byType(GoalVdLineDailySimulatorScreen),findsOneWidget);
@@ -78,19 +91,22 @@ void main() {
     expect(find.text('1/5 partite simulate'),findsOneWidget);
     expect(find.text('20.000 simulazioni completate'),findsOneWidget);
     expect(find.textContaining('Storico verificato insufficiente'),findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Squadra A – Squadra B'), 200);
+    await reveal(tester, find.text('Squadra A – Squadra B'));
     expect(find.text('Squadra A – Squadra B'),findsOneWidget);
     expect(find.text('Risultato finale più frequente'),findsOneWidget);
     final details = find.text('Dettagli della simulazione');
-    await tester.scrollUntilVisible(details, 200);
+    await reveal(tester, details);
     await tester.tap(details);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Risultati esatti all’intervallo'), 200,
-      scrollable:find.byType(Scrollable).first);
+    await reveal(tester, find.text('Risultati esatti all’intervallo'));
     expect(find.text('Risultati esatti all’intervallo'),findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Gol per intervallo di 15 minuti'), 200,
-      scrollable:find.byType(Scrollable).first);
+    await reveal(tester, find.text('Gol per intervallo di 15 minuti'));
     expect(find.text('Gol per intervallo di 15 minuti'),findsOneWidget);
+    final replay = find.text('Una partita simulata (esempio)');
+    await reveal(tester, replay);
+    await tester.tap(replay);
+    await tester.pumpAndSettle();
+    await reveal(tester, find.textContaining('Un solo scenario fra le 20.000 prove'));
     expect(tester.takeException(),isNull);
   });
 
@@ -104,10 +120,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('0/5 partite simulate'),findsOneWidget);
     expect(find.textContaining('Nessuna partita non iniziata compatibile'),findsOneWidget);
-    await tester.ensureVisible(find.byKey(const Key('dailySimulatorSchedule')));
+    await reveal(tester, find.byKey(const Key('dailySimulatorSchedule')));
     await tester.tap(find.byKey(const Key('dailySimulatorSchedule')));
     await tester.pumpAndSettle();
     expect(find.text('0/5 partite simulate'),findsNothing);
+    await reveal(tester, find.byKey(const Key('dailySimulatorStart')));
     await tester.tap(find.byKey(const Key('dailySimulatorStart')));
     await tester.pumpAndSettle();
     expect(find.text('1/5 partite simulate'),findsOneWidget);
@@ -123,6 +140,8 @@ void main() {
     await tester.pump();
     expect(find.text('Caricamento del palinsesto…'),findsOneWidget);
     await tester.ensureVisible(find.text('Interrompi'));
+    await tester.pump();
+    expect(find.text('Interrompi').hitTestable(),findsOneWidget);
     await tester.tap(find.text('Interrompi'));
     await tester.pump();
     expect(find.text('Interruzione in corso…'),findsOneWidget);

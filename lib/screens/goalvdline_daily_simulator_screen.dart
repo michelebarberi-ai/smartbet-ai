@@ -227,11 +227,15 @@ class _Panel extends StatelessWidget {
   final Widget child;
   const _Panel({required this.child});
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: _border)),
-    child: child,
+  Widget build(BuildContext context) => Material(
+    // ListTile, SwitchListTile and ExpansionTile paint their ink and tile
+    // backgrounds on the nearest Material. An opaque DecoratedBox here
+    // would hide that feedback and trigger Flutter's debug assertion.
+    color: _panel,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
+      side: const BorderSide(color: _border)),
+    clipBehavior: Clip.antiAlias,
+    child: Padding(padding: const EdgeInsets.all(14), child: child),
   );
 }
 
