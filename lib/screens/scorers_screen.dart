@@ -12,6 +12,7 @@ import '../services/smartbet_device_learning_preferences.dart';
 import '../services/smartbet_scorer_learning_service.dart';
 
 enum _ScorerPeriod { today, next2Days, next3Days, custom }
+enum _PlayerMarket { scorer, shotOnTarget }
 
 class ScorersScreen extends StatefulWidget {
   const ScorersScreen({super.key});
@@ -22,6 +23,7 @@ class ScorersScreen extends StatefulWidget {
 
 class _ScorersScreenState extends State<ScorersScreen> {
   int _wantedScorers = SmartBetPredictionQuantityPolicy.scorerMin;
+  _PlayerMarket _market = _PlayerMarket.scorer;
   static const int _maximumMatchesToPreAnalyze = 12;
   int get _matchesForPlayerScan =>
       SmartBetPredictionQuantityPolicy.scorerMatchesToScan(_wantedScorers);
@@ -241,17 +243,20 @@ class _ScorersScreenState extends State<ScorersScreen> {
       // Nessuna chiamata AI per l'apprendimento. Al massimo 3 fixture
       // pregresse: verifica solo match terminati con eventi coerenti.
       var learningRecords = <SmartBetScorerLearningRecord>[];
-      try {
-        await _scorerLearning.initialize();
-        await SmartBetScorerResultResolver(
-          store: _scorerLearning,
-        ).resolvePending(maximumFixtures: 3);
-        learningRecords = _scorerLearning.records;
-      } catch (error) {
-        debugPrint('SCORER LOCAL LEARNING UNAVAILABLE: $error');
+      var learningEnabled = false;
+      if (_market == _PlayerMarket.scorer) {
+        try {
+          await _scorerLearning.initialize();
+          await SmartBetScorerResultResolver(
+            store: _scorerLearning,
+          ).resolvePending(maximumFixtures: 3);
+          learningRecords = _scorerLearning.records;
+        } catch (error) {
+          debugPrint('SCORER LOCAL LEARNING UNAVAILABLE: $error');
+        }
+        learningEnabled = await const SmartBetDeviceLearningPreferences()
+            .loadEnabled();
       }
-      final learningEnabled = await const SmartBetDeviceLearningPreferences()
-          .loadEnabled();
       final learningCutoff = DateTime.now().toUtc();
 
       final allMatches = await _loadMatchesForSelectedPeriod();
@@ -274,8 +279,8 @@ class _ScorersScreenState extends State<ScorersScreen> {
         setState(() {
           _loading = false;
           _phase = 'done';
-          _error =
-              'Non ci sono partite future idonee per la ricerca marcatori.';
+          _error = 'Non ci sono partite future idonee per '
+              '${_market == _PlayerMarket.scorer ? 'la ricerca marcatori' : 'l’analisi dei tiri in porta'}.';
         });
         return;
       }
@@ -386,6 +391,10 @@ class _ScorersScreenState extends State<ScorersScreen> {
       // Un solo split temporale validato e nessuna correzione se OFF.
       final calibratedCandidates = <ScorerCandidate>[];
       for (final candidate in allCandidates) {
+        if (_market == _PlayerMarket.shotOnTarget) {
+          calibratedCandidates.add(candidate);
+          continue;
+        }
         final correction = SmartBetScorerCalibrationService.evaluate(
           records: learningRecords,
           startedAt: learningCutoff,
@@ -408,19 +417,21 @@ class _ScorersScreenState extends State<ScorersScreen> {
       // per coppia fixture/giocatore. Le analisi precedenti non si toccano.
       try {
         final recordedAt = DateTime.now().toUtc();
-        await _scorerLearning.capture([
-          for (final candidate in finalResults)
-            if (DateTime.tryParse(candidate.match.date) != null)
-              SmartBetScorerLearningRecord(
-                fixtureId: candidate.match.fixtureId,
-                playerId: candidate.playerId,
-                playerName: candidate.playerName,
-                kickoffAt: DateTime.parse(candidate.match.date).toUtc(),
-                predictedAt: recordedAt,
-                originalProbability:
-                    candidate.originalProbability ?? candidate.probability,
-              ),
-        ]);
+        if (_market == _PlayerMarket.scorer) {
+          await _scorerLearning.capture([
+            for (final candidate in finalResults)
+              if (DateTime.tryParse(candidate.match.date) != null)
+                SmartBetScorerLearningRecord(
+                  fixtureId: candidate.match.fixtureId,
+                  playerId: candidate.playerId,
+                  playerName: candidate.playerName,
+                  kickoffAt: DateTime.parse(candidate.match.date).toUtc(),
+                  predictedAt: recordedAt,
+                  originalProbability:
+                      candidate.originalProbability ?? candidate.probability,
+                ),
+          ]);
+        }
       } catch (error) {
         debugPrint('SCORER HISTORY CAPTURE ERROR: $error');
       }
@@ -436,9 +447,9 @@ class _ScorersScreenState extends State<ScorersScreen> {
         _phase = 'done';
 
         if (_results.isEmpty) {
-          _error =
-              'GoalVdLine non ha trovato marcatori con dati '
-              'sufficientemente solidi. Nessun nome viene forzato.';
+          _error = 'GoalVdLine non ha trovato giocatori con dati '
+              'sufficientemente solidi per questo mercato. '
+              'Nessun nome viene forzato.';
         }
       });
     } catch (e) {
@@ -466,7 +477,11 @@ class _ScorersScreenState extends State<ScorersScreen> {
 
   List<ScorerCandidate> _selectFinalCandidates(List<ScorerCandidate> source) {
     final sorted = [...source]
-      ..sort((a, b) => b.rankScore.compareTo(a.rankScore));
+      ..sort(
+        (a, b) => _market == _PlayerMarket.scorer
+            ? b.rankScore.compareTo(a.rankScore)
+            : b.shotOnTargetRankScore.compareTo(a.shotOnTargetRankScore),
+      );
 
     final selected = <ScorerCandidate>[];
     final perFixture = <int, int>{};
@@ -486,6 +501,11 @@ class _ScorersScreenState extends State<ScorersScreen> {
       // Con formazione ufficiale disponibile non mostriamo un panchinaro
       // nella selezione finale.
       if (candidate.officialLineupKnown && !candidate.confirmedStarter) {
+        continue;
+      }
+
+      if (_market == _PlayerMarket.shotOnTarget &&
+          candidate.shotOnTargetProbability < 0.18) {
         continue;
       }
 
@@ -516,7 +536,7 @@ class _ScorersScreenState extends State<ScorersScreen> {
           'Riprova tra poco.';
     }
 
-    return 'Non è stato possibile completare la ricerca dei marcatori.';
+    return 'Non è stato possibile completare l’analisi dei giocatori.';
   }
 
   String get _progressTitle {
@@ -539,7 +559,7 @@ class _ScorersScreenState extends State<ScorersScreen> {
       case 'players':
         return 'Gol, minuti, titolarità, tiri, assenze e formazioni vengono incrociati.';
       default:
-        return 'Preparazione della shortlist marcatori.';
+        return 'Preparazione della shortlist giocatori.';
     }
   }
 
@@ -548,7 +568,7 @@ class _ScorersScreenState extends State<ScorersScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'NUMERO DI MARCATORI',
+          'NUMERO DI GIOCATORI',
           style: TextStyle(
             color: Colors.white70,
             fontSize: 12,
@@ -595,10 +615,76 @@ class _ScorersScreenState extends State<ScorersScreen> {
           ],
         ),
         const SizedBox(height: 6),
-        const Text(
-          'Cambiare il numero non avvia analisi. '
-          'Premi AVVIA ANALISI per cercare i marcatori.',
+        Text(
+          'Cambiare il numero non avvia analisi. Premi AVVIA ANALISI per '
+          '${_market == _PlayerMarket.scorer ? 'cercare i marcatori' : 'cercare i tiri in porta'}.',
           style: TextStyle(color: Colors.white38, fontSize: 10, height: 1.3),
+        ),
+      ],
+    );
+  }
+
+  Widget _marketSelector() {
+    Widget chip(_PlayerMarket market, String label, IconData icon) {
+      final selected = _market == market;
+      return ChoiceChip(
+        avatar: Icon(icon, size: 17, color: selected ? Colors.white : Colors.white54),
+        label: Text(label),
+        selected: selected,
+        showCheckmark: false,
+        selectedColor: const Color(0xFF00C853),
+        backgroundColor: const Color(0xFF1F2937),
+        side: BorderSide(
+          color: selected ? const Color(0xFF00C853) : Colors.white12,
+        ),
+        labelStyle: TextStyle(
+          color: selected ? Colors.white : Colors.white70,
+          fontWeight: FontWeight.bold,
+          fontSize: 11,
+        ),
+        onSelected: _loading
+            ? null
+            : (_) {
+                if (_market == market) return;
+                setState(() {
+                  _market = market;
+                  _results.clear();
+                  _error = null;
+                  _phase = 'idle';
+                  _processed = 0;
+                  _total = 0;
+                });
+              },
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'MERCATO GIOCATORE',
+          style: TextStyle(
+            color: Colors.white70,
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.8,
+          ),
+        ),
+        const SizedBox(height: 9),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            chip(_PlayerMarket.scorer, 'POSSIBILI MARCATORI', Icons.sports_soccer),
+            chip(_PlayerMarket.shotOnTarget, 'TIRI IN PORTA', Icons.adjust),
+          ],
+        ),
+        const SizedBox(height: 7),
+        Text(
+          _market == _PlayerMarket.scorer
+              ? 'Probabilità di segnare almeno un gol nei 90 minuti.'
+              : 'Probabilità di effettuare almeno un tiro nello specchio nei 90 minuti.',
+          style: const TextStyle(color: Colors.white38, fontSize: 10, height: 1.3),
         ),
       ],
     );
@@ -701,7 +787,7 @@ class _ScorersScreenState extends State<ScorersScreen> {
               Icon(Icons.sports_soccer, color: Colors.white),
               SizedBox(width: 10),
               Text(
-                'MARCATORI • ${_periodLabel.toUpperCase()}',
+                '${_market == _PlayerMarket.scorer ? 'MARCATORI' : 'TIRI IN PORTA'} • ${_periodLabel.toUpperCase()}',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 19,
@@ -713,7 +799,7 @@ class _ScorersScreenState extends State<ScorersScreen> {
           SizedBox(height: 11),
           Text(
             'GoalVdLine cerca fino a $_wantedScorers giocatori con il profilo più '
-            'interessante nelle partite del periodo selezionato. Nessun marcatore '
+            'interessante nelle partite del periodo selezionato. Nessun risultato '
             'viene inserito solo per raggiungere il numero richiesto.',
             style: TextStyle(color: Colors.white, fontSize: 13, height: 1.45),
           ),
@@ -815,6 +901,10 @@ class _ScorersScreenState extends State<ScorersScreen> {
 
   Widget _candidateCard(ScorerCandidate item, int position) {
     final time = _formatTime(item.match.date);
+    final isScorer = _market == _PlayerMarket.scorer;
+    final marketProbability = isScorer
+        ? item.probability
+        : item.shotOnTargetProbability;
 
     final competition = [
       item.match.country,
@@ -842,10 +932,14 @@ class _ScorersScreenState extends State<ScorersScreen> {
               country: item.match.country,
               league: item.match.league,
               kickoffAt: DateTime.tryParse(item.match.date),
-              market: 'Marcatore: ${item.playerName}',
-              source: 'Possibili Marcatori · giocatore singolo 90 minuti',
+              market: isScorer
+                  ? 'Marcatore: ${item.playerName}'
+                  : 'Tiro in porta: ${item.playerName} Over 0.5',
+              source: isScorer
+                  ? 'Possibili Marcatori · giocatore singolo 90 minuti'
+                  : 'Tiri in porta giocatori · Over 0.5 nei 90 minuti',
               prematchOnly: true,
-              probability: item.probability * 100,
+              probability: marketProbability * 100,
             ),
           ),
           Row(
@@ -919,9 +1013,11 @@ class _ScorersScreenState extends State<ScorersScreen> {
                   child: Column(
                     children: [
                       Text(
-                        item.originalProbability == null
-                            ? 'PROBABILITÀ GOALVDLINE'
-                            : 'PROB. MARCATORE CALIBRATA',
+                        !isScorer
+                            ? 'ALMENO 1 TIRO IN PORTA'
+                            : item.originalProbability == null
+                                ? 'PROBABILITÀ GOALVDLINE'
+                                : 'PROB. MARCATORE CALIBRATA',
                         style: TextStyle(
                           color: Colors.white54,
                           fontSize: 9.5,
@@ -930,14 +1026,14 @@ class _ScorersScreenState extends State<ScorersScreen> {
                       ),
                       const SizedBox(height: 5),
                       Text(
-                        '${(item.probability * 100).round()}%',
+                        '${(marketProbability * 100).round()}%',
                         style: const TextStyle(
                           color: Color(0xFF00C853),
                           fontSize: 29,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
-                      if (item.originalProbability != null) ...[
+                      if (isScorer && item.originalProbability != null) ...[
                         const SizedBox(height: 4),
                         Text(
                           'Originale: '
@@ -961,7 +1057,9 @@ class _ScorersScreenState extends State<ScorersScreen> {
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          '2+ GOL  ${(item.braceProbability * 100).round()}%',
+                          isScorer
+                              ? '2+ GOL  ${(item.braceProbability * 100).round()}%'
+                              : '2+ TIRI IN PORTA  ${(item.twoPlusShotsOnTargetProbability * 100).round()}%',
                           style: const TextStyle(
                             color: Colors.orangeAccent,
                             fontSize: 10.5,
@@ -1012,7 +1110,7 @@ class _ScorersScreenState extends State<ScorersScreen> {
               ),
             ],
           ),
-          if (item.odd != null) ...[
+          if (isScorer && item.odd != null) ...[
             const SizedBox(height: 10),
             Container(
               width: double.infinity,
@@ -1176,7 +1274,7 @@ class _ScorersScreenState extends State<ScorersScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF111827),
         title: const Text(
-          'Possibili Marcatori GoalVdLine',
+          'Giocatori GoalVdLine',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         actions: [
@@ -1211,6 +1309,8 @@ class _ScorersScreenState extends State<ScorersScreen> {
 
           const SizedBox(height: 16),
 
+          _marketSelector(),
+          const SizedBox(height: 15),
           _scorerCountSelector(),
           const SizedBox(height: 15),
           _periodSelector(),
@@ -1222,7 +1322,7 @@ class _ScorersScreenState extends State<ScorersScreen> {
             const SizedBox(height: 22),
             Text(
               _loading
-                  ? 'MARCATORI PROVVISORI • ${_results.length}/$_wantedScorers'
+                  ? '${_market == _PlayerMarket.scorer ? 'MARCATORI' : 'TIRI IN PORTA'} PROVVISORI • ${_results.length}/$_wantedScorers'
                   : 'I MIGLIORI ${_results.length} • '
                         '${_periodLabel.toUpperCase()}',
               style: const TextStyle(
@@ -1245,9 +1345,10 @@ class _ScorersScreenState extends State<ScorersScreen> {
           ],
           if (!_loading) _emptyOrError(),
           const SizedBox(height: 18),
-          const Text(
-            'Stime statistiche a scopo informativo. La probabilità di segnare '
-            'dipende anche da titolarità, minuti effettivi e dinamica della partita.',
+          Text(
+            _market == _PlayerMarket.scorer
+                ? 'Stime statistiche a scopo informativo. La probabilità di segnare dipende anche da titolarità, minuti effettivi e dinamica della partita.'
+                : 'Stime statistiche a scopo informativo. Il tiro in porta richiede dati individuali verificati; titolarità e minuti effettivi possono cambiare il risultato.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.white30, fontSize: 10, height: 1.4),
           ),

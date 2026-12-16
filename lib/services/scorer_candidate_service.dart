@@ -30,6 +30,12 @@ class ScorerCandidate {
   final int seasonGoals;
   final double goalsPer90;
   final double shotsOnTargetPer90;
+  /// Sporting estimate for at least one shot on target in regulation time.
+  /// It is derived from verified player statistics and expected minutes,
+  /// never from bookmaker odds.
+  final double shotOnTargetProbability;
+  final double twoPlusShotsOnTargetProbability;
+  final double shotOnTargetRankScore;
   final int appearances;
   final int minutes;
   final bool officialLineupKnown;
@@ -53,6 +59,9 @@ class ScorerCandidate {
     required this.seasonGoals,
     required this.goalsPer90,
     required this.shotsOnTargetPer90,
+    required this.shotOnTargetProbability,
+    required this.twoPlusShotsOnTargetProbability,
+    required this.shotOnTargetRankScore,
     required this.appearances,
     required this.minutes,
     required this.officialLineupKnown,
@@ -88,6 +97,9 @@ class ScorerCandidate {
       seasonGoals: seasonGoals,
       goalsPer90: goalsPer90,
       shotsOnTargetPer90: shotsOnTargetPer90,
+      shotOnTargetProbability: shotOnTargetProbability,
+      twoPlusShotsOnTargetProbability: twoPlusShotsOnTargetProbability,
+      shotOnTargetRankScore: shotOnTargetRankScore,
       appearances: appearances,
       minutes: minutes,
       officialLineupKnown: officialLineupKnown,
@@ -181,9 +193,25 @@ class ScorerCandidateService {
       ),
     ];
 
-    candidates.sort((a, b) => b.rankScore.compareTo(a.rankScore));
-
-    return candidates.take(8).toList();
+    // Keep both rankings available to the screen. A player can be a strong
+    // shot-on-target candidate without being one of the best scorers.
+    final scorerRanking = [...candidates]
+      ..sort((a, b) => b.rankScore.compareTo(a.rankScore));
+    final shotRanking = candidates
+        .where((candidate) => candidate.shotOnTargetProbability >= 0.18)
+        .toList()
+      ..sort(
+        (a, b) =>
+            b.shotOnTargetRankScore.compareTo(a.shotOnTargetRankScore),
+      );
+    final selected = <int, ScorerCandidate>{};
+    for (final candidate in scorerRanking.take(8)) {
+      selected[candidate.playerId] = candidate;
+    }
+    for (final candidate in shotRanking.take(8)) {
+      selected[candidate.playerId] = candidate;
+    }
+    return selected.values.toList(growable: false);
   }
 
   int _seasonFor(MatchModel match) {
@@ -333,6 +361,15 @@ class ScorerCandidateService {
       //           = 1 - e^-lambda * (1 + lambda)
       final braceProbability = 1.0 - math.exp(-lambda) * (1.0 + lambda);
 
+      final shotEstimate = PlayerShotOnTargetModel.estimate(
+        shotsOnTarget: player.shotsOnTarget,
+        minutes: player.minutes,
+        expectedMinutes: expectedMinutes,
+        position: player.position,
+        teamExpectedGoals: teamExpectedGoals,
+        confirmedSubstitute: officialLineupKnown && !isStarter,
+      );
+
       if (probability < 0.10) {
         continue;
       }
@@ -350,6 +387,11 @@ class ScorerCandidateService {
 
       final rankScore =
           probability * 100.0 + lineupBonus + ratingBonus + sampleBonus;
+      final shotOnTargetRankScore =
+          shotEstimate.atLeastOne * 100.0 +
+          lineupBonus +
+          ratingBonus +
+          sampleBonus;
 
       result.add(
         ScorerCandidate(
@@ -364,6 +406,9 @@ class ScorerCandidateService {
           seasonGoals: player.goals.round(),
           goalsPer90: player.goalsPer90,
           shotsOnTargetPer90: player.shotsOnTargetPer90,
+          shotOnTargetProbability: shotEstimate.atLeastOne,
+          twoPlusShotsOnTargetProbability: shotEstimate.atLeastTwo,
+          shotOnTargetRankScore: shotOnTargetRankScore,
           appearances: player.appearances.round(),
           minutes: player.minutes.round(),
           officialLineupKnown: officialLineupKnown,
@@ -854,6 +899,82 @@ class ScorerCandidateService {
     if (value is double) return value;
     if (value is int) return value.toDouble();
     return double.tryParse(value.toString());
+  }
+}
+
+class PlayerShotOnTargetEstimate {
+  final double lambda;
+  final double atLeastOne;
+  final double atLeastTwo;
+
+  const PlayerShotOnTargetEstimate({
+    required this.lambda,
+    required this.atLeastOne,
+    required this.atLeastTwo,
+  });
+}
+
+/// Conservative pre-match model for the player shots-on-target market.
+///
+/// The observed rate is shrunk towards a role prior before it is adjusted for
+/// expected minutes and the team's attacking projection. This prevents a
+/// handful of minutes or a single shot from producing extreme percentages.
+class PlayerShotOnTargetModel {
+  static PlayerShotOnTargetEstimate estimate({
+    required double shotsOnTarget,
+    required double minutes,
+    required double expectedMinutes,
+    required String position,
+    required double teamExpectedGoals,
+    bool confirmedSubstitute = false,
+  }) {
+    if (!shotsOnTarget.isFinite ||
+        !minutes.isFinite ||
+        !expectedMinutes.isFinite ||
+        !teamExpectedGoals.isFinite ||
+        shotsOnTarget < 0 ||
+        minutes <= 0 ||
+        expectedMinutes <= 0 ||
+        teamExpectedGoals <= 0) {
+      return const PlayerShotOnTargetEstimate(
+        lambda: 0,
+        atLeastOne: 0,
+        atLeastTwo: 0,
+      );
+    }
+
+    final normalizedPosition = position.toLowerCase();
+    final prior = normalizedPosition.contains('attacker') ||
+            normalizedPosition.contains('forward') ||
+            normalizedPosition == 'f'
+        ? 0.82
+        : normalizedPosition.contains('midfielder') ||
+                normalizedPosition.contains('midfield') ||
+                normalizedPosition == 'm'
+            ? 0.38
+            : normalizedPosition.contains('defender') ||
+                    normalizedPosition.contains('defence') ||
+                    normalizedPosition == 'd'
+                ? 0.17
+                : 0.34;
+    final sample90 = minutes / 90.0;
+    const priorMatches = 5.0;
+    final shrunkRate =
+        (shotsOnTarget + prior * priorMatches) / (sample90 + priorMatches);
+    final attackFactor = math
+        .pow((teamExpectedGoals / 1.35).clamp(0.55, 2.10), 0.35)
+        .toDouble();
+    var lambda = shrunkRate *
+        (expectedMinutes.clamp(1.0, 90.0) / 90.0) *
+        attackFactor;
+    if (confirmedSubstitute) lambda *= 0.76;
+    lambda = lambda.clamp(0.0, 2.80).toDouble();
+    final zero = math.exp(-lambda);
+    return PlayerShotOnTargetEstimate(
+      lambda: lambda,
+      atLeastOne: (1.0 - zero).clamp(0.0, 1.0).toDouble(),
+      atLeastTwo: (1.0 - zero * (1.0 + lambda)).clamp(0.0, 1.0).toDouble(),
+    );
   }
 }
 
