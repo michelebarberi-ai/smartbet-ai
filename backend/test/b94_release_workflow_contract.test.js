@@ -9,7 +9,7 @@ const qa = fs.readFileSync(path.join(root, '.github/workflows/b94-simulator-cove
 const pubspec = fs.readFileSync(path.join(root, 'pubspec.yaml'), 'utf8');
 
 test('B94: release version and exact upload authorization', () => {
-  assert.match(pubspec, /^version: 1\.2\.5\+94$/m);
+  assert.match(pubspec, /^version: 1\.2\.5\+(?:94|95)$/m);
   assert.match(wf, /^      - release\/b94-testflight$/m);
   assert.equal((wf.match(/github\.ref != 'refs\/heads\/release\/b94-testflight'/g)||[]).length,2);
   assert.match(wf,/github\.ref == 'refs\/heads\/release\/b94-testflight' &&\s*github\.event\.head_commit\.message == 'release\(build94\): authorize TestFlight upload'/);

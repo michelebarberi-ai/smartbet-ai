@@ -2,7 +2,7 @@ name: B95 Player shots on target QA (no deploy)
 
 on:
   push:
-    branches: [feature/b95-player-shots-on-target]
+    branches: [feature/b95-player-shots-on-target, release/b95-testflight]
   workflow_dispatch:
 
 permissions:
@@ -13,6 +13,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  backend-test:
+    name: Full backend regression (no upload)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install backend dependencies
+        run: npm --prefix backend ci --no-audit --no-fund
+      - name: Run complete backend test suite
+        run: npm --prefix backend test
+
   flutter-test:
     name: Full Flutter regression and player shots tests
     runs-on: ubuntu-latest
@@ -33,13 +47,13 @@ jobs:
       - name: Analyze Flutter project
         run: flutter analyze --no-fatal-infos
       - name: Verify player shots on target model
-        run: flutter test --no-pub --reporter compact test/services/player_shot_on_target_model_test.dart
+        run: flutter test --no-pub --reporter compact test/services/player_shot_on_target_model_test.dart test/widgets/b95_player_shots_test.dart
       - name: Run full Flutter test suite
         run: flutter test --no-pub --reporter compact
 
   ios-compile:
     name: Compile iOS without signing or TestFlight
-    needs: flutter-test
+    needs: [flutter-test, backend-test]
     runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
