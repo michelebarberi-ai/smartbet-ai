@@ -52,8 +52,14 @@ class AutonomousSimulationReport {
   final SimulatorTeamProfile homeProfile, awayProfile;
   final double homeBaseShots, awayBaseShots, homeConversion, awayConversion;
   final double meanHomeGoals, meanAwayGoals;
-  final Map<String, double> probabilities, exactScores;
+  /// Actual averages over simulated shot arrivals, not the baseline rates.
+  final double meanHomeShotsOnTarget, meanAwayShotsOnTarget;
+  final Map<String, double> probabilities, exactScores, halftimeScores;
+  final Map<String, double> halftimeProbabilities;
   final List<double> meanPhaseGoals;
+  final List<double> meanPhaseHomeGoals, meanPhaseAwayGoals;
+  /// Fraction of trials with at least one goal in each 15-minute interval.
+  final List<double> phaseGoalProbabilities;
   final List<SimulatorPhaseGoal> illustrativeGoals;
   final String illustrativeHalftime, illustrativeFulltime;
   const AutonomousSimulationReport({
@@ -62,8 +68,12 @@ class AutonomousSimulationReport {
     required this.homeBaseShots, required this.awayBaseShots,
     required this.homeConversion, required this.awayConversion,
     required this.meanHomeGoals, required this.meanAwayGoals,
+    required this.meanHomeShotsOnTarget, required this.meanAwayShotsOnTarget,
     required this.probabilities, required this.exactScores,
-    required this.meanPhaseGoals, required this.illustrativeGoals,
+    required this.halftimeScores, required this.halftimeProbabilities,
+    required this.meanPhaseGoals, required this.meanPhaseHomeGoals,
+    required this.meanPhaseAwayGoals, required this.phaseGoalProbabilities,
+    required this.illustrativeGoals,
     required this.illustrativeHalftime, required this.illustrativeFulltime,
   });
 }
@@ -150,13 +160,19 @@ class GoalVdLineAutonomousSimulator {
       'OVER 2.5': 0, 'UNDER 2.5': 0,
     };
     final scoreCounts = <String, int>{};
+    final halftimeCounts = <String, int>{};
+    final htOutcomes = <String, int>{'1': 0, 'X': 0, '2': 0};
     final phaseGoals = List<int>.filled(6, 0);
+    final phaseHomeGoals = List<int>.filled(6, 0);
+    final phaseAwayGoals = List<int>.filled(6, 0);
+    final phaseWithGoal = List<int>.filled(6, 0);
     final illustrative = <SimulatorPhaseGoal>[];
-    var totalH = 0, totalA = 0;
+    var totalH = 0, totalA = 0, homeShots = 0, awayShotCount = 0;
     var half = '0-0', full = '0-0';
     for (var trial = 0; trial < simulations; trial++) {
       var h = 0, a = 0;
       for (var phase = 0; phase < 6; phase++) {
+        final goalsAtStart = h + a;
         var time = phase * 15.0;
         final end = time + 15;
         while (true) {
@@ -166,14 +182,23 @@ class GoalVdLineAutonomousSimulator {
           time += -math.log(1 - rng.nextDouble()) / rate;
           if (time >= end) break;
           final isHome = rng.nextDouble() < hr / rate;
+          if (isHome) { homeShots++; } else { awayShotCount++; }
           if (rng.nextDouble() >= (isHome ? hc : ac)) continue;
-          if (isHome) { h++; } else { a++; }
+          if (isHome) { h++; phaseHomeGoals[phase]++; }
+          else { a++; phaseAwayGoals[phase]++; }
           phaseGoals[phase]++;
           if (trial == 0) {
             illustrative.add(SimulatorPhaseGoal(time, isHome, h, a));
           }
         }
-        if (trial == 0 && phase == 2) half = '$h-$a';
+        if (h + a > goalsAtStart) phaseWithGoal[phase]++;
+        if (phase == 2) {
+          final key = '$h-$a';
+          halftimeCounts.update(key, (n) => n + 1, ifAbsent: () => 1);
+          final result = h > a ? '1' : (h == a ? 'X' : '2');
+          htOutcomes[result] = htOutcomes[result]! + 1;
+          if (trial == 0) half = key;
+        }
       }
       if (trial == 0) full = '$h-$a';
       totalH += h;
@@ -189,23 +214,35 @@ class GoalVdLineAutonomousSimulator {
       final key = '$h-$a';
       scoreCounts.update(key, (n) => n + 1, ifAbsent: () => 1);
     }
-    final scores = scoreCounts.entries.toList()..sort((a, b) {
-      final count = b.value.compareTo(a.value);
-      return count != 0 ? count : a.key.compareTo(b.key);
-    });
+    Map<String, double> distribution(Map<String, int> counts) {
+      final scores = counts.entries.toList()..sort((a, b) {
+        final count = b.value.compareTo(a.value);
+        return count != 0 ? count : a.key.compareTo(b.key);
+      });
+      return Map.unmodifiable({
+        for (final e in scores) e.key: e.value / simulations,
+      });
+    }
     return AutonomousSimulationReport(
       simulations: simulations, referenceMatches: rows.length,
       homeProfile: hp, awayProfile: ap,
       homeBaseShots: hs, awayBaseShots: awayShots,
       homeConversion: hc, awayConversion: ac,
       meanHomeGoals: totalH / simulations, meanAwayGoals: totalA / simulations,
+      meanHomeShotsOnTarget: homeShots / simulations,
+      meanAwayShotsOnTarget: awayShotCount / simulations,
       probabilities: Map.unmodifiable({
         for (final e in counts.entries) e.key: e.value / simulations,
       }),
-      exactScores: Map.unmodifiable({
-        for (final e in scores) e.key: e.value / simulations,
+      exactScores: distribution(scoreCounts),
+      halftimeScores: distribution(halftimeCounts),
+      halftimeProbabilities: Map.unmodifiable({
+        for (final e in htOutcomes.entries) e.key: e.value / simulations,
       }),
       meanPhaseGoals: List.unmodifiable(phaseGoals.map((n) => n / simulations)),
+      meanPhaseHomeGoals: List.unmodifiable(phaseHomeGoals.map((n) => n / simulations)),
+      meanPhaseAwayGoals: List.unmodifiable(phaseAwayGoals.map((n) => n / simulations)),
+      phaseGoalProbabilities: List.unmodifiable(phaseWithGoal.map((n) => n / simulations)),
       illustrativeGoals: List.unmodifiable(illustrative),
       illustrativeHalftime: half, illustrativeFulltime: full,
     );

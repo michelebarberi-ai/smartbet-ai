@@ -27,6 +27,8 @@ void main() {
     final again = simulate(history().reversed)!;
     expect(r.probabilities, again.probabilities);
     expect(r.exactScores, again.exactScores);
+    expect(r.halftimeScores, again.halftimeScores);
+    expect(r.meanHomeShotsOnTarget, again.meanHomeShotsOnTarget);
     expect(r.homeProfile.matches, 20);
     expect(r.homeBaseShots, greaterThan(r.awayBaseShots));
     expect(r.meanHomeGoals, greaterThan(r.meanAwayGoals));
@@ -39,6 +41,34 @@ void main() {
       closeTo(1, 1e-12));
     expect(r.meanPhaseGoals.fold<double>(0, (a, b) => a + b),
       closeTo(r.meanHomeGoals + r.meanAwayGoals, 1e-12));
+  });
+
+  test('half-time and phase distributions describe all trials, not the replay', () {
+    final r = simulate(history())!;
+    double sum(Iterable<double> values) => values.fold(0, (a,b) => a+b);
+    expect(sum(r.halftimeScores.values), closeTo(1,1e-12));
+    expect(sum(r.halftimeProbabilities.values), closeTo(1,1e-12));
+    expect(r.halftimeScores.length, greaterThan(1));
+    expect(r.meanHomeShotsOnTarget, greaterThanOrEqualTo(r.meanHomeGoals));
+    expect(r.meanAwayShotsOnTarget, greaterThanOrEqualTo(r.meanAwayGoals));
+    expect(r.phaseGoalProbabilities.length, 6);
+    expect(sum(r.meanPhaseHomeGoals), closeTo(r.meanHomeGoals,1e-12));
+    expect(sum(r.meanPhaseAwayGoals), closeTo(r.meanAwayGoals,1e-12));
+    final fromScores = <String,double>{'1':0,'X':0,'2':0};
+    for (final entry in r.halftimeScores.entries) {
+      final score = entry.key.split('-').map(int.parse).toList();
+      final result = score[0] > score[1] ? '1' : (score[0] == score[1] ? 'X' : '2');
+      fromScores[result] = fromScores[result]! + entry.value;
+    }
+    for (final key in fromScores.keys) {
+      expect(r.halftimeProbabilities[key], closeTo(fromScores[key]!,1e-12));
+    }
+    for (var i=0;i<6;i++) {
+      expect(r.meanPhaseGoals[i],
+        closeTo(r.meanPhaseHomeGoals[i]+r.meanPhaseAwayGoals[i],1e-12));
+      expect(r.phaseGoalProbabilities[i], inInclusiveRange(0,1));
+      expect(r.phaseGoalProbabilities[i], lessThanOrEqualTo(r.meanPhaseGoals[i]+1e-12));
+    }
   });
 
   test('state and phase change intensity, and replay scores stay coherent', () {

@@ -1,0 +1,11 @@
+# B93 — Daily simulator, step 3: autonomous execution
+
+Step 2 passed Flutter analysis, all Flutter tests, backend tests and unsigned iOS build (run 49747732967).
+
+DailySimulatorRunService takes the verified, evidence-ranked candidates from DailySimulatorHistory and invokes only GoalVdLineAutonomousSimulator, in a sequential Flutter compute worker (on iOS, a separate isolate). The data crossing the isolate boundary are fixture/team/league IDs, kickoff, evidence cutoff and typed shot evidence. The worker does not receive odds, the other engines' scores, a network client or storage. Exactly 20,000 trials per fixture, five by default when sufficient evidence exists. No extra API calls in the simulation worker. A partial batch is reported honestly; cancel discards an in-flight result, and a fixture reaching kickoff before completion or a backward clock change invalidates its report. Progress events are ready for a future screen; the worker does not freeze the native UI.
+
+The existing simulation random draw sequence, score transition rules and model/parameter identifiers are unchanged. Additional counters now expose the distribution of all half-time exact scores and half-time 1X2, actual average simulated shots on target, home/away mean goals per 15-minute period, and fraction of trials with any goal in each interval. Existing full-time probabilities and exact scores retain their meaning. The illustrative replay remains one scenario and must not be presented as the most likely score or goal timeline. Goal timing is based on explicit phase/state assumptions, not empirically learned minute-specific evidence; no injury, lineup, player, corner or other unobserved variable is fabricated.
+
+Tests exercise 100,000 trials across five selected fixtures through the real compute worker, odds independence, underfilled selection, cancellation, kickoff expiry, reproducibility and distribution invariants.
+
+Remaining: replace only the current Results of the Day route, add UI with explicit availability and model caveats, record and settle genuine predictions in the independent experience ledger, verify live provider coverage on device. No version bump, signing, TestFlight upload, paid services or deployment in this step.
