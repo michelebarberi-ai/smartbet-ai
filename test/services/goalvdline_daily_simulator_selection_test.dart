@@ -36,7 +36,7 @@ void main() {
     expect(chosen.first.balancedMatches,15);
     expect(chosen.first.history.length,rows.length);
   });
-  test('does not fill missing slots; excludes started, future-known, cup and conflicting fixtures', () {
+  test('does not fill missing slots; excludes started, future-known, friendly and conflicting fixtures', () {
     final rows = [
       for(var i=0;i<20;i++) evidence(100+i,1,2),
       for(var i=0;i<8;i++) evidence(200+i,3,4,knownAt:cutoff),
@@ -44,7 +44,7 @@ void main() {
     ];
     final candidates=DailySimulatorSelection.select(fixtures:[
       fixture(1,1,2),fixture(2,1,2,status:'FT'),fixture(3,3,4),
-      fixture(4,1,2,kickoff:cutoff),fixture(5,1,2,type:'cup'),
+      fixture(4,1,2,kickoff:cutoff),fixture(5,1,2,type:'friendly'),
       fixture(6,1,2),fixture(6,1,3),fixture(7,5,6,league:2),
       fixture(1,1,2),
     ],historyFor:(_)=>rows,asOf:cutoff);
@@ -55,6 +55,18 @@ void main() {
       fixtureId:c.match.fixtureId,homeId:c.match.homeTeamId,
       awayId:c.match.awayTeamId,competition:'1',kickoff:c.kickoff,
       asOf:cutoff,neutral:false,simulations:1000),isNotNull);
+  });
+  test('competitive cups and women are eligible; full evidence has priority', () {
+    final rows=[for(var i=0;i<20;i++) evidence(100+i,1,2)];
+    final scoreRows=[for(var i=0;i<30;i++) evidence(300+i,3,4)];
+    final selected=DailySimulatorSelection.select(fixtures:[
+      fixture(1,1,2,type:'europeanCup'),fixture(2,3,4,type:'women'),
+      fixture(3,3,4,type:'friendly'),
+    ],historyFor:(_)=>rows,scoreHistoryFor:(_)=>scoreRows,asOf:cutoff);
+    expect(selected.map((c)=>c.match.fixtureId),[1,2]);
+    expect(selected.first.goalsOnly,isFalse);
+    expect(selected.last.goalsOnly,isTrue);
+    expect(selected.last.history.every((r)=>r.scoreOnly),isTrue);
   });
   test('duplicates and conflicting historical observations cannot inflate sample', () {
     final rows=[for(var i=0;i<20;i++) evidence(100+i,1,2)];

@@ -22,6 +22,23 @@ AutonomousSimulationReport? simulate(Iterable<SimulatorMatchEvidence> rows, {
   neutral: true, simulations: 2000, seed: seed);
 
 void main() {
+  test('score-only direct goal model uses no invented shots or conversions', () {
+    final raw=history().map((r)=>SimulatorMatchEvidence.scoreResult(
+      fixtureId:r.fixtureId,homeId:r.homeId,awayId:r.awayId,homeGoals:r.homeGoals,
+      awayGoals:r.awayGoals,competition:r.competition,source:r.source,
+      kickoff:r.kickoff,knownAt:r.knownAt)).toList();
+    expect(simulate(raw),isNull); // keep existing shot model isolated
+    final report=const GoalVdLineAutonomousSimulator().simulate(history:raw,
+      fixtureId:99,homeId:1,awayId:2,competition:'league',kickoff:cutoff.add(const Duration(days:1)),
+      asOf:cutoff,neutral:true,goalsOnly:true,simulations:2000)!;
+    expect(report.goalsOnly,isTrue);
+    expect(report.meanHomeShotsOnTarget.isNaN,isTrue);
+    expect(report.homeConversion.isNaN,isTrue);
+    expect(report.homeProfile.matches,20);
+    expect(report.meanHomeGoals,greaterThan(report.meanAwayGoals));
+    expect(report.exactScores.values.fold<double>(0,(a,b)=>a+b),closeTo(1,1e-12));
+    expect(report.probabilities['1']!+report.probabilities['X']!+report.probabilities['2']!,closeTo(1,1e-12));
+  });
   test('own shot profiles generate reproducible coherent distributions', () {
     final r = simulate(history())!;
     final again = simulate(history().reversed)!;

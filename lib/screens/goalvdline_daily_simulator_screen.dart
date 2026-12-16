@@ -293,8 +293,13 @@ class _RunSummary extends StatelessWidget {
         Text('${_integer(result.totalSimulations)} simulazioni completate',
           style: const TextStyle(color: _accent,fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
-        Text('${e.eligibleFixtures} partite ammesse · ${e.candidates.length} selezionate',
+        Text('${e.eligibleFixtures == 1 ? '1 partita ammessa' : '${e.eligibleFixtures} partite ammesse'} · ${e.candidates.length} selezionate',
           style: const TextStyle(color: _secondary)),
+        if (result.reports.any((r) => r.simulation.goalsOnly)) Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('${result.reports.where((r) => !r.simulation.goalsOnly).length} con tiri in porta · '
+            '${result.reports.where((r) => r.simulation.goalsOnly).length} solo risultati storici',
+            style: const TextStyle(color: _secondary))),
         if (result.cancelled) const Padding(padding: EdgeInsets.only(top: 8),
           child: Text('Elaborazione interrotta. Sono visibili solo i risultati completati.'))
         else if (result.remainingToTarget > 0) Padding(padding: const EdgeInsets.only(top: 8),
@@ -303,6 +308,9 @@ class _RunSummary extends StatelessWidget {
             : e.candidates.length < DailySimulatorSelection.target
               ? 'Storico verificato insufficiente per raggiungere 5 partite. Nessun dato inventato.'
               : 'Alcune partite non sono state completate.')),
+        if (e.candidates.length < DailySimulatorSelection.target && e.eligibleFixtures > 0)
+          Text('Storico consultato: ${e.seasonRequests} stagioni · ${e.detailRequests} richieste dettagli',
+            style: const TextStyle(color: _secondary,fontSize: 12)),
         if (e.failedRequests > 0 || e.providerPaused) Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(e.providerPaused
@@ -340,6 +348,9 @@ class _MemoryCard extends StatelessWidget {
       Text('${summary.recorded == 1 ? '1 partita archiviata' : '${summary.recorded} partite archiviate'}'
         ' · ${summary.pending} in attesa',
         key: const Key('dailySimulatorArchiveCount')),
+      if(summary.scoreOnlyRecorded>0) Text('${summary.recorded-summary.scoreOnlyRecorded} modello completo · '
+        '${summary.scoreOnlyRecorded} solo risultati; riepilogo complessivo',
+        style: const TextStyle(color: _secondary,fontSize: 12)),
       _Metric(label:'Risultati verificati',value:'${summary.resolved}'),
       if(summary.excluded>0) _Metric(label:'Dati discordanti esclusi',value:'${summary.excluded}'),
       if(summary.resolved>0) ...[
@@ -404,6 +415,8 @@ class _MatchCard extends StatelessWidget {
             style: const TextStyle(color: _secondary,fontSize: 12)),
           const SizedBox(height: 4),
         ],
+        if (r.goalsOnly) const Text('Simulazione semplificata · solo risultati reali',
+          style: TextStyle(color: _accent,fontWeight: FontWeight.w600)),
         Text('Storico: ${report.homeMatches} casa · ${report.awayMatches} ospite · '
           '${report.competitionMatches} campionato',
           style: const TextStyle(color: _secondary,fontSize: 12,height: 1.4)),
@@ -422,7 +435,8 @@ class _MatchCard extends StatelessWidget {
             const _SectionTitle('Medie per partita'),
             _Metric(label:'Gol casa / ospite',value:'${_decimal(r.meanHomeGoals)} / ${_decimal(r.meanAwayGoals)}'),
             _Metric(label:'Tiri in porta casa / ospite',
-              value:'${_decimal(r.meanHomeShotsOnTarget)} / ${_decimal(r.meanAwayShotsOnTarget)}'),
+              value:r.goalsOnly ? 'Non disponibili' :
+                '${_decimal(r.meanHomeShotsOnTarget)} / ${_decimal(r.meanAwayShotsOnTarget)}'),
             const SizedBox(height: 16),
             const _SectionTitle('Probabilità degli esiti finali'),
             for (final market in const ['1X','X2','12','GOAL','NO GOAL','OVER 1.5',
@@ -448,7 +462,8 @@ class _MatchCard extends StatelessWidget {
               ]),
             ),
             const SizedBox(height: 10),
-            const Text('I tempi dei gol sono stime del modello, non minuti osservati.',
+            Text(r.goalsOnly ? 'Intervalli e minuti sono scenari teorici ricavati dai gol finali; non sono tempi storici osservati.' :
+              'I tempi dei gol sono stime del modello, non minuti osservati.',
               style: TextStyle(color: _secondary,fontSize: 12)),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,

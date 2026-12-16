@@ -39,6 +39,22 @@ DailySimulatorHistory history(DateTime Function() clock) {
 }
 
 void main() {
+  test('five score-only verified fixtures run 100000 trials despite no shot statistics', () async {
+    var tick=0;
+    DateTime clock()=>cutoff.add(Duration(milliseconds:tick++));
+    final cache=B92FixtureEvidenceCache();
+    final rows=[for(var team=1;team<=10;team++) for(var i=0;i<6;i++)
+      (observation(10000+team*100+i,team)..remove('statistics'))];
+    cache.ingest(rows,observedAt:cutoff.subtract(const Duration(days:1)));
+    final service=DailySimulatorRunService(history:DailySimulatorHistory(cache:cache,
+      clock:clock,coolingDown:()=>false,loadSeason:(_,__) async=>[],loadDetails:(_) async=>[]),
+      clock:clock,worker:(input) async=>simulateDailyFixture(input));
+    final result=await service.run([for(var i=1;i<=5;i++) fixture(i)],enrich:false);
+    expect(result.totalSimulations,100000);
+    expect(result.reports.every((r)=>r.simulation.goalsOnly),isTrue);
+    expect(result.reports.every((r)=>r.simulation.meanHomeShotsOnTarget.isNaN),isTrue);
+    expect(result.skipped,isEmpty);
+  });
   test('isolated worker runs exactly 20000 trials for each best-covered fixture', () async {
     final service = DailySimulatorRunService(history:history(()=>cutoff),clock:()=>cutoff);
     final calendar = [for(var i=1;i<=6;i++) fixture(i)];

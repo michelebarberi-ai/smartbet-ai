@@ -7,25 +7,37 @@ class SimulatorMatchEvidence {
   final int homeGoals, awayGoals;
   final String competition, source;
   final DateTime kickoff, knownAt;
+  /// Explicit score-only evidence: absent shots are not zero shots.
+  final bool scoreOnly;
   const SimulatorMatchEvidence({
     required this.fixtureId, required this.homeId, required this.awayId,
     required this.homeShotsOnTarget, required this.awayShotsOnTarget,
     required this.homeGoals, required this.awayGoals,
     required this.competition, required this.source,
-    required this.kickoff, required this.knownAt,
+    required this.kickoff, required this.knownAt, this.scoreOnly = false,
   });
+
+  factory SimulatorMatchEvidence.scoreResult({required int fixtureId,
+    required int homeId, required int awayId, required int homeGoals,
+    required int awayGoals, required String competition, required String source,
+    required DateTime kickoff, required DateTime knownAt}) => SimulatorMatchEvidence(
+      fixtureId: fixtureId, homeId: homeId, awayId: awayId, homeGoals: homeGoals,
+      awayGoals: awayGoals, homeShotsOnTarget: -1, awayShotsOnTarget: -1,
+      competition: competition, source: source, kickoff: kickoff, knownAt: knownAt,
+      scoreOnly: true);
 
   // V1 excludes games where conversion cannot be reconstructed (e.g. some
   // own goals), rather than fabricating shots or conversion rates.
   bool get valid => fixtureId > 0 && homeId > 0 && awayId > 0 &&
     homeId != awayId && homeGoals >= 0 && awayGoals >= 0 &&
-    homeShotsOnTarget >= homeGoals && awayShotsOnTarget >= awayGoals &&
-    homeShotsOnTarget <= 50 && awayShotsOnTarget <= 50 &&
+    (scoreOnly ? (homeShotsOnTarget == -1 && awayShotsOnTarget == -1) :
+      (homeShotsOnTarget >= homeGoals && awayShotsOnTarget >= awayGoals &&
+       homeShotsOnTarget <= 50 && awayShotsOnTarget <= 50)) &&
     competition.trim().isNotEmpty && source.trim().isNotEmpty &&
     knownAt.isAfter(kickoff);
 
   bool sameAs(SimulatorMatchEvidence r) =>
-    fixtureId == r.fixtureId && homeId == r.homeId && awayId == r.awayId &&
+    scoreOnly == r.scoreOnly && fixtureId == r.fixtureId && homeId == r.homeId && awayId == r.awayId &&
     homeShotsOnTarget == r.homeShotsOnTarget &&
     awayShotsOnTarget == r.awayShotsOnTarget &&
     homeGoals == r.homeGoals && awayGoals == r.awayGoals &&
@@ -49,6 +61,8 @@ class SimulatorPhaseGoal {
 
 class AutonomousSimulationReport {
   final int simulations, referenceMatches;
+  /// Reduced model never estimates shots or conversion from scores alone.
+  final bool goalsOnly;
   final SimulatorTeamProfile homeProfile, awayProfile;
   final double homeBaseShots, awayBaseShots, homeConversion, awayConversion;
   final double meanHomeGoals, meanAwayGoals;
@@ -63,7 +77,7 @@ class AutonomousSimulationReport {
   final List<SimulatorPhaseGoal> illustrativeGoals;
   final String illustrativeHalftime, illustrativeFulltime;
   const AutonomousSimulationReport({
-    required this.simulations, required this.referenceMatches,
+    required this.simulations, required this.referenceMatches, this.goalsOnly = false,
     required this.homeProfile, required this.awayProfile,
     required this.homeBaseShots, required this.awayBaseShots,
     required this.homeConversion, required this.awayConversion,
@@ -85,6 +99,7 @@ class GoalVdLineAutonomousSimulator {
   const GoalVdLineAutonomousSimulator();
   static const modelVersion = 'B92_AUTONOMOUS_PHASE_V1';
   static const parameterVersion = 'research_v1';
+  static const scoreModelVersion = 'B94_AUTONOMOUS_SCORE_V1';
   static const minimumTeamMatches = 5;
   static const minimumCompetitionMatches = 20;
   static const phaseFactors = [.92, .98, 1.02, .98, 1.04, 1.06];
@@ -94,7 +109,7 @@ class GoalVdLineAutonomousSimulator {
     required int fixtureId, required int homeId, required int awayId,
     required String competition, required DateTime kickoff,
     required DateTime asOf, required bool neutral,
-    int simulations = 20000, int seed = 0,
+    int simulations = 20000, int seed = 0, bool goalsOnly = false,
   }) {
     if (simulations < 1000 || simulations > 50000) {
       throw ArgumentError.value(simulations, 'simulations');
@@ -106,7 +121,7 @@ class GoalVdLineAutonomousSimulator {
     final unique = <int, SimulatorMatchEvidence>{};
     final conflicts = <int>{};
     for (final r in history) {
-      if (!r.valid || r.fixtureId == fixtureId ||
+      if (!r.valid || (!goalsOnly && r.scoreOnly) || r.fixtureId == fixtureId ||
           !r.knownAt.isBefore(asOf)) continue;
       final old = unique[r.fixtureId];
       if (old != null && !old.sameAs(r)) conflicts.add(r.fixtureId);
@@ -120,38 +135,55 @@ class GoalVdLineAutonomousSimulator {
     if (rows.length < minimumCompetitionMatches) return null;
     final home = _TeamTotals(), away = _TeamTotals();
     var shots = 0, goals = 0, leagueHomeShots = 0, leagueAwayShots = 0;
+    var leagueHomeGoals = 0, leagueAwayGoals = 0;
     for (final r in rows) {
-      shots += r.homeShotsOnTarget + r.awayShotsOnTarget;
+      if (!r.scoreOnly) {
+        shots += r.homeShotsOnTarget + r.awayShotsOnTarget;
+        leagueHomeShots += r.homeShotsOnTarget;
+        leagueAwayShots += r.awayShotsOnTarget;
+      }
       goals += r.homeGoals + r.awayGoals;
-      leagueHomeShots += r.homeShotsOnTarget;
-      leagueAwayShots += r.awayShotsOnTarget;
+      leagueHomeGoals += r.homeGoals;
+      leagueAwayGoals += r.awayGoals;
       home.add(r, homeId);
       away.add(r, awayId);
     }
     if (home.matches < minimumTeamMatches || away.matches < minimumTeamMatches ||
-        shots == 0) return null;
-    // Explicit research shrinkage towards competition-wide observed rates.
-    // Priors prevent zero/unstable conversion in small samples.
-    final leagueShots = shots / (2 * rows.length);
-    final leagueConversion = (goals + 5.0) / (shots + 20);
-    final hp = home.profile(leagueShots, leagueConversion);
-    final ap = away.profile(leagueShots, leagueConversion);
-    // Without a neutral-venue flag on historical rows, observed venue split
-    // is an exploratory proxy only. Disable it for neutral target fixtures.
-    final venueH = neutral ? 1.0 :
-      ((leagueHomeShots + 20 * leagueShots) /
-        (rows.length + 20) / leagueShots).clamp(.75, 1.25).toDouble();
-    final venueA = neutral ? 1.0 :
-      ((leagueAwayShots + 20 * leagueShots) /
-        (rows.length + 20) / leagueShots).clamp(.75, 1.25).toDouble();
-    final hs = (hp.shotsFor * ap.shotsAgainst / leagueShots * venueH)
-      .clamp(.1, 18.0).toDouble();
-    final awayShots = (ap.shotsFor * hp.shotsAgainst / leagueShots * venueA)
-      .clamp(.1, 18.0).toDouble();
-    final hc = (hp.conversionFor * ap.conversionAgainst / leagueConversion)
-      .clamp(.02, .85).toDouble();
-    final ac = (ap.conversionFor * hp.conversionAgainst / leagueConversion)
-      .clamp(.02, .85).toDouble();
+        (goalsOnly ? goals == 0 : shots == 0)) return null;
+    // The reduced model uses direct goal arrivals estimated only from actual
+    // regulation-time goals. No shots, conversion, or xG is imputed.
+    final double hs, awayShots, hc, ac;
+    final SimulatorTeamProfile hp, ap;
+    if (goalsOnly) {
+      final leagueRate = goals / (2 * rows.length);
+      double rate(int scored, int allowed, int n, int opponents, int venueGoals) {
+        final attack = (scored + 5 * leagueRate) / (n + 5);
+        final defense = (allowed + 5 * leagueRate) / (opponents + 5);
+        final venue = neutral ? 1.0 : ((venueGoals + 20 * leagueRate) /
+          (rows.length + 20) / leagueRate).clamp(.75, 1.25).toDouble();
+        return (attack * defense / leagueRate * venue).clamp(.02, 8.0).toDouble();
+      }
+      hs = rate(home.goalsFor, away.goalsAgainst, home.matches, away.matches, leagueHomeGoals);
+      awayShots = rate(away.goalsFor, home.goalsAgainst, away.matches, home.matches, leagueAwayGoals);
+      hc = 1.0; ac = 1.0; // direct goal event, not a shot conversion estimate
+      hp = SimulatorTeamProfile(home.matches, double.nan, double.nan, double.nan, double.nan);
+      ap = SimulatorTeamProfile(away.matches, double.nan, double.nan, double.nan, double.nan);
+    } else {
+      final leagueShots = shots / (2 * rows.length);
+      final leagueConversion = (goals + 5.0) / (shots + 20);
+      hp = home.profile(leagueShots, leagueConversion);
+      ap = away.profile(leagueShots, leagueConversion);
+      final venueH = neutral ? 1.0 :
+        ((leagueHomeShots + 20 * leagueShots) /
+          (rows.length + 20) / leagueShots).clamp(.75, 1.25).toDouble();
+      final venueA = neutral ? 1.0 :
+        ((leagueAwayShots + 20 * leagueShots) /
+          (rows.length + 20) / leagueShots).clamp(.75, 1.25).toDouble();
+      hs = (hp.shotsFor * ap.shotsAgainst / leagueShots * venueH).clamp(.1, 18.0).toDouble();
+      awayShots = (ap.shotsFor * hp.shotsAgainst / leagueShots * venueA).clamp(.1, 18.0).toDouble();
+      hc = (hp.conversionFor * ap.conversionAgainst / leagueConversion).clamp(.02, .85).toDouble();
+      ac = (ap.conversionFor * hp.conversionAgainst / leagueConversion).clamp(.02, .85).toDouble();
+    }
 
     final rng = math.Random((fixtureId ^ seed ^ 0x524210) & 0x7fffffff);
     final counts = <String, int>{
@@ -182,8 +214,10 @@ class GoalVdLineAutonomousSimulator {
           time += -math.log(1 - rng.nextDouble()) / rate;
           if (time >= end) break;
           final isHome = rng.nextDouble() < hr / rate;
-          if (isHome) { homeShots++; } else { awayShotCount++; }
-          if (rng.nextDouble() >= (isHome ? hc : ac)) continue;
+          if (!goalsOnly) {
+            if (isHome) { homeShots++; } else { awayShotCount++; }
+            if (rng.nextDouble() >= (isHome ? hc : ac)) continue;
+          }
           if (isHome) { h++; phaseHomeGoals[phase]++; }
           else { a++; phaseAwayGoals[phase]++; }
           phaseGoals[phase]++;
@@ -224,13 +258,13 @@ class GoalVdLineAutonomousSimulator {
       });
     }
     return AutonomousSimulationReport(
-      simulations: simulations, referenceMatches: rows.length,
+      simulations: simulations, referenceMatches: rows.length, goalsOnly: goalsOnly,
       homeProfile: hp, awayProfile: ap,
-      homeBaseShots: hs, awayBaseShots: awayShots,
-      homeConversion: hc, awayConversion: ac,
+      homeBaseShots: goalsOnly ? double.nan : hs, awayBaseShots: goalsOnly ? double.nan : awayShots,
+      homeConversion: goalsOnly ? double.nan : hc, awayConversion: goalsOnly ? double.nan : ac,
       meanHomeGoals: totalH / simulations, meanAwayGoals: totalA / simulations,
-      meanHomeShotsOnTarget: homeShots / simulations,
-      meanAwayShotsOnTarget: awayShotCount / simulations,
+      meanHomeShotsOnTarget: goalsOnly ? double.nan : homeShots / simulations,
+      meanAwayShotsOnTarget: goalsOnly ? double.nan : awayShotCount / simulations,
       probabilities: Map.unmodifiable({
         for (final e in counts.entries) e.key: e.value / simulations,
       }),
@@ -264,8 +298,10 @@ class _TeamTotals {
     if (r.homeId != team && r.awayId != team) return;
     final home = r.homeId == team;
     matches++;
-    shotsFor += home ? r.homeShotsOnTarget : r.awayShotsOnTarget;
-    shotsAgainst += home ? r.awayShotsOnTarget : r.homeShotsOnTarget;
+    if (!r.scoreOnly) {
+      shotsFor += home ? r.homeShotsOnTarget : r.awayShotsOnTarget;
+      shotsAgainst += home ? r.awayShotsOnTarget : r.homeShotsOnTarget;
+    }
     goalsFor += home ? r.homeGoals : r.awayGoals;
     goalsAgainst += home ? r.awayGoals : r.homeGoals;
   }

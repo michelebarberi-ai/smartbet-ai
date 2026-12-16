@@ -76,10 +76,27 @@ void main() {
     expect(none.seasonRequests, 0);
     expect(none.candidates, isEmpty);
     final mismatch = await service.collect([fixture(2)]);
-    expect(mismatch.candidates, isEmpty);
+    expect(mismatch.candidates.length, 1);
+    expect(mismatch.candidates.single.goalsOnly, isTrue);
     expect(cache.shotHistory(1,mismatch.asOf), isEmpty);
+    expect(cache.scoreHistory(1,mismatch.asOf), isEmpty); // independent score cache
   });
 
+  test('previous provider season and verified score-only fallback retain evidence', () async {
+    final cache = B92FixtureEvidenceCache();
+    final seasons = <int>[];
+    final service = DailySimulatorHistory(cache:cache, clock:clock(),coolingDown:()=>false,
+      loadSeason:(league,season) async {
+        seasons.add(season);
+        return [for(var i=0;i<(season==2026?8:25);i++) finished(season*100+i,season:season)];
+      }, loadDetails:(_) async => []);
+    final result=await service.collect([for(var i=1;i<=5;i++) fixture(i)]);
+    expect(seasons,[2026,2025]);
+    expect(result.candidates.length,5);
+    expect(result.candidates.every((c)=>c.goalsOnly),isTrue);
+    expect(result.candidates.first.competitionMatches,33);
+    expect(cache.shotHistory(1,result.asOf),isEmpty);
+  });
   test('global request cap, errors, pause and cache-only path are explicit', () async {
     var paused = false;
     final cache = B92FixtureEvidenceCache();

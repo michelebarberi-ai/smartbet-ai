@@ -12,6 +12,7 @@ import 'goalvdline_daily_simulator_selection.dart';
 class DailySimulatorInput {
   final int fixtureId, homeId, awayId, leagueId;
   final DateTime kickoff, asOf;
+  final bool goalsOnly, neutral;
   final List<SimulatorMatchEvidence> evidence;
   DailySimulatorInput(DailySimulatorCandidate candidate, this.asOf)
     : fixtureId = candidate.match.fixtureId,
@@ -19,6 +20,8 @@ class DailySimulatorInput {
       awayId = candidate.match.awayTeamId,
       leagueId = candidate.match.leagueId,
       kickoff = candidate.kickoff,
+      goalsOnly = candidate.goalsOnly,
+      neutral = candidate.match.leagueType != 'domestic' || candidate.match.isEuropeanCup || candidate.match.isNational,
       evidence = List.unmodifiable(candidate.history);
 }
 
@@ -30,7 +33,8 @@ AutonomousSimulationReport? simulateDailyFixture(DailySimulatorInput input) =>
     history: input.evidence, fixtureId: input.fixtureId,
     homeId: input.homeId, awayId: input.awayId,
     competition: '${input.leagueId}', kickoff: input.kickoff,
-    asOf: input.asOf, neutral: false, simulations: dailySimulationCount,
+    asOf: input.asOf, neutral: input.neutral, goalsOnly: input.goalsOnly,
+    simulations: dailySimulationCount,
   );
 
 Future<AutonomousSimulationReport?> _runInIsolate(DailySimulatorInput input) =>
@@ -149,7 +153,7 @@ class DailySimulatorRunService {
           skipped.add(DailySimulatorSkippedMatch(id, DailySimulatorSkipReason.invalidEvidence));
           continue;
         }
-        if (report.simulations != dailySimulationCount ||
+        if (report.simulations != dailySimulationCount || report.goalsOnly != candidate.goalsOnly ||
             report.referenceMatches != candidate.competitionMatches ||
             report.homeProfile.matches != candidate.homeMatches ||
             report.awayProfile.matches != candidate.awayMatches) {

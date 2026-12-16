@@ -231,6 +231,16 @@ class B92FixtureEvidenceCache {
       if (r.leagueId == league && r.observedAt.isBefore(asOf) &&
           !_conflicts.contains(r.fixtureId)) r.rating,
   ];
+  bool isScoreDisputed(int fixtureId) => _conflicts.contains(fixtureId);
+  /// Read verified scores without treating missing shots as observations.
+  List<SimulatorMatchEvidence> scoreHistory(int league, DateTime asOf) => [
+    for (final r in _scores.values)
+      if (r.leagueId == league && r.observedAt.isBefore(asOf) && !_conflicts.contains(r.fixtureId))
+        SimulatorMatchEvidence.scoreResult(fixtureId:r.fixtureId, homeId:r.homeId,
+          awayId:r.awayId, homeGoals:r.homeGoals, awayGoals:r.awayGoals,
+          competition:'$league', source:B92FixtureObservation.source,
+          kickoff:r.kickoff, knownAt:r.observedAt),
+  ];
   List<SimulatorMatchEvidence> shotHistory(int league, DateTime asOf) => [
     for (final r in _shots.values)
       if (r.leagueId == league && r.observedAt.isBefore(asOf) &&

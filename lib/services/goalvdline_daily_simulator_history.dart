@@ -29,6 +29,11 @@ class DailySimulatorHistory {
   static const maxDetailRequests = 12;
   static const maxDetailsPerLeague = 2;
   static const batchSize = 20;
+  static const maxScoreRowsPerSeason = 100;
+  // Score-only acquisition remains local to this simulator instance; it must
+  // not flood the other engines' shared learning archive.
+  final _scoreCache = B92FixtureEvidenceCache();
+  final _disputedScores = <int>{};
 
   final B92FixtureEvidenceCache cache;
   final DailySeasonLoader loadSeason;
@@ -64,9 +69,13 @@ class DailySimulatorHistory {
     await cache.initialize();
     var seasonRequests = 0, detailRequests = 0, failedRequests = 0;
     bool stopped() => coolingDown() || (cancelled?.call() ?? false);
-    List<DailySimulatorCandidate> choose(DateTime now) =>
+    List<DailySimulatorCandidate> choose(DateTime now, {bool reduced = false}) =>
       DailySimulatorSelection.select(fixtures: calendar,
-        historyFor: (league) => cache.shotHistory(league, now), asOf: now);
+        historyFor: (league) => cache.shotHistory(league, now), asOf: now,
+        scoreHistoryFor: reduced ? (league) => [
+          ...cache.scoreHistory(league, now), ..._scoreCache.scoreHistory(league, now),
+        ].where((r) => !_disputedScores.contains(r.fixtureId) &&
+          !cache.isScoreDisputed(r.fixtureId) && !_scoreCache.isScoreDisputed(r.fixtureId)).toList() : null);
     final initialTime = clock().toUtc();
     final initial = choose(initialTime);
     final covered = initial.map((c) => c.match.fixtureId).toSet();
@@ -86,12 +95,19 @@ class DailySimulatorHistory {
         final league = a.key.$1.compareTo(b.key.$1);
         return league != 0 ? league : b.key.$2.compareTo(a.key.$2);
       });
-      for (final group in groups) {
+      // Current provider seasons first; previous season only for a remaining
+      // uncovered competition, within the original global request budget.
+      final attempts = [...groups, for (final g in groups)
+        if (g.key.$2 > 2000) MapEntry((g.key.$1, g.key.$2 - 1), g.value)];
+      final attempted = <(int,int)>{};
+      for (final group in attempts) {
+        if (!attempted.add(group.key)) continue;
         if (stopped() || seasonRequests >= maxSeasonRequests ||
             detailRequests >= maxDetailRequests ||
             choose(clock().toUtc()).length >= DailySimulatorSelection.target) break;
         final league = group.key.$1, season = group.key.$2;
-        if (group.value.every((m) => covered.contains(m.fixtureId))) continue;
+        final currentlyCovered = choose(clock().toUtc()).map((c) => c.match.fixtureId).toSet();
+        if (group.value.every((m) => currentlyCovered.contains(m.fixtureId))) continue;
         final active = group.value.where((m) => clock().toUtc()
           .isBefore(DateTime.parse(m.date))).toList();
         if (active.isEmpty) continue;
@@ -114,6 +130,7 @@ class DailySimulatorHistory {
           final r = B92FixtureObservation.parse(raw, observed);
           if (r == null || r.leagueId != league || raw['league']['season'] != season) continue;
           final previous = rows[r.fixtureId];
+          if (previous != null && !previous.sameScore(r)) _disputedScores.add(r.fixtureId);
           if (previous != null && (!previous.sameScore(r) ||
               (previous.shots != null && r.shots != null &&
                 (previous.homeShots != r.homeShots || previous.awayShots != r.awayShots)))) {
@@ -125,7 +142,18 @@ class DailySimulatorHistory {
             rawRows[r.fixtureId] = raw;
           }
         }
+        // Exclude contradictory rows; score conflicts are also retained in
+        // _disputedScores for the lifetime of the simulator service.
         for (final id in disputed) { rows.remove(id); rawRows.remove(id); }
+        final scoreRows = rows.values.toList()..sort((a,b) {
+          final rank = ((teams.contains(b.homeId)?1:0)+(teams.contains(b.awayId)?1:0))
+            .compareTo((teams.contains(a.homeId)?1:0)+(teams.contains(a.awayId)?1:0));
+          if (rank != 0) return rank;
+          final date = b.kickoff.compareTo(a.kickoff);
+          return date != 0 ? date : a.fixtureId.compareTo(b.fixtureId);
+        });
+        await _scoreCache.observe([for (final r in scoreRows.take(maxScoreRowsPerSeason))
+          rawRows[r.fixtureId]], observedAt:observed);
 
         final existing = cache.shotHistory(league, observed);
         final known = {for (final r in existing) r.fixtureId};
@@ -197,7 +225,7 @@ class DailySimulatorHistory {
     }
     final asOf = clock().toUtc();
     return DailySimulatorEvidenceResult(
-      asOf: asOf, candidates: choose(asOf),
+      asOf: asOf, candidates: choose(asOf, reduced:true),
       eligibleFixtures: DailySimulatorSelection.eligibleFixtures(calendar, asOf).length,
       seasonRequests: seasonRequests, detailRequests: detailRequests,
       failedRequests: failedRequests, providerPaused: coolingDown(),

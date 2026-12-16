@@ -89,7 +89,8 @@ class DailySimulatorForecast {
     fixtureId:match.fixtureId, leagueId:match.leagueId, homeId:match.homeTeamId,
     awayId:match.awayTeamId, country:match.country, league:match.league,
     homeTeam:match.homeTeam, awayTeam:match.awayTeam,
-    modelVersion:GoalVdLineAutonomousSimulator.modelVersion,
+    modelVersion:simulation.goalsOnly ? GoalVdLineAutonomousSimulator.scoreModelVersion :
+      GoalVdLineAutonomousSimulator.modelVersion,
     parameterVersion:GoalVdLineAutonomousSimulator.parameterVersion,
     kickoff:kickoff, asOf:asOf, recordedAt:recordedAt, simulations:simulation.simulations,
     homeMatches:simulation.homeProfile.matches, awayMatches:simulation.awayProfile.matches,
@@ -197,6 +198,7 @@ class DailySimulatorMemoryRecord {
 
 class DailySimulatorMemorySummary {
   final int recorded,resolved,pending,excluded,exactHits,resultHits,halftimeResolved,halftimeHits;
+  final int scoreOnlyRecorded;
   /// Multiclass 1X2 Brier (0 is ideal; range 0–2). No estimate when no results.
   final double? brier;
   /// Per-market binary scoring and signed residual (actual minus estimated).
@@ -204,6 +206,7 @@ class DailySimulatorMemorySummary {
   final Map<String,double> marketBrier, marketResidual;
   const DailySimulatorMemorySummary({
     required this.recorded,required this.resolved,required this.pending,required this.excluded,
+    this.scoreOnlyRecorded=0,
     required this.exactHits,required this.resultHits,required this.halftimeResolved,
     required this.halftimeHits,required this.brier,
     required this.marketBrier,required this.marketResidual,
@@ -349,15 +352,17 @@ class DailySimulatorMemory {
   Future<DailySimulatorMemorySummary> summary({DateTime? asOf})=>_serial(() async {
     final now=(asOf??clock()).toUtc();
     final rows=(await _read()).values.where((r)=>
-      r.forecast.modelVersion==GoalVdLineAutonomousSimulator.modelVersion&&
+      (r.forecast.modelVersion==GoalVdLineAutonomousSimulator.modelVersion ||
+       r.forecast.modelVersion==GoalVdLineAutonomousSimulator.scoreModelVersion)&&
       r.forecast.parameterVersion==GoalVdLineAutonomousSimulator.parameterVersion&&
       !r.forecast.recordedAt.isAfter(now));
-    var total=0,resolved=0,pending=0,excluded=0,exact=0,result=0,ht=0,htHits=0;
+    var total=0,resolved=0,pending=0,excluded=0,exact=0,result=0,ht=0,htHits=0,scoreOnly=0;
     var brier=0.0;
     final marketBrier={for(final k in _markets) k:0.0};
     final marketResidual={for(final k in _markets) k:0.0};
     for(final r in rows) {
       total++;
+      if(r.forecast.modelVersion==GoalVdLineAutonomousSimulator.scoreModelVersion) scoreOnly++;
       if(r.quarantined) { excluded++;continue; }
       final a=r.actual;
       if(a==null||!a.knownAt.isBefore(now)) { pending++;continue; }
@@ -384,6 +389,7 @@ class DailySimulatorMemory {
       }
     }
     return DailySimulatorMemorySummary(recorded:total,resolved:resolved,pending:pending,
+      scoreOnlyRecorded:scoreOnly,
       excluded:excluded,exactHits:exact,resultHits:result,halftimeResolved:ht,
       halftimeHits:htHits,brier:resolved==0?null:brier/resolved,
       marketBrier:Map.unmodifiable({if(resolved>0)
