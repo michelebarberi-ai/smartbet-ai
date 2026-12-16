@@ -5,7 +5,7 @@ import '../screens/saved_items_hub_screen.dart';
 import '../screens/combinations_ai_screen.dart';
 import '../screens/create_ai_coupon_screen.dart';
 import '../screens/live_analysis_screen.dart';
-import '../screens/prediction_screen.dart';
+import '../screens/goalvdline_daily_simulator_screen.dart';
 import '../screens/scorers_screen.dart';
 import '../screens/goalvdline_quote_lab_calendar_screen.dart';
 
@@ -79,12 +79,12 @@ class MenuGrid extends StatelessWidget {
       ),
       _MenuItem(
         icon: Icons.psychology,
-        title: 'Risultati del\nGiorno',
+        title: 'Simulazione\nPartite AI',
         color: const Color(0xFF00C853),
         onTap: () {
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (_) => const PredictionScreen()),
+            MaterialPageRoute(builder: (_) => const GoalVdLineDailySimulatorScreen()),
           );
         },
       ),
