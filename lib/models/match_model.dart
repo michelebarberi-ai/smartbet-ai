@@ -22,6 +22,9 @@ class MatchModel {
   final String league;
   final int leagueId;
 
+  /// Season identifier reported by the provider (never guessed).
+  final int? season;
+
   final String country;
   final String countryCode;
 
@@ -69,6 +72,7 @@ class MatchModel {
     required this.awayTeam,
     required this.league,
     required this.leagueId,
+    this.season,
     required this.country,
     required this.countryCode,
     required this.date,
@@ -138,6 +142,7 @@ class MatchModel {
       league: leagueData["name"] ?? "",
 
       leagueId: leagueData["id"] ?? 0,
+      season: leagueData["season"] is int ? leagueData["season"] as int : null,
 
       // ========================================================
       // NAZIONE

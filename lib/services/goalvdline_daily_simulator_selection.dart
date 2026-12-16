@@ -20,6 +20,34 @@ class DailySimulatorCandidate {
 class DailySimulatorSelection {
   static const target = 5;
 
+  /// Shared eligibility rule for ranking and quota-limited history acquisition.
+  static Iterable<MatchModel> eligibleFixtures(Iterable<MatchModel> fixtures,
+      DateTime asOf) sync* {
+    final unique = <int, MatchModel>{};
+    final conflicts = <int>{};
+    for (final m in fixtures) {
+      final old = unique[m.fixtureId];
+      if (old != null && (old.homeTeamId != m.homeTeamId ||
+          old.awayTeamId != m.awayTeamId || old.leagueId != m.leagueId ||
+          old.date != m.date || old.season != m.season || old.statusShort != m.statusShort ||
+          old.leagueType != m.leagueType || old.isNational != m.isNational ||
+          old.isFriendly != m.isFriendly || old.isEuropeanCup != m.isEuropeanCup)) {
+        conflicts.add(m.fixtureId);
+      }
+      unique.putIfAbsent(m.fixtureId, () => m);
+    }
+    for (final m in unique.values) {
+      final kickoff = DateTime.tryParse(m.date);
+      if (conflicts.contains(m.fixtureId) || m.fixtureId <= 0 ||
+          m.leagueId <= 0 || !m.hasTeamIds || m.homeTeamId == m.awayTeamId ||
+          m.country.trim().isEmpty || m.league.trim().isEmpty ||
+          m.statusShort != 'NS' || kickoff == null || !kickoff.isUtc ||
+          !asOf.isBefore(kickoff) || m.leagueType != 'domestic' ||
+          m.isNational || m.isFriendly || m.isEuropeanCup) continue;
+      yield m;
+    }
+  }
+
   /// Use the same evidence requirements as the autonomous simulator.
   /// Only domestic competitions are admitted, as neutral venues are unknown.
   /// If fewer than [target] qualify, return fewer rather than invent evidence.
@@ -32,29 +60,10 @@ class DailySimulatorSelection {
     if (limit < target || limit > 20) {
       throw ArgumentError.value(limit, 'limit');
     }
-    final unique = <int, MatchModel>{};
-    final conflicts = <int>{};
-    for (final m in fixtures) {
-      final old = unique[m.fixtureId];
-      if (old != null && (old.homeTeamId != m.homeTeamId ||
-          old.awayTeamId != m.awayTeamId || old.leagueId != m.leagueId ||
-          old.date != m.date || old.statusShort != m.statusShort ||
-          old.leagueType != m.leagueType || old.isNational != m.isNational ||
-          old.isFriendly != m.isFriendly || old.isEuropeanCup != m.isEuropeanCup)) {
-        conflicts.add(m.fixtureId);
-      }
-      unique.putIfAbsent(m.fixtureId, () => m);
-    }
     final byLeague = <int, List<SimulatorMatchEvidence>>{};
     final selected = <DailySimulatorCandidate>[];
-    for (final m in unique.values) {
-      final kickoff = DateTime.tryParse(m.date);
-      if (conflicts.contains(m.fixtureId) || m.fixtureId <= 0 ||
-          m.leagueId <= 0 || !m.hasTeamIds || m.homeTeamId == m.awayTeamId ||
-          m.country.trim().isEmpty || m.league.trim().isEmpty ||
-          m.statusShort != 'NS' || kickoff == null || !kickoff.isUtc ||
-          !asOf.isBefore(kickoff) || m.leagueType != 'domestic' ||
-          m.isNational || m.isFriendly || m.isEuropeanCup) continue;
+    for (final m in eligibleFixtures(fixtures, asOf)) {
+      final kickoff = DateTime.parse(m.date);
       final rows = byLeague.putIfAbsent(m.leagueId, () {
         final evidence = <int, SimulatorMatchEvidence>{};
         final disputed = <int>{};

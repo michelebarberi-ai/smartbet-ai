@@ -10,7 +10,9 @@ class FootballApiService {
 
   /// One bounded request for finished fixture details including events.
   /// Callers must validate each fixture, kickoff, teams and scores.
-  Future<List<dynamic>> getFixtureDetailsByIds(List<int> fixtureIds) async {
+  Future<List<dynamic>> getFixtureDetailsByIds(List<int> fixtureIds, {
+    bool observeResearch = true,
+  }) async {
     final ids = fixtureIds.toSet().toList();
     if (ids.isEmpty) return const [];
     if (ids.length > 20 || ids.any((id) => id <= 0)) {
@@ -37,7 +39,7 @@ class FootballApiService {
       throw StateError('Provider fixture detail error');
     }
     final rows = List<dynamic>.from(data['response'] as List);
-    await _observeResearch(rows);
+    if (observeResearch) await _observeResearch(rows);
     return rows;
   }
 
@@ -45,6 +47,7 @@ class FootballApiService {
   /// A season is selected by the user; no automatic background backfill.
   Future<List<dynamic>> getFinishedLeagueFixtures({
     required int leagueId, required int season,
+    bool observeResearch = true,
   }) async {
     if (leagueId <= 0 || season < 2000 || season > DateTime.now().year) {
       throw ArgumentError('Invalid league history selection');
@@ -67,7 +70,7 @@ class FootballApiService {
       throw StateError('Provider storico non disponibile');
     }
     final rows = List<dynamic>.from(data['response'] as List);
-    await _observeResearch(rows);
+    if (observeResearch) await _observeResearch(rows);
     return rows;
   }
 
