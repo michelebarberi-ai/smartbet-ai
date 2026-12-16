@@ -21,6 +21,7 @@ class _PlayerShotsPanelState extends State<PlayerShotsPanel> {
   late final _service = widget.service ?? ScorerCandidateService();
   int _limit = 5;
   bool _busy = false;
+  bool _choosing = false;
   String _message = '';
   List<PlayerShotPick> _picks = [];
   final _combo = <int>{};
@@ -102,18 +103,20 @@ class _PlayerShotsPanelState extends State<PlayerShotsPanel> {
       }
       final List<MatchModel> scan;
       if (single) {
+        setState(() {
+          _choosing = true;
+          _message = '';
+        });
         final chosen = await _choose(matches);
         if (!mounted) return;
-        if (chosen == null) {
-          setState(() => _message = '');
-          return;
-        }
+        if (chosen == null) return;
         scan = [chosen];
       } else {
         matches.sort((a, b) => b.aiWeight.compareTo(a.aiWeight));
         scan = matches.take(SmartBetPredictionQuantityPolicy.scorerMatchesToScan(_limit)).toList();
       }
       setState(() {
+        _choosing = false;
         _two.clear();
         _single = single;
         _combo.clear();
@@ -168,7 +171,10 @@ class _PlayerShotsPanelState extends State<PlayerShotsPanel> {
         _message = 'Impossibile caricare le partite. Riprova tra poco.';
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() {
+        _busy = false;
+        _choosing = false;
+      });
     }
   }
 
@@ -291,7 +297,7 @@ class _PlayerShotsPanelState extends State<PlayerShotsPanel> {
             'variare il numero atteso di tiri fino al 10%. Soglia Over 0,5 del 18%. '
             'Le quote e i gol segnati dal giocatore non entrano nel calcolo.')],
         ),
-        if (_busy) const LinearProgressIndicator(),
+        if (_busy && !_choosing) const LinearProgressIndicator(),
         if (_message.isNotEmpty) Text(_message),
         if (!_busy) ...[
           for (final p in _picks) _card(p),

@@ -89,11 +89,12 @@ void main() {
   test('non-scorers qualify on shots and only matching, measured stats count', () async {
     final requests = <Uri>[];
     final mixed = player(1);
-    (mixed['statistics'] as List).addAll([
+    mixed['statistics'] = <dynamic>[
+      ...mixed['statistics'],
       ...player(1, team: 3)['statistics'],
       ...player(1, season: 2024)['statistics'],
       ...player(1, on: null)['statistics'],
-    ]);
+    ];
     final api = service([
       mixed, player(2, on: null, role: 'Attacker'), player(3, on: 17),
       player(4, minutes: 269), player(5, on: 'NaN'), player(6, on: -1),
