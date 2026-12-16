@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../ai/goalvdline_autonomous_simulator.dart';
 import '../models/match_model.dart';
 import 'goalvdline_daily_simulator_history.dart';
+import 'goalvdline_daily_simulator_memory.dart';
 import 'goalvdline_daily_simulator_selection.dart';
 
 /// The worker receives only fixture identity, time and verified shot evidence.
@@ -39,9 +40,11 @@ class DailySimulatorMatchReport {
   final DailySimulatorCandidate candidate;
   final DateTime asOf, completedAt;
   final AutonomousSimulationReport simulation;
+  final DailySimulatorCaptureStatus memoryStatus;
   const DailySimulatorMatchReport({
     required this.candidate, required this.asOf, required this.completedAt,
     required this.simulation,
+    this.memoryStatus = DailySimulatorCaptureStatus.notEnabled,
   });
   /// Observations, not a calibrated probability of correctness.
   int get homeMatches => simulation.homeProfile.matches;
@@ -75,20 +78,22 @@ class DailySimulatorRunResult {
 
 /// Explicit foreground run. One worker at a time keeps the iPhone UI
 /// responsive and avoids concurrent 20,000-trial jobs for the same screen.
-/// This does not yet write any forecasts to the experience ledger.
+/// Production captures each completed pre-kickoff report in a separate ledger.
 class DailySimulatorRunService {
   final DailySimulatorHistory history;
   final DateTime Function() clock;
+  final DailySimulatorMemory? memory;
   final Future<AutonomousSimulationReport?> Function(DailySimulatorInput) _worker;
   bool _running = false;
 
   DailySimulatorRunService({
-    required this.history, required this.clock,
+    required this.history, required this.clock, this.memory,
     Future<AutonomousSimulationReport?> Function(DailySimulatorInput)? worker,
   }) : _worker = worker ?? _runInIsolate;
 
   factory DailySimulatorRunService.production() => DailySimulatorRunService(
     history: DailySimulatorHistory.production(),
+    memory: DailySimulatorMemory.instance,
     clock: () => DateTime.now().toUtc(),
   );
 
@@ -151,8 +156,22 @@ class DailySimulatorRunService {
           skipped.add(DailySimulatorSkippedMatch(id, DailySimulatorSkipReason.workerFailure));
           continue;
         }
+        var memoryStatus = DailySimulatorCaptureStatus.notEnabled;
+        final archive = memory;
+        if (archive != null) {
+          try {
+            memoryStatus = await archive.capture(match: candidate.match, asOf: evidence.asOf,
+              completedAt: after, simulation: report);
+          } catch (_) {
+            // Storage failure must not invalidate an otherwise valid simulation.
+            memoryStatus = DailySimulatorCaptureStatus.unavailable;
+          }
+        }
+        // A report completed before cancellation is valid even if the
+        // user requested cancellation while its memory write was finishing.
         reports.add(DailySimulatorMatchReport(candidate: candidate,
-          asOf: evidence.asOf, completedAt: after, simulation: report));
+          asOf: evidence.asOf, completedAt: after, simulation: report,
+          memoryStatus: memoryStatus));
         onProgress?.call('Completate ${reports.length}/${candidates.length} partite');
       }
       return DailySimulatorRunResult(evidence: evidence,

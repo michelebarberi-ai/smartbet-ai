@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/match_model.dart';
 import '../repositories/match_repository.dart';
 import '../services/goalvdline_daily_simulator_run.dart';
+import '../services/goalvdline_daily_simulator_memory.dart';
 import '../services/goalvdline_daily_simulator_selection.dart';
 import '../services/italy_schedule_filter.dart';
 
@@ -45,12 +48,29 @@ class _GoalVdLineDailySimulatorScreenState extends State<GoalVdLineDailySimulato
   String _progress = '';
   String? _error;
   DailySimulatorRunResult? _result;
+  DailySimulatorMemorySummary? _memorySummary;
+  bool _memoryUnavailable = false;
 
   @override
   void initState() {
     super.initState();
     _service = widget.service ?? DailySimulatorRunService.production();
     _selectedDate = DateUtils.dateOnly(widget.initialDate ?? DateTime.now());
+    unawaited(_refreshMemory());
+  }
+
+  Future<void> _refreshMemory() async {
+    final archive = _service.memory;
+    if (archive == null) return;
+    try {
+      final value = await archive.summary();
+      if (mounted) setState(() {
+        _memorySummary = value;
+        _memoryUnavailable = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _memoryUnavailable = true);
+    }
   }
 
   @override
@@ -108,7 +128,10 @@ class _GoalVdLineDailySimulatorScreenState extends State<GoalVdLineDailySimulato
         onProgress: (message) {
           if (mounted && !_cancelRequested) setState(() => _progress = message);
         });
-      if (mounted) setState(() => _result = result);
+      if (mounted) {
+        setState(() => _result = result);
+        await _refreshMemory();
+      }
     } catch (_) {
       if (mounted) setState(() => _error = _cancelRequested
         ? 'Simulazione interrotta.'
@@ -121,6 +144,7 @@ class _GoalVdLineDailySimulatorScreenState extends State<GoalVdLineDailySimulato
   @override
   Widget build(BuildContext context) {
     final result = _result;
+    final memorySummary = _memorySummary;
     return Theme(
       data: ThemeData.dark(useMaterial3: true).copyWith(
         colorScheme: ColorScheme.fromSeed(seedColor: _accent,
@@ -215,6 +239,13 @@ class _GoalVdLineDailySimulatorScreenState extends State<GoalVdLineDailySimulato
                   _MatchCard(key: ValueKey(report.candidate.match.fixtureId), report: report),
                 ],
               ],
+              if (memorySummary != null) ...[
+                const SizedBox(height: 12),
+                _MemoryCard(summary: memorySummary, stale: _memoryUnavailable),
+              ] else if (_memoryUnavailable) ...[
+                const SizedBox(height: 12),
+                const _Panel(child: Text('Memoria del simulatore non disponibile.')),
+              ],
             ],
           ),
         ),
@@ -288,6 +319,48 @@ class _RunSummary extends StatelessWidget {
   }
 }
 
+String _memoryLabel(DailySimulatorCaptureStatus status) => switch(status) {
+  DailySimulatorCaptureStatus.recorded => 'Prima simulazione archiviata',
+  DailySimulatorCaptureStatus.alreadyRecorded => 'Prima simulazione già archiviata (invariata)',
+  DailySimulatorCaptureStatus.expired => 'Non archiviata: finestra pre-partita chiusa',
+  DailySimulatorCaptureStatus.conflict => 'Non archiviata: dati partita discordanti',
+  DailySimulatorCaptureStatus.capacityReached => 'Non archiviata: memoria piena',
+  DailySimulatorCaptureStatus.unavailable => 'Non archiviata: memoria non disponibile',
+  DailySimulatorCaptureStatus.notEnabled => '',
+};
+
+class _MemoryCard extends StatelessWidget {
+  final DailySimulatorMemorySummary summary;
+  final bool stale;
+  const _MemoryCard({required this.summary,required this.stale});
+  @override
+  Widget build(BuildContext context) => _Panel(child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,children: [
+      const _SectionTitle('Memoria del simulatore'),
+      Text('${summary.recorded == 1 ? '1 partita archiviata' : '${summary.recorded} partite archiviate'}'
+        ' · ${summary.pending} in attesa',
+        key: const Key('dailySimulatorArchiveCount')),
+      _Metric(label:'Risultati verificati',value:'${summary.resolved}'),
+      if(summary.excluded>0) _Metric(label:'Dati discordanti esclusi',value:'${summary.excluded}'),
+      if(summary.resolved>0) ...[
+        _Metric(label:'Esito 1X2 più frequente corretto',
+          value:'${summary.resultHits}/${summary.resolved}'),
+        _Metric(label:'Risultato esatto finale più frequente corretto',
+          value:'${summary.exactHits}/${summary.resolved}'),
+        _Metric(label:'Errore probabilistico 1X2 (Brier)',
+          value:_decimal(summary.brier!)),
+      ],
+      if(summary.halftimeResolved>0) _Metric(label:'Risultato esatto all’intervallo corretto',
+        value:'${summary.halftimeHits}/${summary.halftimeResolved}'),
+      const SizedBox(height: 6),
+      Text(stale?'Ultima lettura disponibile; archivio non aggiornato.':
+        'Confronto della prima simulazione con il risultato reale. '
+        'I parametri non vengono modificati automaticamente da un singolo esito.',
+        style: const TextStyle(color: _secondary,fontSize: 12)),
+    ],
+  ));
+}
+
 class _MatchCard extends StatelessWidget {
   final DailySimulatorMatchReport report;
   const _MatchCard({super.key,required this.report});
@@ -326,6 +399,11 @@ class _MatchCard extends StatelessWidget {
           ]),
         ),
         const SizedBox(height: 10),
+        if (report.memoryStatus != DailySimulatorCaptureStatus.notEnabled) ...[
+          Text(_memoryLabel(report.memoryStatus),
+            style: const TextStyle(color: _secondary,fontSize: 12)),
+          const SizedBox(height: 4),
+        ],
         Text('Storico: ${report.homeMatches} casa · ${report.awayMatches} ospite · '
           '${report.competitionMatches} campionato',
           style: const TextStyle(color: _secondary,fontSize: 12,height: 1.4)),

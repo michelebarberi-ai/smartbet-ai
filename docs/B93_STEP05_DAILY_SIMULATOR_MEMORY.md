@@ -1,0 +1,11 @@
+# B93 — Daily simulator memory and verified comparison
+
+Run 49807563024 passed complete Flutter, backend and unsigned iOS checks after the UI fix.
+
+B93 now keeps an independent, local, version-tagged archive of the first dedicated daily simulation per fixture. It stores fixture identity, kickoff/observation/capture cutoffs, model version, evidence counts, the 20,000-trial FT/HT exact-score distributions, supported final market probabilities and mean goals. Retries never overwrite the first capture; results generated after kickoff or mismatched identities are not written as new forecasts. Storage issues are visible and do not break an otherwise valid simulation. The archive is bounded at 2,000 fixture records without silent deletion.
+
+The already-received provider feed settles only genuine regulation FT with matching teams, league and kickoff. Valid HT is optional and separately timestamped; missing HT is never reconstructed. Conflicting scores/identity quarantine records from comparisons. A foreground-only Home resolver reuses the existing batched fixture-detail API, at most 20 due unresolved IDs per refresh, no calls when nothing is due, and a six-hour per-fixture retry guard. Existing feed observations also update real shot evidence in the B92 cache for later simulator profiles. No locked-device worker, new API provider, deployment or new cost.
+
+Summary includes valid/pending/excluded fixture counts, most-frequent exact score and 1X2 hits, optional HT hits, multiclass 1X2 Brier and per-market binary Brier/residual for later calibration. The screen displays the archive count and comparison metrics in a compact panel; each report states whether its first snapshot was saved. No automatic adjustment of model parameters from small samples; newly verified shot history updates the simulator's existing statistical profiles. No guaranteed predictive accuracy or ROI claim. No other brain's forecast is read or rewritten by this memory.
+
+Tests exercise persistence, immutable capture, no post-kickoff capture, genuine FT/HT, missing and contradictory data, cutoff-aware metrics, request cap and retry guard, run-service capture/cancellation and a widget archive count. On-device visual/provider validation remains required. No version bump or TestFlight authorization in this step.

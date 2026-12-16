@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/user_profile_store.dart';
@@ -6,6 +8,8 @@ import '../services/smartbet_analysis_comparison_store.dart';
 import '../services/smartbet_analysis_history_store.dart';
 import '../services/smartbet_analysis_result_resolver.dart';
 import '../services/football_api_service.dart';
+import '../services/api_rate_limiter.dart';
+import '../services/goalvdline_daily_simulator_memory.dart';
 import '../services/goalvdline_extra_observation_store.dart';
 import '../services/smartbet_scorer_learning_service.dart';
 import '../services/smartbet_learning_coordinator.dart';
@@ -155,7 +159,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       debugPrint('B82 extra market history refresh unavailable: $error');
     }
     await _learningCoordinator.refresh();
+    // Do not block the existing Home refresh on the separate B93 ledger.
+    unawaited(_resolveSimulatorMemory(api));
     return summary;
+  }
+
+  Future<void> _resolveSimulatorMemory(FootballApiService api) async {
+    // Foreground-only, at most one batch when saved simulations are due.
+    try {
+      if (!ApiRateLimiter.isCoolingDown) {
+        await DailySimulatorMemory.instance.resolvePending(api.getFixtureDetailsByIds);
+      }
+    } catch (error) {
+      debugPrint('B93 simulator memory refresh unavailable: $error');
+    }
   }
 
   Future<void> _refreshAnalysisHistory({bool force = false}) async {

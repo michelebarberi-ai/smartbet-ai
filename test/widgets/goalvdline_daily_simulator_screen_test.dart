@@ -7,6 +7,7 @@ import 'package:smartbet_ai_new/screens/goalvdline_daily_simulator_screen.dart';
 import 'package:smartbet_ai_new/services/goalvdline_b92_fixture_evidence.dart';
 import 'package:smartbet_ai_new/services/goalvdline_daily_simulator_history.dart';
 import 'package:smartbet_ai_new/services/goalvdline_daily_simulator_run.dart';
+import 'package:smartbet_ai_new/services/goalvdline_daily_simulator_memory.dart';
 import 'package:smartbet_ai_new/widgets/menu_grid.dart';
 
 final now = DateTime.utc(2026,12,16,10);
@@ -30,7 +31,7 @@ Map<String,dynamic> observation(int id) => {
   ],
 };
 
-DailySimulatorRunService service({bool withEvidence=true}) {
+DailySimulatorRunService service({bool withEvidence=true,DailySimulatorMemory? memory}) {
   final cache = B92FixtureEvidenceCache();
   if (withEvidence) cache.ingest([for(var i=100;i<120;i++) observation(i)],
     observedAt:now.subtract(const Duration(days:1)));
@@ -38,7 +39,7 @@ DailySimulatorRunService service({bool withEvidence=true}) {
     loadSeason:(_,__) async => [],loadDetails:(_) async => []);
   // Use the real autonomous calculation without spinning up an isolate
   // inside the widget tester's virtual clock. Isolate QA is in the service tests.
-  return DailySimulatorRunService(history:history,clock:()=>now,
+  return DailySimulatorRunService(history:history,clock:()=>now,memory:memory,
     worker:(input) async => simulateDailyFixture(input));
 }
 
@@ -128,6 +129,23 @@ void main() {
     await tester.tap(find.byKey(const Key('dailySimulatorStart')));
     await tester.pumpAndSettle();
     expect(find.text('1/5 partite simulate'),findsOneWidget);
+  });
+
+  testWidgets('shows the saved first simulation and real archive count', (tester) async {
+    size(tester);
+    final archive = DailySimulatorMemory(clock:()=>now);
+    await tester.pumpWidget(MaterialApp(home:GoalVdLineDailySimulatorScreen(
+      initialDate:now,service:service(memory:archive),
+      loadCalendar:(_) async => [fixture()],
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dailySimulatorStart')));
+    await tester.pumpAndSettle();
+    await reveal(tester,find.text('Prima simulazione archiviata'));
+    expect(find.text('Prima simulazione archiviata'),findsOneWidget);
+    await reveal(tester,find.byKey(const Key('dailySimulatorArchiveCount')));
+    expect(find.text('1 partita archiviata · 1 in attesa'),findsOneWidget);
+    expect(tester.takeException(),isNull);
   });
 
   testWidgets('shows progress and allows interruption before calendar completion', (tester) async {

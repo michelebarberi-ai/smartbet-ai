@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'api_rate_limiter.dart';
 import 'goalvdline_b92_fixture_evidence.dart';
 import 'goalvdline_brain_memory.dart';
+import 'goalvdline_daily_simulator_memory.dart';
 
 class FootballApiService {
   static const String _backendUrl = 'https://smartbet-ai-y6gw.onrender.com';
@@ -140,14 +141,20 @@ class FootballApiService {
 
   // Reuse received data; no new API calls. Research failures do not break feed.
   Future<void> _observeResearch(List<dynamic> rows) async {
+    final now = DateTime.now().toUtc();
     try {
-      final now = DateTime.now().toUtc();
       final outcomes = await B92FixtureEvidenceCache.instance.observe(rows, observedAt: now);
       if (outcomes.isNotEmpty) {
         await BrainMemoryStore.instance.settleBundle(outcomes, observedAt: now);
       }
     } catch (_) {
       // Research is isolated from the operational calendar and resolver.
+    }
+    try {
+      // The B93 cohort is independent: reuse any already-received FT feed.
+      await DailySimulatorMemory.instance.observeRows(rows, observedAt: now);
+    } catch (_) {
+      // Daily memory failures must not break the existing feed or B92 ledger.
     }
   }
 }
