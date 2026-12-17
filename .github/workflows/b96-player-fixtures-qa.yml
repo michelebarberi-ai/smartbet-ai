@@ -1,0 +1,77 @@
+name: B96 Player fixtures by league QA (no deploy)
+
+on:
+  push:
+    branches: [feature/b96-player-fixtures-by-league]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: b96-player-fixtures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-test:
+    name: Full backend regression (no upload)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install backend dependencies
+        run: npm --prefix backend ci --no-audit --no-fund
+      - name: Run complete backend test suite
+        run: npm --prefix backend test
+
+  flutter-test:
+    name: Full Flutter regression and player shots tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Prepare non-secret test environment
+        run: |
+          if [ ! -f .env ]; then
+            printf 'FOOTBALL_DATA_API_KEY=ci-placeholder\n' > .env
+          fi
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Analyze Flutter project
+        run: flutter analyze --no-fatal-infos
+      - name: Verify league picker, shots and combo selection
+        run: flutter test --no-pub --reporter compact test/widgets/player_fixture_picker_test.dart test/widgets/b95_player_shots_test.dart test/services/player_shot_on_target_model_test.dart
+      - name: Run full Flutter test suite
+        run: flutter test --no-pub --reporter compact
+
+  ios-compile:
+    name: Compile iOS without signing or TestFlight
+    needs: [flutter-test, backend-test]
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Prepare non-secret test environment
+        run: |
+          if [ ! -f .env ]; then
+            printf 'FOOTBALL_DATA_API_KEY=ci-placeholder\n' > .env
+          fi
+      - name: Resolve dependencies and compile iOS without code signing
+        run: |
+          flutter config --no-enable-swift-package-manager
+          flutter pub get
+          cd ios
+          pod install
+          cd ..
+          flutter build ios --release --no-codesign --no-pub

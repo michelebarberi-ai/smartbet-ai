@@ -6,6 +6,7 @@ import '../services/italy_schedule_filter.dart';
 import '../services/scorer_candidate_service.dart';
 import '../services/smartbet_prediction_quantity_policy.dart';
 import 'add_to_personal_coupon_button.dart';
+import 'player_fixture_picker.dart';
 
 class PlayerShotsPanel extends StatefulWidget {
   const PlayerShotsPanel({super.key, required this.loadMatches, this.service});
@@ -42,45 +43,6 @@ class _PlayerShotsPanelState extends State<PlayerShotsPanel> {
     return '${m.country} · ${m.league} · ${date.day}/${date.month} $time';
   }
 
-  Future<MatchModel?> _choose(List<MatchModel> matches) {
-    var query = '';
-    return showModalBottomSheet<MatchModel>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: FractionallySizedBox(
-          heightFactor: 0.8,
-          child: StatefulBuilder(builder: (ctx, update) {
-            final visible = matches.where((m) =>
-                '${_fixture(m)} ${m.league}'.toLowerCase().contains(query)).toList();
-            return Column(children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: TextField(
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search), hintText: 'Squadra o competizione',
-                  ),
-                  onChanged: (v) => update(() => query = v.trim().toLowerCase()),
-                ),
-              ),
-              if (visible.isEmpty) const Text('Nessuna partita trovata'),
-              Expanded(child: ListView.builder(
-                itemCount: visible.length,
-                itemBuilder: (_, i) => ListTile(
-                  title: Text(_fixture(visible[i])),
-                  subtitle: Text(_details(visible[i])),
-                  onTap: () => Navigator.pop(ctx, visible[i]),
-                ),
-              )),
-            ]);
-          }),
-        ),
-      ),
-    );
-  }
-
   Future<void> _run(bool single) async {
     if (_busy) return;
     setState(() {
@@ -107,7 +69,7 @@ class _PlayerShotsPanelState extends State<PlayerShotsPanel> {
           _choosing = true;
           _message = '';
         });
-        final chosen = await _choose(matches);
+        final chosen = await showPlayerFixturePicker(context, matches);
         if (!mounted) return;
         if (chosen == null) return;
         scan = [chosen];
