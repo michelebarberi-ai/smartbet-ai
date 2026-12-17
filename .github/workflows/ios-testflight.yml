@@ -48,6 +48,7 @@ on:
       - release/b93-testflight
       - release/b94-testflight
       - release/b95-testflight
+      - release/b96-testflight
 
 jobs:
   build-ios:
@@ -100,7 +101,9 @@ jobs:
        github.ref != 'refs/heads/release/b94-testflight' &&
        github.ref != 'refs/heads/feature/b94-simulator-coverage' &&
        github.ref != 'refs/heads/release/b95-testflight' &&
-       github.ref != 'refs/heads/feature/b95-player-shots-on-target') ||
+       github.ref != 'refs/heads/feature/b95-player-shots-on-target' &&
+       github.ref != 'refs/heads/release/b96-testflight' &&
+       github.ref != 'refs/heads/feature/b96-player-fixtures-by-league') ||
       (github.event_name == 'workflow_dispatch' &&
        github.ref != 'refs/heads/release/b47-testflight' &&
        github.ref != 'refs/heads/release/b48-testflight' &&
@@ -143,7 +146,9 @@ jobs:
        github.ref != 'refs/heads/release/b94-testflight' &&
        github.ref != 'refs/heads/feature/b94-simulator-coverage' &&
        github.ref != 'refs/heads/release/b95-testflight' &&
-       github.ref != 'refs/heads/feature/b95-player-shots-on-target') ||
+       github.ref != 'refs/heads/feature/b95-player-shots-on-target' &&
+       github.ref != 'refs/heads/release/b96-testflight' &&
+       github.ref != 'refs/heads/feature/b96-player-fixtures-by-league') ||
       (github.event_name == 'push' &&
        ((github.ref == 'refs/heads/release/b45-testflight' &&
          github.event.head_commit.message == 'release(build45): authorize TestFlight upload') ||
@@ -224,7 +229,9 @@ jobs:
         (github.ref == 'refs/heads/release/b94-testflight' &&
          github.event.head_commit.message == 'release(build94): authorize TestFlight upload') ||
         (github.ref == 'refs/heads/release/b95-testflight' &&
-         github.event.head_commit.message == 'release(build95): authorize TestFlight upload')))
+         github.event.head_commit.message == 'release(build95): authorize TestFlight upload') ||
+        (github.ref == 'refs/heads/release/b96-testflight' &&
+         github.event.head_commit.message == 'release(build96): authorize TestFlight upload')))
     runs-on: macos-26-intel
 
     steps:
@@ -347,6 +354,15 @@ jobs:
             test "$(git log -1 --format=%B)" = "release(build95): authorize TestFlight upload" || exit 1
           fi
 
+      - name: B96 protected release preflight
+        run: |
+          if grep -Eq '^version: [^ ]+\+96$' pubspec.yaml || [ "$GITHUB_REF" = "refs/heads/release/b96-testflight" ]; then
+            grep -qx 'version: 1.2.5+96' pubspec.yaml || exit 1
+            test "$GITHUB_REF" = "refs/heads/release/b96-testflight" || exit 1
+            test "$GITHUB_EVENT_NAME" = "push" || exit 1
+            test "$(git log -1 --format=%B)" = "release(build96): authorize TestFlight upload" || exit 1
+          fi
+
       - name: Select Xcode 26.6
         run: |
           sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
@@ -425,7 +441,8 @@ jobs:
           github.ref == 'refs/heads/release/b92-testflight' ||
           github.ref == 'refs/heads/release/b93-testflight' ||
           github.ref == 'refs/heads/release/b94-testflight' ||
-          github.ref == 'refs/heads/release/b95-testflight'
+          github.ref == 'refs/heads/release/b95-testflight' ||
+          github.ref == 'refs/heads/release/b96-testflight'
         run: |
           node --check backend/server.js
           node --check backend/auto_coupon/background_worker.js
@@ -463,7 +480,8 @@ jobs:
           github.ref == 'refs/heads/release/b92-testflight' ||
           github.ref == 'refs/heads/release/b93-testflight' ||
           github.ref == 'refs/heads/release/b94-testflight' ||
-          github.ref == 'refs/heads/release/b95-testflight'
+          github.ref == 'refs/heads/release/b95-testflight' ||
+          github.ref == 'refs/heads/release/b96-testflight'
         run: |
           npm --prefix backend ci --no-audit --no-fund
           npm --prefix backend test
@@ -552,7 +570,8 @@ jobs:
           github.ref == 'refs/heads/release/b92-testflight' ||
           github.ref == 'refs/heads/release/b93-testflight' ||
           github.ref == 'refs/heads/release/b94-testflight' ||
-          github.ref == 'refs/heads/release/b95-testflight'
+          github.ref == 'refs/heads/release/b95-testflight' ||
+          github.ref == 'refs/heads/release/b96-testflight'
         run: |
           export PATH="$HOME/flutter/bin:$PATH"
           flutter test --no-pub --reporter compact
@@ -656,7 +675,7 @@ jobs:
 
           # B73: a notification permission prompt alone is NOT APNs.
           # Reject the old Store profile, which lacks aps-environment.
-          if [[ "$GITHUB_REF" == "refs/heads/release/b95-testflight" || "$GITHUB_REF" == "refs/heads/release/b94-testflight" || "$GITHUB_REF" == "refs/heads/release/b93-testflight" || "$GITHUB_REF" == "refs/heads/release/b92-testflight" || "$GITHUB_REF" == "refs/heads/release/b73-testflight" || "$GITHUB_REF" == "refs/heads/release/b74-testflight" || "$GITHUB_REF" == "refs/heads/release/b75-testflight" || "$GITHUB_REF" == "refs/heads/release/b76-testflight" || "$GITHUB_REF" == "refs/heads/release/b77-testflight" || "$GITHUB_REF" == "refs/heads/release/b78-testflight" || "$GITHUB_REF" == "refs/heads/release/b79-testflight" || "$GITHUB_REF" == "refs/heads/release/b80-testflight" || "$GITHUB_REF" == "refs/heads/release/b81-testflight" || "$GITHUB_REF" == "refs/heads/release/b82-testflight" || "$GITHUB_REF" == "refs/heads/release/b83-testflight" || "$GITHUB_REF" == "refs/heads/release/b84-testflight" || "$GITHUB_REF" == "refs/heads/release/b85-testflight" || "$GITHUB_REF" == "refs/heads/release/b86-testflight" || "$GITHUB_REF" == "refs/heads/release/b87-testflight" || "$GITHUB_REF" == "refs/heads/release/b88-testflight" || "$GITHUB_REF" == "refs/heads/release/b89-testflight" || "$GITHUB_REF" == "refs/heads/release/b90-testflight" || "$GITHUB_REF" == "refs/heads/release/b91-testflight" ]]; then
+          if [[ "$GITHUB_REF" == "refs/heads/release/b96-testflight" || "$GITHUB_REF" == "refs/heads/release/b95-testflight" || "$GITHUB_REF" == "refs/heads/release/b94-testflight" || "$GITHUB_REF" == "refs/heads/release/b93-testflight" || "$GITHUB_REF" == "refs/heads/release/b92-testflight" || "$GITHUB_REF" == "refs/heads/release/b73-testflight" || "$GITHUB_REF" == "refs/heads/release/b74-testflight" || "$GITHUB_REF" == "refs/heads/release/b75-testflight" || "$GITHUB_REF" == "refs/heads/release/b76-testflight" || "$GITHUB_REF" == "refs/heads/release/b77-testflight" || "$GITHUB_REF" == "refs/heads/release/b78-testflight" || "$GITHUB_REF" == "refs/heads/release/b79-testflight" || "$GITHUB_REF" == "refs/heads/release/b80-testflight" || "$GITHUB_REF" == "refs/heads/release/b81-testflight" || "$GITHUB_REF" == "refs/heads/release/b82-testflight" || "$GITHUB_REF" == "refs/heads/release/b83-testflight" || "$GITHUB_REF" == "refs/heads/release/b84-testflight" || "$GITHUB_REF" == "refs/heads/release/b85-testflight" || "$GITHUB_REF" == "refs/heads/release/b86-testflight" || "$GITHUB_REF" == "refs/heads/release/b87-testflight" || "$GITHUB_REF" == "refs/heads/release/b88-testflight" || "$GITHUB_REF" == "refs/heads/release/b89-testflight" || "$GITHUB_REF" == "refs/heads/release/b90-testflight" || "$GITHUB_REF" == "refs/heads/release/b91-testflight" ]]; then
             APNS_ENTITLEMENT="$(security cms -D -i "$PROFILE_PATH" |
               plutil -extract Entitlements.aps-environment raw - 2>/dev/null || true)"
             if [[ "$APNS_ENTITLEMENT" != "production" ]]; then
@@ -945,6 +964,12 @@ jobs:
               exit 1
             }
             BUILD_NUMBER="95"
+          elif [[ "$GITHUB_REF" == "refs/heads/release/b96-testflight" ]]; then
+            grep -qx 'version: 1.2.5+96' pubspec.yaml || {
+              echo "ERROR: Build 96 release version mismatch"
+              exit 1
+            }
+            BUILD_NUMBER="96"
           else
             BUILD_NUMBER="$GITHUB_RUN_NUMBER"
           fi

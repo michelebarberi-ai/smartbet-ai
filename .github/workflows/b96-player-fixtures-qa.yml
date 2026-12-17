@@ -2,7 +2,7 @@ name: B96 Player fixtures by league QA (no deploy)
 
 on:
   push:
-    branches: [feature/b96-player-fixtures-by-league]
+    branches: [feature/b96-player-fixtures-by-league, release/b96-testflight]
   workflow_dispatch:
 
 permissions:
