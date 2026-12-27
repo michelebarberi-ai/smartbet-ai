@@ -62,6 +62,25 @@ test('B61: persistent email→TOTP setup and anti-replay survive new store insta
     assert.equal((await restartedAgain.session(login.token)),true);
     assert.equal((await restartedAgain.logout(login.token)),true);
     assert.equal((await restarted.session(login.token)),false);
+
+    // Two instances contend for a single reset. Only one can consume it.
+    now+=31000;
+    const otp=()=>totpForStep(decodeBase32(seed),Math.floor(now/30000));
+    const active=await restarted.login(password,otp());
+    assert.equal(active.status,200);
+    now+=31000;
+    const reset=await restarted.startPasswordReset(otp());
+    assert.equal(reset.status,202);
+    const mail=messages.at(-1);
+    const nextPassword='An integration test replacement passphrase';
+    const confirm=service=>service.finishPasswordReset(reset.ticket,mail.code,
+      nextPassword,nextPassword);
+    const results=await Promise.all([confirm(auth),confirm(restartedAgain)]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,410]);
+    assert.equal(await auth.session(active.token),false);
+    now+=31000;
+    assert.equal((await restartedAgain.login(password,otp())).status,401);
+    assert.equal((await restartedAgain.login(nextPassword,otp())).status,200);
   } finally {
     await pool.end();
   }

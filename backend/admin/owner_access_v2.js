@@ -9,6 +9,7 @@
 const crypto = require('node:crypto');
 const {Pool} = require('pg');
 const {createOwnerRecoverySender} = require('./owner_recovery_sender');
+const {registerOwnerPasswordPage} = require('./owner_password_page');
 const {
   decodeBase32, findTotpStep, makeScryptHash, checkScryptPassword,
 } = require('./owner_mfa_staging');
@@ -424,6 +425,103 @@ function createOwnerAccessV2({
     } catch (_) { return fail(503); }
   }
 
+  // A fresh enrolled authenticator opens a short-lived reset challenge.
+  // Only the original browser AND the verified mailbox can complete it.
+  // The separate throttle cannot lock normal sign-in or erase a valid challenge.
+  async function startPasswordReset(code) {
+    if (!enabled) return fail(503);
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code)) return fail(400);
+    const ticket = randomBytes(32).toString('base64url');
+    let emailCode;
+    try {
+      const result = await store.transact(async state => {
+        const now = clock();
+        if (!Number.isSafeInteger(now) || now <= 0 ||
+            state.activated !== true || !state.totp || !state.passwordHash) return fail(503);
+        if (now < (state.loginLockUntil || 0) ||
+            now < (state.resetLockedUntil || 0)) return fail(429);
+        if (now >= (state.resetWindowUntil || 0)) {
+          state.resetWindowUntil = now + HOUR;
+          state.resetRequests = 0;
+        }
+        if ((state.resetRequests || 0) >= 3 ||
+            now - (state.resetRequestedAt || 0) < REQUEST_GAP) return fail(429);
+        const step = findTotpStep(decryptTotp(state.totp,key), code, now,
+          state.lastTotpStep ?? -1);
+        if (step === null) {
+          state.resetFailures = (state.resetFailures || 0) + 1;
+          if (state.resetFailures >= 5) {
+            state.resetFailures = 0;
+            state.resetLockedUntil = now + LOCK_LIFETIME;
+            return fail(429);
+          }
+          return fail();
+        }
+        state.lastTotpStep = step;
+        state.resetFailures = 0;
+        state.resetRequestedAt = now;
+        state.resetRequests = (state.resetRequests || 0) + 1;
+        emailCode = String(crypto.randomInt(100000000)).padStart(8, '0');
+        state.passwordReset = {
+          browser: digest(hmacKey,'reset-browser',ticket),
+          email: digest(hmacKey,'reset-mail',ticket + ':' + emailCode),
+          expires: now + CODE_LIFETIME, failures: 0,
+        };
+        return {status:202, success:true};
+      });
+      if (!result.success) return result;
+      await sender({to:address, code:emailCode, expiresInMinutes:10, purpose:'password-reset'});
+      return {...result, ticket};
+    } catch (_) { return fail(503); }
+  }
+
+  async function finishPasswordReset(ticket, code, password, confirm) {
+    if (!enabled) return fail(503);
+    if (typeof ticket !== 'string' || !TOKEN_REGEX.test(ticket)) return fail(401);
+    if (typeof code !== 'string' || !/^\d{8}$/.test(code) ||
+        typeof password !== 'string' || password.trim().length < 16 ||
+        password.length > 256 || password !== confirm) return fail(400);
+    try {
+      const result = await store.transact(async (state,client) => {
+        const now = clock();
+        if (!Number.isSafeInteger(now) || now <= 0 ||
+            state.activated !== true || !state.totp || !state.passwordHash) return fail(503);
+        if (now < (state.loginLockUntil || 0)) return fail(429);
+        const pending = state.passwordReset;
+        if (!pending || !Number.isSafeInteger(pending.expires) ||
+            now >= pending.expires || now < state.resetRequestedAt ||
+            !secureEqualHex(pending.browser, digest(hmacKey,'reset-browser',ticket))) {
+          return fail(410);
+        }
+        if (!secureEqualHex(pending.email,digest(hmacKey,'reset-mail',ticket + ':' + code))) {
+          if (++pending.failures >= 5) {
+            delete state.passwordReset;
+            return fail(410);
+          }
+          return fail();
+        }
+        // Same transaction as the locked singleton account. Never change its
+        // identity, TOTP enrollment, or anything in the learning tables.
+        state.passwordHash = makeScryptHash(password);
+        delete state.passwordReset;
+        state.recoveryDigest = null;
+        state.recoveryExpires = 0;
+        state.recoveryFailures = 0;
+        state.loginFailures = 0;
+        state.loginLockUntil = 0;
+        await client.query('DELETE FROM public.sb_owner_sessions_v1');
+        return {status:200, success:true};
+      });
+      if (result.success) {
+        // Notification is sent after commit. A transport failure cannot undo
+        // the rotation and must not invite a second submission.
+        try { await sender({to:address, purpose:'password-changed'}); }
+        catch (_) { console.warn('Owner password change notice unavailable'); }
+      }
+      return result;
+    } catch (_) { return fail(503); }
+  }
+
   async function session(token) {
     if (!enabled || typeof token !== 'string' || !TOKEN_REGEX.test(token)) {
       return false;
@@ -445,6 +543,7 @@ function createOwnerAccessV2({
   return {
     enabled,status,requestEmail,verifyEmail,startTotp,finishEnrollment,
     login,requestRecovery,loginByRecovery,session,logout,
+    startPasswordReset,finishPasswordReset,
   };
 }
 
@@ -462,6 +561,7 @@ function registerOwnerAccessV2(app, {env = process.env, store = null,
     store = new PostgresOwnerStore(pool);
   }
   const auth = createOwnerAccessV2({env,store,clock,emailSender});
+  if (auth.enabled) registerOwnerPasswordPage(app, auth);
   const send = (res,result) => {
     const {status,...body} = result;
     return res.status(status).json(body);
