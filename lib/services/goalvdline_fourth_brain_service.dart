@@ -97,11 +97,13 @@ class GoalVdLineFourthBrainService {
     final result = Map<String, double>.of(smartBetMarkets(analysis, expanded: true));
     final h = analysis.expectedHomeGoals, a = analysis.expectedAwayGoals;
     if (analysis.smartScore <= 0 || !h.isFinite || !a.isFinite ||
-        h <= 0 || a <= 0 || h > 12 || a > 12) return result;
+        h <= 0 || a <= 0 || h > 12 || a > 12) {
+      return result;
+    }
     for (final market in SmartBetMarketProbabilityService.extendedMarkets) {
       if (!_settleable(market)) continue;
-      final p = SmartBetMarketProbabilityService.probabilityFor(analysis, market) / 100.0;
-      if (_valid(p)) result.putIfAbsent(market, () => p);
+      final percent = SmartBetMarketProbabilityService.estimateFor(analysis, market);
+      if (percent != null) result.putIfAbsent(market, () => percent / 100);
     }
     return result;
   }
@@ -250,6 +252,11 @@ class GoalVdLineFourthBrainService {
     // Additional defense: reject settlement labels inconsistent with the
     // recorded full-time score before allowing them into historic weights.
     final history = historicalRecords.where((record) {
+      final known = record.outcomeKnownBy;
+      if (record.fixtureId == fixtureId || known == null ||
+          !known.isBefore(clock) || !known.isAfter(record.matchDate)) {
+        return false;
+      }
       final home = record.actualHomeGoals, away = record.actualAwayGoals;
       if (home == null || away == null || home < 0 || away < 0) return false;
       final settled = SmartBetAnalysisMarketSettlement.evaluate(
@@ -264,48 +271,104 @@ class GoalVdLineFourthBrainService {
         : const SmartBetMarketEaseIndexService().evaluate(
             records: history, asOf: clock);
 
-    final results = <GoalVdLineFourthBrainForecast>[];
-    for (final market in nativeComparison ? comparisonMarkets :
-        (expanded ? expandedMarkets : markets)) {
-      if (nativeComparison && !_settleable(market)) continue;
-      final smartP = smartBet[market], diegoP = diego[market];
-      if (!_valid(smartP) || !_valid(diegoP)) continue;
-
-      // Independent parent weights use the conservative B66 MEI only if
-      // BOTH engines have sufficient historical data for the same segment.
-      double smartParentWeight = 0.5;
-      var qualified = false;
-      if (evidence != null && (!nativeComparison || expandedMarkets.contains(market))) {
-        double? scoreFor(SmartBetAnalysisEngine engine) {
-          for (final entry in evidence.entries) {
-            final segment = entry.evidence;
-            if (segment.engine == engine &&
-                segment.country.trim() == country.trim() &&
-                segment.league.trim() == league.trim() &&
-                segment.market == market &&
-                entry.availableForShadowComparison) {
-              return entry.score;
-            }
-          }
-          return null;
-        }
-
-        final a = scoreFor(SmartBetAnalysisEngine.smartBet);
-        final b = scoreFor(SmartBetAnalysisEngine.diego);
-        if (a != null && b != null) {
-          qualified = true;
-          // Limit the effect of historical advantage: even large differences
-          // cannot turn one model into an unchallenged authority.
-          smartParentWeight = (0.5 + 0.0025 * (a - b))
-              .clamp(0.4, 0.6).toDouble();
+    // Use one set of parent weights for mutually exclusive events.
+    // Different weights for 1, X and 2 can produce more than 100%.
+    const sides = ['1', 'X', '2'];
+    const doubles = ['1X', 'X2', '12'];
+    final families = <String, List<String>>{};
+    final smart = Map.of(smartBet),
+        other = Map.of(diego),
+        sim = Map.of(simulator);
+    for (final keys in const [
+      sides,
+      ['GOAL', 'NO GOAL'],
+      ['OVER 1.5', 'UNDER 1.5'],
+      ['OVER 2.5', 'UNDER 2.5'],
+      ['OVER 3.5', 'UNDER 3.5'],
+      ['OVER 4.5', 'UNDER 4.5'],
+    ]) {
+      if (!keys.every((k) => smart.containsKey(k) && other.containsKey(k))) {
+        continue;
+      }
+      for (final k in keys) {
+        families[k] = keys;
+      }
+      if (keys == sides) {
+        for (final k in doubles) {
+          families[k] = keys;
         }
       }
+      for (final map in [smart, other, sim]) {
+        final vector = [for (final k in keys) map[k] ?? double.nan];
+        if (!_fullDistribution(vector)) {
+          for (final k in keys) {
+            map.remove(k);
+          }
+          if (keys == sides) {
+            for (final k in doubles) {
+              map.remove(k);
+            }
+          }
+          continue;
+        }
+        final sum = vector.reduce((a, b) => a + b);
+        for (final (i, k) in keys.indexed) {
+          map[k] = vector[i] / sum;
+        }
+        if (keys == sides) {
+          final dc = <String, double>{};
+          _addDoubleChance(dc, vector);
+          for (final k in doubles) {
+            // Preserve the intersection of explicitly published markets.
+            if (map.containsKey(k) || identical(map, sim)) map[k] = dc[k]!;
+          }
+        }
+      }
+    }
 
+    double? scoreFor(SmartBetAnalysisEngine engine, List<String> keys) {
+      if (evidence == null) return null;
+      var total = 0.0;
+      for (final key in keys) {
+        final found = evidence.entries.where((entry) {
+          final segment = entry.evidence;
+          return segment.engine == engine &&
+              segment.country.trim() == country.trim() &&
+              segment.league.trim() == league.trim() &&
+              segment.market == key &&
+              entry.availableForShadowComparison;
+        }).firstOrNull;
+        final score = found?.score;
+        if (score == null) return null;
+        total += score;
+      }
+      return total / keys.length;
+    }
+
+    final results = <GoalVdLineFourthBrainForecast>[];
+    for (final market
+        in nativeComparison
+            ? comparisonMarkets
+            : (expanded ? expandedMarkets : markets)) {
+      if (nativeComparison && !_settleable(market)) continue;
+      final smartP = smart[market], diegoP = other[market];
+      if (!_valid(smartP) || !_valid(diegoP)) continue;
+
+      final keys = families[market] ?? [market];
+      final canWeight = !nativeComparison || expandedMarkets.contains(market);
+      final a = canWeight
+          ? scoreFor(SmartBetAnalysisEngine.smartBet, keys)
+          : null;
+      final b = canWeight ? scoreFor(SmartBetAnalysisEngine.diego, keys) : null;
+      final qualified = a != null && b != null;
+      final smartParentWeight = qualified
+          ? (0.5 + 0.0025 * (a - b)).clamp(0.4, 0.6).toDouble()
+          : 0.5;
       final diegoParentWeight = 1.0 - smartParentWeight;
       final parent = simulatorInputSource;
-      final simP = simulator[market];
-      final hasSimulator = _valid(simP) &&
-          (parent == 'smartBet' || parent == 'diego');
+      final simP = sim[market];
+      final hasSimulator =
+          _valid(simP) && (parent == 'smartBet' || parent == 'diego');
 
       final double simulatorWeight;
       final double smartWeight;
@@ -450,7 +513,7 @@ class GoalVdLineFourthBrainService {
         .firstWhere((f) => f.simulatorInputSource != null,
             orElse: () => report.forecasts.first)
         .simulatorInputSource;
-    final classification = '${modelVersion}_SHADOW_'
+    final classification = '${modelVersion}_SHADOW_JOINT97_'
         '${simOrigin == 'smartBet' ? 'SMARTBET_XG' :
             simOrigin == 'diego' ? 'DIEGO_XG' : 'NO_SIM'}';
     return store.registerMarketBundle(

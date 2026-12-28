@@ -1,7 +1,5 @@
-import 'dart:math' as math;
-
 import '../models/analysis_result.dart';
-import 'goalvdline_team_goal_probability.dart';
+import 'goalvdline_score_distribution.dart';
 
 /// Probabilità dei mercati estesi SmartBet.
 ///
@@ -64,38 +62,40 @@ class SmartBetMarketProbabilityService {
     'X2 + U2.5',
   ];
 
-  static int probabilityFor(AnalysisResult result, String market) {
+  // The result is immutable. Reuse its fitted grid across the many
+  // selectors on one screen, without retaining old matches permanently.
+  static final _cache = Expando<_FittedMarkets>();
+
+  static int probabilityFor(AnalysisResult result, String market) =>
+      estimateFor(result, market) ?? 0;
+
+  /// A failed fit is unavailable, never evidence of a zero probability.
+  static int? estimateFor(AnalysisResult result, String market) {
     final key = market.trim().toUpperCase();
-    final homeLambda = result.expectedHomeGoals;
-    final awayLambda = result.expectedAwayGoals;
+    if (!extendedMarkets.contains(key)) return null;
+    final fitted = _cache[result] ??= _FittedMarkets(
+      GoalVdLineScoreDistribution.fit(result),
+    );
+    if (fitted.scores.isEmpty) return null;
+    return fitted.values.putIfAbsent(key, () => _estimate(fitted.scores, key));
+  }
 
-    if (!homeLambda.isFinite || !awayLambda.isFinite ||
-        homeLambda <= 0 || awayLambda <= 0 || homeLambda > 12 || awayLambda > 12) {
-      return 0;
+  static int _estimate(List<GoalVdLineScore> scores, String key) {
+    // Conditional on a score, the first goal is assigned proportionally
+    // under the same constant-rate assumption as the original Poisson model.
+    if (key == 'CASA SEGNA PRIMA' || key == 'OSPITE SEGNA PRIMA') {
+      double p = 0;
+      for (final s in scores) {
+        final goals = s.home + s.away;
+        if (goals > 0) {
+          p +=
+              s.probability *
+              (key == 'CASA SEGNA PRIMA' ? s.home : s.away) /
+              goals;
+        }
+      }
+      return (100 * p).round().clamp(0, 100);
     }
-
-    if (GoalVdLineTeamGoalProbability.markets.contains(key)) {
-      final p=GoalVdLineTeamGoalProbability.forMarket(key,home:homeLambda,away:awayLambda);
-      return p==null?0:(p*100).round();
-    }
-    final totalLambda = homeLambda + awayLambda;
-    final firstGoalMass = totalLambda <= 0 ? 0.0 : 1.0 - math.exp(-totalLambda);
-
-    if (key == 'CASA SEGNA PRIMA') {
-      final p = totalLambda <= 0
-          ? 0.0
-          : (homeLambda / totalLambda) * firstGoalMass;
-      return (p * 100).round().clamp(0, 100);
-    }
-
-    if (key == 'OSPITE SEGNA PRIMA') {
-      final p = totalLambda <= 0
-          ? 0.0
-          : (awayLambda / totalLambda) * firstGoalMass;
-      return (p * 100).round().clamp(0, 100);
-    }
-
-    final scores = _scoreGrid(homeLambda, awayLambda);
 
     bool accepts(int home, int away) {
       final total = home + away;
@@ -207,40 +207,10 @@ class SmartBetMarketProbabilityService {
 
     return ((acceptedMass / totalMass) * 100).round().clamp(0, 100);
   }
+}
 
-  static List<({int home, int away, double probability})> _scoreGrid(
-    double homeLambda,
-    double awayLambda,
-  ) {
-    const maxGoals = 10;
-    final scores = <({int home, int away, double probability})>[];
-
-    for (var home = 0; home <= maxGoals; home++) {
-      final homeProbability = _poisson(homeLambda, home);
-
-      for (var away = 0; away <= maxGoals; away++) {
-        scores.add((
-          home: home,
-          away: away,
-          probability: homeProbability * _poisson(awayLambda, away),
-        ));
-      }
-    }
-
-    return scores;
-  }
-
-  static double _poisson(double lambda, int goals) {
-    if (lambda <= 0 || goals < 0) {
-      return 0.0;
-    }
-
-    var factorial = 1;
-
-    for (var i = 2; i <= goals; i++) {
-      factorial *= i;
-    }
-
-    return math.pow(lambda, goals).toDouble() * math.exp(-lambda) / factorial;
-  }
+class _FittedMarkets {
+  final List<GoalVdLineScore> scores;
+  final values = <String, int>{};
+  _FittedMarkets(this.scores);
 }

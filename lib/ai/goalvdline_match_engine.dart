@@ -189,6 +189,7 @@ class GoalVdLineMatchEngine {
       predictionConfidence: predictionConfidence,
       simulations: simulations,
       exactScores: topExactScores,
+      scoreDistribution: List.unmodifiable(exactScores),
       warnings: warnings,
     );
   }

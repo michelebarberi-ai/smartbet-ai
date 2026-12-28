@@ -252,9 +252,8 @@ class SmartBetSimulationBridgeService {
           'NO GOAL': result.noGoalProbability / 100.0,
         },
         for (final market in SmartBetMarketProbabilityService.extendedMarkets)
-          market:
-              SmartBetMarketProbabilityService.probabilityFor(result, market) /
-              100.0,
+          if (SmartBetMarketProbabilityService.estimateFor(result, market) case final int p)
+            market: p / 100.0,
       },
     );
   }

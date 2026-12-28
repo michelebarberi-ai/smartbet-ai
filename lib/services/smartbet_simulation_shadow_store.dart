@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// P21C: fotografia prepartita, locale e separata dallo storico ufficiale.
 /// Nessuna quota bookmaker viene conservata o usata nel modello.
 class SmartBetSimulationShadowSnapshot {
+  /// First fixed 50/50 trial recorded before kick-off. Absent for legacy rows.
+  final List<int>? pooledResultV1;
   final String? officialChoice;
   final String? trialChoiceV1;
   final int fixtureId;
@@ -21,6 +23,7 @@ class SmartBetSimulationShadowSnapshot {
   final List<String> unsupportedMarkets;
 
   SmartBetSimulationShadowSnapshot({
+    List<int>? pooledResultV1,
     this.officialChoice,
     this.trialChoiceV1,
     required this.fixtureId,
@@ -34,9 +37,19 @@ class SmartBetSimulationShadowSnapshot {
     required Map<String, double> originalProbabilities,
     required Map<String, double> simulatedProbabilities,
     required List<String> unsupportedMarkets,
-  }) : originalProbabilities = Map.unmodifiable(originalProbabilities),
+  }) : pooledResultV1 = pooledResultV1 == null
+           ? null
+           : List.unmodifiable(pooledResultV1),
+       originalProbabilities = Map.unmodifiable(originalProbabilities),
        simulatedProbabilities = Map.unmodifiable(simulatedProbabilities),
        unsupportedMarkets = List.unmodifiable(unsupportedMarkets) {
+    if (pooledResultV1 != null &&
+        (engine != 'SMARTBET' ||
+            pooledResultV1.length != 3 ||
+            pooledResultV1.any((p) => p < 0 || p > 100) ||
+            pooledResultV1.reduce((a, b) => a + b) != 100)) {
+      throw ArgumentError('Terna 1X2 non valida');
+    }
     if (fixtureId <= 0 ||
         engine.isEmpty ||
         modelVersion.isEmpty ||
@@ -69,6 +82,7 @@ class SmartBetSimulationShadowSnapshot {
 
   Map<String, dynamic> toJson() => {
     'fixtureId': fixtureId,
+    if (pooledResultV1 != null) 'pooledResultV1': pooledResultV1,
     if (trialChoiceV1 != null) 'officialChoice': officialChoice,
     if (trialChoiceV1 != null) 'trialChoiceV1': trialChoiceV1,
     'engine': engine,
@@ -88,6 +102,7 @@ class SmartBetSimulationShadowSnapshot {
       (k, v) => MapEntry(k.toString(), (v as num).toDouble()),
     );
     return SmartBetSimulationShadowSnapshot(
+      pooledResultV1: (json['pooledResultV1'] as List?)?.cast<int>(),
       fixtureId: (json['fixtureId'] as num).toInt(),
       officialChoice: json['officialChoice'] as String?,
       trialChoiceV1: json['trialChoiceV1'] as String?,
@@ -159,7 +174,7 @@ class SmartBetSimulationShadowStore {
       _snapshots.add(snapshot);
       return true;
     });
-    _pending = task.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _pending = task.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return task;
   }
 }

@@ -16,6 +16,13 @@ class GoalVdLineRomeDayWindow {
     return DateTime.utc(rome.year, rome.month, rome.day);
   }
 
+  /// UTC instant of the start of the current Italian calendar month.
+  static DateTime monthStart(DateTime instant) {
+    final day=_romeDate(instant);
+    final first=DateTime.utc(day.year,day.month);
+    return first.subtract(Duration(hours: day.month>=4 && day.month<=10 ? 2 : 1));
+  }
+
   static List<DateTime> dates({
     required DateTime now,
     required int windowDays,

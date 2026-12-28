@@ -117,6 +117,8 @@ void main() {
     expect(snap.engine, 'SMARTBET');
     expect(snap.fixtureId, 2101);
     final reloaded = SmartBetSimulationShadowSnapshot.fromJson(snap.toJson());
+    expect(reloaded.pooledResultV1, hasLength(3));
+    expect(reloaded.pooledResultV1!.reduce((a, b) => a + b), 100);
     expect(reloaded.officialChoice, 'X');
     expect(reloaded.trialChoiceV1, '1');
     final legacy = snap.toJson()..remove('trialChoiceV1')..remove('officialChoice');

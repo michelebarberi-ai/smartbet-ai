@@ -118,6 +118,10 @@ class GoalVdLineMatchEngineResult {
 
   final List<GoalVdLineExactScore> exactScores;
 
+  /// All simulated scores for event settlement. The five display scores
+  /// alone are not a probability distribution.
+  final List<GoalVdLineExactScore> scoreDistribution;
+
   final List<String> warnings;
 
   const GoalVdLineMatchEngineResult({
@@ -134,6 +138,7 @@ class GoalVdLineMatchEngineResult {
     required this.predictionConfidence,
     required this.simulations,
     required this.exactScores,
+    this.scoreDistribution = const [],
     this.warnings = const [],
   });
 

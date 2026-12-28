@@ -23,8 +23,8 @@ class DiegoAiMarketProbability {
 /// I mercati già prodotti direttamente dal motore mantengono
 /// le rispettive probabilità native.
 ///
-/// I mercati estesi vengono derivati dagli expected goals
-/// prodotti da DiegoAI tramite distribuzione di Poisson.
+/// I mercati estesi usano gli stessi punteggi simulati. Per i risultati
+/// precedenti, privi di distribuzione completa, resta la stima di Poisson.
 ///
 /// Nessuna quota bookmaker entra nel calcolo delle probabilità.
 class DiegoAiMarketProbabilityService {
@@ -39,7 +39,19 @@ class DiegoAiMarketProbabilityService {
     final awayLambda = result.expectedAwayGoals;
     final totalLambda = homeLambda + awayLambda;
 
-    final scores = _scoreGrid(homeLambda, awayLambda);
+    // Current Diego runs share one distribution across all result markets.
+    // Previously saved results only expose their five most likely scores.
+    final full = result.scoreDistribution;
+    final scores = full.isEmpty
+        ? _scoreGrid(homeLambda, awayLambda)
+        : [
+            for (final s in full)
+              (
+                home: s.homeGoals,
+                away: s.awayGoals,
+                probability: s.probability,
+              ),
+          ];
 
     double scoreProbability(bool Function(int home, int away) accepts) {
       if (scores.isEmpty) return 0.0;
@@ -60,15 +72,25 @@ class DiegoAiMarketProbabilityService {
       return (acceptedMass / totalMass).clamp(0.0, 1.0).toDouble();
     }
 
-    final firstGoalMass = totalLambda > 0 ? 1.0 - math.exp(-totalLambda) : 0.0;
+    final firstGoalMass = full.isNotEmpty
+        ? scoreProbability((h, a) => h + a > 0)
+        : totalLambda > 0
+        ? 1.0 - math.exp(-totalLambda)
+        : 0.0;
 
-    final homeScoresFirst = totalLambda > 0
+    // A final score has no timeline. Assume uniform order conditional on
+    // the scored goals, so scoring first never exceeds scoring at all.
+    final homeScoresFirst = full.isNotEmpty
+        ? full.fold<double>(
+            0,
+            (v, s) => s.homeGoals == 0
+                ? v
+                : v + s.probability * s.homeGoals / (s.homeGoals + s.awayGoals),
+          )
+        : totalLambda > 0
         ? (homeLambda / totalLambda) * firstGoalMass
         : 0.0;
-
-    final awayScoresFirst = totalLambda > 0
-        ? (awayLambda / totalLambda) * firstGoalMass
-        : 0.0;
+    final awayScoresFirst = (firstGoalMass - homeScoresFirst).clamp(0.0, 1.0);
 
     final markets = <DiegoAiMarketProbability>[
       // ========================================================
@@ -143,13 +165,25 @@ class DiegoAiMarketProbabilityService {
       // ========================================================
       DiegoAiMarketProbability(
         market: 'CASA SEGNA',
-        probability: GoalVdLineTeamGoalProbability.forMarket('CASA SEGNA',
-          home: homeLambda, away: awayLambda) ?? 0,
+        probability: full.isNotEmpty
+            ? scoreProbability((h, a) => h >= 1)
+            : GoalVdLineTeamGoalProbability.forMarket(
+                    'CASA SEGNA',
+                    home: homeLambda,
+                    away: awayLambda,
+                  ) ??
+                  0,
       ),
       DiegoAiMarketProbability(
         market: 'OSPITE SEGNA',
-        probability: GoalVdLineTeamGoalProbability.forMarket('OSPITE SEGNA',
-          home: homeLambda, away: awayLambda) ?? 0,
+        probability: full.isNotEmpty
+            ? scoreProbability((h, a) => a >= 1)
+            : GoalVdLineTeamGoalProbability.forMarket(
+                    'OSPITE SEGNA',
+                    home: homeLambda,
+                    away: awayLambda,
+                  ) ??
+                  0,
       ),
 
       DiegoAiMarketProbability(
@@ -163,23 +197,47 @@ class DiegoAiMarketProbabilityService {
 
       DiegoAiMarketProbability(
         market: 'CASA 2+ GOL',
-        probability: GoalVdLineTeamGoalProbability.forMarket('CASA 2+ GOL',
-          home: homeLambda, away: awayLambda) ?? 0,
+        probability: full.isNotEmpty
+            ? scoreProbability((h, a) => h >= 2)
+            : GoalVdLineTeamGoalProbability.forMarket(
+                    'CASA 2+ GOL',
+                    home: homeLambda,
+                    away: awayLambda,
+                  ) ??
+                  0,
       ),
       DiegoAiMarketProbability(
         market: 'OSPITE 2+ GOL',
-        probability: GoalVdLineTeamGoalProbability.forMarket('OSPITE 2+ GOL',
-          home: homeLambda, away: awayLambda) ?? 0,
+        probability: full.isNotEmpty
+            ? scoreProbability((h, a) => a >= 2)
+            : GoalVdLineTeamGoalProbability.forMarket(
+                    'OSPITE 2+ GOL',
+                    home: homeLambda,
+                    away: awayLambda,
+                  ) ??
+                  0,
       ),
       DiegoAiMarketProbability(
         market: 'CASA 3+ GOL',
-        probability: GoalVdLineTeamGoalProbability.forMarket('CASA 3+ GOL',
-          home: homeLambda, away: awayLambda) ?? 0,
+        probability: full.isNotEmpty
+            ? scoreProbability((h, a) => h >= 3)
+            : GoalVdLineTeamGoalProbability.forMarket(
+                    'CASA 3+ GOL',
+                    home: homeLambda,
+                    away: awayLambda,
+                  ) ??
+                  0,
       ),
       DiegoAiMarketProbability(
         market: 'OSPITE 3+ GOL',
-        probability: GoalVdLineTeamGoalProbability.forMarket('OSPITE 3+ GOL',
-          home: homeLambda, away: awayLambda) ?? 0,
+        probability: full.isNotEmpty
+            ? scoreProbability((h, a) => a >= 3)
+            : GoalVdLineTeamGoalProbability.forMarket(
+                    'OSPITE 3+ GOL',
+                    home: homeLambda,
+                    away: awayLambda,
+                  ) ??
+                  0,
       ),
 
       // ========================================================

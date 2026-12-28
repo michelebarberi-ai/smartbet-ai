@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/analysis_result.dart';
 import '../models/match_model.dart';
 import 'diego_ai_service.dart';
+import 'goalvdline_score_distribution.dart';
 import 'smartbet_analysis_history_store.dart';
 import 'smartbet_match_simulation_service.dart';
 import 'smartbet_choice_trial.dart';
@@ -107,15 +108,39 @@ class SmartBetSimulationShadowCaptureService {
     required DateTime matchDate,
     required DateTime capturedAt,
   }) {
-    final original = {for (final d in report.comparedMarkets) d.market: d.existingProbability};
-    final simulated = {for (final d in report.comparedMarkets) d.market: d.simulatedProbability};
+    final original = {
+      for (final d in report.comparedMarkets) d.market: d.existingProbability,
+    };
+    final simulated = {
+      for (final d in report.comparedMarkets) d.market: d.simulatedProbability,
+    };
     final market = normalizeAnalysisMarket(official);
     final trial = SmartBetChoiceTrial.choose(
-      official: market, original: original, simulated: simulated,
-      fixtureId: fixtureId, engine: engine, history: history,
-      cutoff: capturedAt, historyObservedNow: historyObservedNow,
+      official: market,
+      original: original,
+      simulated: simulated,
+      fixtureId: fixtureId,
+      engine: engine,
+      history: history,
+      cutoff: capturedAt,
+      historyObservedNow: historyObservedNow,
     );
+    final input = report.simulation.input;
+    final strength = [
+      for (final k in const ['1', 'X', '2'])
+        if (original[k] != null) (original[k]! * 100).round(),
+    ];
     return SmartBetSimulationShadowSnapshot(
+      pooledResultV1:
+          engine == SmartBetAnalysisEngine.smartBet &&
+              strength.length == 3 &&
+              strength.reduce((a, b) => a + b) == 100
+          ? GoalVdLineScoreDistribution.pooledResult(
+              strength: strength,
+              home: input.expectedHomeGoals,
+              away: input.expectedAwayGoals,
+            )
+          : null,
       officialChoice: trial == null ? null : market,
       trialChoiceV1: trial,
       fixtureId: fixtureId,

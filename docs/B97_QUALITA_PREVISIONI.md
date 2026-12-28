@@ -34,3 +34,44 @@ flutter test --no-pub --dart-define=DATA=/percorso/diagnostica.json \
 ```
 
 La prova confronta le probabilità sulle stesse scelte storiche e tiene separati i due motori con quote disponibili. Il risultato non misura l'efficacia delle nuove alternative, che richiede dati prospettici. Non stima la redditività.
+
+## Verifica 1X2 dei quattro motori
+
+In **Qualità e apprendimento → Confronta mercati, quote e periodi → Verifica 1X2 dei quattro motori** si può confrontare la previsione originale con una correzione sperimentale. Il calcolo parte solo all'apertura. Rimane locale, non usa quote e non attiva alcuna modifica alle schedine.
+
+La verifica riguarda l'esito finale di ogni partita. È indipendente dal filtro per quote e mercato della scheda superiore. Il periodo inizia il primo giorno del mese in Italia. A ogni motore viene assegnata una sola terna prepartita completa per gara. Per SmartBet e Diego la fonte è la prima fotografia delle probabilità originali. Per Simulatore e Meta occorrono i tre segni registrati nello stesso istante. Una partita con punteggi o orari discordanti viene esclusa.
+
+Il campione di verifica predefinito contiene solo le partite disponibili per tutti e quattro i motori. Disattivando il filtro si controlla se il risultato regge su tutte le partite del singolo motore. Le partite in comune possono essere state analizzate in orari diversi. I campioni di apprendimento sono specifici per motore.
+
+| Dato | Interpretazione |
+| --- | --- |
+| Segni corretti | Il segno con la probabilità più alta coincide con il risultato. A parità si usa l'ordine 1, X, 2. |
+| Errori corretti e nuovi errori | Due conteggi sulle stesse partite. La differenza è la variazione dei segni corretti. |
+| Pareggi attesi | Somma delle probabilità di X. Una X al 30% contribuisce per 0,30 anche se il primo segno è 1. |
+| X come primo segno | Numero di gare in cui la X ha la probabilità più alta secondo la regola di parità. |
+| Brier 1X2 | Media per partita della somma degli errori quadratici sui tre segni. Varia da 0 a 2. Il Brier dei singoli mercati nella scheda superiore ha un'altra scala. |
+
+### Due esperimenti distinti
+
+1. **Correzione storica per motore**. La versione `B97_RESULT_RIDGE_V1` usa solo esiti già osservati prima della mezzanotte italiana di inizio mese. Servono almeno 100 gare. Una regressione regolarizzata sui tre segni stima un peso comune per le probabilità di partenza e, per SmartBet, un secondo peso per le probabilità ricavate dai gol attesi. Il centro usa 50 osservazioni equivalenti alla media originale. La penalizzazione è 5, con riferimento ai pesi 1 e 0. I pesi sono non negativi, con somma al massimo 1. Prima della normalizzazione finale la soglia per ogni componente è 0,005. I risultati vengono ricalcolati sullo storico disponibile, senza scrivere nuove previsioni ufficiali.
+2. **Prova prospettica di SmartBet**. La media a pesi uguali fra la terna originale e quella dei gol attesi viene arrotondata con il metodo dei maggiori resti. La prima fotografia prepartita conserva `pooledResultV1`. I record precedenti rimangono invariati. Entrano nel conteggio prospettico solo le previsioni effettivamente registrate con questa variante. La prova storica eseguita da riga di comando resta separata.
+
+Per segnalare un risultato da confermare occorrono almeno 100 partite di verifica in 14 date italiane distinte, miglioramento Brier medio di almeno 0,002 e almeno 0,001 in ciascuna metà ordinata per data di registrazione. Anche i segni corretti e la perdita logaritmica devono essere almeno altrettanto buoni. Queste soglie descrivono il campione selezionato. Nessuna soglia abilita in automatico un nuovo modello.
+
+### Coerenza dei mercati sul ramo di sviluppo
+
+SmartBet usa una distribuzione congiunta dei punteggi. Parte dai gol attesi e la adatta alle probabilità disponibili di 1X2, entrambe segnano, Over 1,5 e Over 2,5. Le combinazioni e le unioni usano gli stessi punteggi. Se l'adattamento fallisce, il confronto e l'archivio sperimentale escludono la stima. Diego conserva la distribuzione completa della simulazione e mostra ancora i cinque risultati più frequenti. Il primo gol è stimato ipotizzando un ordine casuale dei gol dato il punteggio. Meta applica gli stessi pesi alle opzioni dello stesso gruppo completo e ricava le doppie chance dai tre segni. Il Simulatore resta dipendente dal motore che fornisce i gol attesi.
+
+La coerenza matematica può migliorare anche se una previsione perde precisione. Prima di distribuire queste modifiche occorre verificare separatamente gli errori per tipo di mercato e le scelte con quota.
+
+### Riprodurre il confronto
+
+```sh
+flutter test --no-pub --dart-define=DATA=/percorso/diagnostica.json \
+  --dart-define=CUTOFF=2026-11-30T23:00:00Z \
+  test/audit/goalvdline_math_replay.dart
+```
+
+La prova stampa soltanto aggregati. `common=true` restringe la verifica 1X2 alle gare comuni. `pooled=false` conserva la terna ufficiale e valuta la coerenza dei mercati derivati. `pooled=true` ricostruisce anche la variante a pesi uguali per analisi retrospettiva. I conteggi per mercato comprendono più righe correlate per gara e non sono partite indipendenti.
+
+Le righe `Draw` valutano la X sulle partite comuni. Confrontano la probabilità media assegnata al pareggio nelle gare finite in parità e nelle altre. L'AUC misura quanto spesso una gara finita in pareggio riceve una stima più alta di una gara con un vincitore. A parità di previsione il confronto vale mezzo punto. Un valore di 0,50 indica che l'ordinamento non distingue i due gruppi. Il Brier binario della X viene confrontato con una previsione costante pari alla frequenza dei pareggi nel campione di apprendimento di ciascun motore.
