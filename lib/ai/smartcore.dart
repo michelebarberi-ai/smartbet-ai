@@ -31,9 +31,20 @@ class SmartCore {
     // Ora partono contemporaneamente per ridurre i tempi di attesa.
     // ----------------------------------------------------------
 
+    final kickoff = DateTime.tryParse(match.date);
     final forms = await Future.wait([
-      _formService.getTeamForm(teamId: match.homeTeamId, last: 10),
-      _formService.getTeamForm(teamId: match.awayTeamId, last: 10),
+      _formService.getTeamForm(
+        teamId: match.homeTeamId,
+        last: 10,
+        fixtureId: match.fixtureId,
+        before: kickoff,
+      ),
+      _formService.getTeamForm(
+        teamId: match.awayTeamId,
+        last: 10,
+        fixtureId: match.fixtureId,
+        before: kickoff,
+      ),
     ]);
 
     final homeForm = forms[0];

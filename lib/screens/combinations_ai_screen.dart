@@ -1383,6 +1383,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       limit: math.min(maxPreliminary, fixtures.length),
     );
     final preliminary = <SmartBetAutomaticFixtureEstimate>[];
+    final preliminaryDraws = <int, SmartBetXPremiumAssessment>{};
     final byId = <int, MatchModel>{};
     final desiredDeep = math.min(30, math.max(12, _topCount * 2));
     for (
@@ -1416,10 +1417,14 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
                 : null;
             double? probability;
             if (drawOnly) {
-              final estimate = base.drawProbability;
-              if (estimate > 0 && estimate <= 100) {
-                probability = estimate / 100.0;
-              }
+              // Screen with the same simulated draw and priority rule as
+              // the final list. Local 1X2 buckets used to break ties by ID.
+              final estimate = _xPremiumService.assess(
+                fixtureId: match.fixtureId,
+                analysis: base,
+              );
+              probability = estimate.simulatedDraw;
+              preliminaryDraws[match.fixtureId] = estimate;
             } else {
               final ranked = _multiMarketRanker.rank(
                 selectedMatches: [
@@ -1465,11 +1470,16 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
       _autoDeepCount = 0;
       return const <MatchModel>[];
     }
-    final shortlist = selector.shortlist(
-      candidates: preliminary,
-      requestedCount: _topCount,
-      maxDeepAnalyses: maxDeep,
-    );
+    final shortlist = drawOnly
+        ? _xPremiumService.shortlist(
+            preliminary.map((entry) => preliminaryDraws[entry.fixtureId]!),
+            limit: desiredDeep,
+          )
+        : selector.shortlist(
+            candidates: preliminary,
+            requestedCount: _topCount,
+            maxDeepAnalyses: maxDeep,
+          );
     _autoDeepCount = shortlist.length;
     return [for (final id in shortlist) byId[id]!];
   }
@@ -1847,8 +1857,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Probabilita statistiche, non garanzie; '
-          'il livello prioritario richiede X stimata >=30% e qualita dati >=60%.',
+          'La priorità richiede una X simulata di almeno il 30% e qualità dei dati di almeno il 60%.',
           style: TextStyle(color: Colors.white54, fontSize: 11),
         ),
         const SizedBox(height: 14),
@@ -1860,11 +1869,13 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
           ),
         ),
         if (preferred.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
             child: Text(
-              'Nessuna X supera entrambe le soglie.',
-              style: TextStyle(color: Colors.white54),
+              _xPremiumService.noPriorityReason(
+                _xPremiumResults.map((item) => item.assessment),
+              ),
+              style: const TextStyle(color: Colors.white70),
             ),
           ),
         GoalVdLineCompetitionGroups<_XPremiumDisplayItem>(

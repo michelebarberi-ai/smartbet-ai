@@ -11,6 +11,7 @@ typedef _Input = ({
   List<SmartBetSimulationShadowSnapshot> snapshots,
   DateTime asOf,
   bool common,
+  bool split,
 });
 
 List<GoalVdLineResultReport> _evaluate(_Input input) =>
@@ -20,6 +21,7 @@ List<GoalVdLineResultReport> _evaluate(_Input input) =>
       cutoff: GoalVdLineRomeDayWindow.monthStart(input.asOf),
       asOf: input.asOf,
       commonFixtures: input.common,
+      splitResult: input.split,
     );
 
 /// Deferred until expanded, with no network calls or automatic promotion.
@@ -48,11 +50,13 @@ class _ResultPanelState extends State<GoalVdLineResultLearningPanel> {
   );
   static const _names = ['SmartBet', 'Diego', 'Simulatore', 'Meta'];
   bool _common = true;
+  bool _split = true;
   Future<List<GoalVdLineResultReport>>? _report;
   static Future<List<GoalVdLineResultReport>> _load(
     List<SmartBetAnalysisRecord> history,
     DateTime asOf,
     bool common,
+    bool split,
   ) async {
     final store = SmartBetSimulationShadowStore.instance;
     await store.initialize();
@@ -61,22 +65,28 @@ class _ResultPanelState extends State<GoalVdLineResultLearningPanel> {
       snapshots: store.snapshots,
       asOf: asOf,
       common: common,
+      split: split,
     );
     if (history.isEmpty) return _evaluate(input);
     return compute(_evaluate, input);
   }
 
-  void _refresh(bool open, bool common) {
+  void _refresh(bool open, bool common, {bool? split}) {
     setState(() {
       _common = common;
-      _report = open ? _load(widget.history, widget.asOf, common) : null;
+      _split = split ?? _split;
+      _report = open
+          ? _load(widget.history, widget.asOf, common, _split)
+          : null;
     });
   }
 
-  String _format(double p) => p.toStringAsFixed(4).replaceAll('.', ',');
+  String _format(double p) =>
+      !p.isFinite ? '—' : p.toStringAsFixed(4).replaceAll('.', ',');
   Widget _row(GoalVdLineResultReport report) {
     final a = report.original, b = report.candidate;
     final n = report.recordedTrial.count;
+    final count = report.formTrial.count;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -88,6 +98,11 @@ class _ResultPanelState extends State<GoalVdLineResultLearningPanel> {
         ),
         if (report.training < GoalVdLineResultLearning.minTraining)
           const Text('Servono almeno 100 partite precedenti.', style: _label)
+        else if (a.count == 0 && report.available > 0)
+          const Text(
+            'Dati insufficienti per stimare tutti e tre gli esiti.',
+            style: _label,
+          )
         else if (a.count == 0)
           const Text('In attesa di nuove partite concluse.', style: _label)
         else ...[
@@ -105,7 +120,9 @@ class _ResultPanelState extends State<GoalVdLineResultLearningPanel> {
             style: _label,
           ),
           Text(
-            'Errore Brier     ${_format(a.brier)} → ${_format(b.brier)}',
+            'Errore 1X2     ${_format(a.brier)} → ${_format(b.brier)}\n'
+            'Errore sulla X     ${_format(a.drawBrier)} → ${_format(b.drawBrier)}\n'
+            'X a frequenza costante     ${_format(report.constantDrawBrier)}',
             style: _label,
           ),
           Text(
@@ -117,7 +134,18 @@ class _ResultPanelState extends State<GoalVdLineResultLearningPanel> {
         ],
         if (report.engine == SmartBetAnalysisEngine.smartBet) ...[
           const SizedBox(height: 8),
-          const Text('Prova separata con i gol attesi', style: _title),
+          const Text('Prove prepartita di SmartBet', style: _title),
+          Text(
+            count == 0
+                ? 'Forza delle squadre · In attesa delle prime partite con dati di forma completi.'
+                : 'Forza delle squadre · $count partite\n'
+                      'Segni corretti     ${report.formOriginal.hits} → ${report.formTrial.hits}\n'
+                      'Errore 1X2     ${_format(report.formOriginal.brier)} → ${_format(report.formTrial.brier)}\n'
+                      'Errore sulla X     ${_format(report.formOriginal.drawBrier)} → ${_format(report.formTrial.drawBrier)}',
+            style: _label,
+          ),
+          const SizedBox(height: 6),
+          const Text('Media con i gol attesi', style: _label),
           Text(
             n == 0
                 ? 'In attesa di esiti per le nuove previsioni salvate prima della partita.'
@@ -146,13 +174,33 @@ class _ResultPanelState extends State<GoalVdLineResultLearningPanel> {
         if (_report != null) ...[
           Text(
             'Dal 1/${day.month}/${day.year} · Prova sullo storico con i risultati appresi fino al mese precedente. '
-            'Confronto fra stima originale e stima corretta. Un errore più basso è migliore.',
+            'Originale → prova. Un errore Brier più basso è migliore. Per la X il riferimento è la frequenza dei pareggi nei dati precedenti.',
             style: _label,
           ),
           const SizedBox(height: 6),
           const Text(
             'Le prove usano i tre segni di ogni gara, indipendentemente dalle quote. Le schedine restano invariate.',
             style: _label,
+          ),
+          DropdownButton<bool>(
+            key: const Key('sign-trial'),
+            isExpanded: true,
+            value: _split,
+            style: _title,
+            dropdownColor: const Color(0xFF1F2937),
+            items: const [
+              DropdownMenuItem(
+                value: true,
+                child: Text('Pareggio e vincente separati'),
+              ),
+              DropdownMenuItem(
+                value: false,
+                child: Text('Correzione 1X2 congiunta'),
+              ),
+            ],
+            onChanged: (v) {
+              if (v != null) _refresh(true, _common, split: v);
+            },
           ),
           SwitchListTile(
             dense: true,

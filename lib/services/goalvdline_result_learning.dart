@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../ai/goalvdline_split_result.dart';
 import 'goalvdline_prediction_quality.dart';
 import 'goalvdline_rome_day_window.dart';
 import 'goalvdline_score_distribution.dart';
@@ -23,6 +24,7 @@ class GoalVdLineResultSample {
   final List<double> original;
   final List<double>? prior;
   final SmartBetSimulationShadowSnapshot? snapshot;
+  final GoalVdLineSignInputs? splitInputs;
 
   const GoalVdLineResultSample._(
     this.id,
@@ -32,6 +34,7 @@ class GoalVdLineResultSample {
     this.original,
     this.prior,
     this.snapshot,
+    this.splitInputs,
   );
   int get outcome => score.home > score.away
       ? 0
@@ -84,7 +87,9 @@ class GoalVdLineResultLearning {
       }
       if ((r.engine != SmartBetAnalysisEngine.simulator &&
               r.engine != SmartBetAnalysisEngine.metaAi) ||
-          !labels.contains(r.market) ||
+          !(labels.contains(r.market) ||
+              r.market == 'OVER 2.5' ||
+              r.market == 'GOAL') ||
           r.probability == null) {
         continue;
       }
@@ -131,6 +136,12 @@ class GoalVdLineResultLearning {
         p,
         prior,
         s,
+        GoalVdLineSignInputs.from(
+          signs: p,
+          over25: markets['OVER 2.5'],
+          bothScore: markets['GOAL'],
+          goalPrior: prior,
+        ),
       );
     }
 
@@ -165,20 +176,25 @@ class GoalVdLineResultLearning {
     required List<SmartBetSimulationShadowSnapshot> snapshots,
     required DateTime cutoff,
     bool commonFixtures = false,
+    bool splitResult = false,
     required DateTime asOf,
   }) {
     if (cutoff.isAfter(asOf)) throw ArgumentError('cutoff');
-    final train = collect(
+    final fullTraining = collect(
       history: history,
       snapshots: snapshots,
       asOf: cutoff.subtract(const Duration(microseconds: 1)),
     );
-    final used = train.map((r) => r.id).toSet();
-    final later = collect(
-      history: history,
-      snapshots: snapshots,
-      asOf: asOf,
-    ).where((r) => !r.captured.isBefore(cutoff) && !used.contains(r.id));
+    final used = fullTraining.map((r) => r.id).toSet();
+    bool usable(GoalVdLineResultSample r) =>
+        !splitResult || r.splitInputs != null;
+    final train = fullTraining.where(usable);
+    final later = collect(history: history, snapshots: snapshots, asOf: asOf)
+        .where(
+          (r) =>
+              !r.captured.isBefore(cutoff) && !used.contains(r.id) && usable(r),
+        )
+        .toList();
     final engines = <int, Set<SmartBetAnalysisEngine>>{};
     if (commonFixtures) {
       for (final row in later) {
@@ -189,6 +205,7 @@ class GoalVdLineResultLearning {
       for (final e in SmartBetAnalysisEngine.values)
         GoalVdLineResultReport._(
           e,
+          splitResult,
           train.where((r) => r.engine == e).toList(),
           later
               .where(
@@ -207,6 +224,12 @@ class GoalVdLineResultLearning {
 class GoalVdLineResultReport {
   final SmartBetAnalysisEngine engine;
   final int training, available;
+  final bool splitResult;
+  final formOriginal = GoalVdLineResultMetrics();
+  final formTrial = GoalVdLineResultMetrics();
+  double _referenceError = 0;
+  double get constantDrawBrier =>
+      candidate.count == 0 ? double.nan : _referenceError / candidate.count;
   final original = GoalVdLineResultMetrics();
   final candidate = GoalVdLineResultMetrics();
   final recordedOriginal = GoalVdLineResultMetrics();
@@ -223,6 +246,10 @@ class GoalVdLineResultReport {
   double? get secondGain =>
       candidate.count < 2 ? null : _halves.last / ((candidate.count + 1) ~/ 2);
   bool get consistent =>
+      (!splitResult ||
+          (candidate.drawBrier < original.drawBrier &&
+              candidate.drawBrier < constantDrawBrier &&
+              candidate.drawAuc > 0.5)) &&
       candidate.count >= 100 &&
       days >= 14 &&
       original.brier - candidate.brier >= .002 &&
@@ -233,19 +260,32 @@ class GoalVdLineResultReport {
 
   GoalVdLineResultReport._(
     this.engine,
+    this.splitResult,
     List<GoalVdLineResultSample> train,
     List<GoalVdLineResultSample> test,
   ) : training = train.length,
       available = test.length {
     // Score only trials already stored at capture time. No backfill.
     for (final r in test) {
+      final form = r.snapshot?.continuousStrengthV1;
+      if (form != null) {
+        formOriginal._add(r.original, r.outcome);
+        formTrial._add(form.signs, r.outcome);
+      }
       final frozen = r.snapshot?.pooledResultV1;
       if (frozen == null) continue;
       recordedOriginal._add(r.original, r.outcome);
       recordedTrial._add([for (final v in frozen) v / 100], r.outcome);
     }
     if (training < GoalVdLineResultLearning.minTraining) return;
-    final model = _ResultModel(train);
+    final rate = train.where((r) => r.outcome == 1).length / train.length;
+    final model = splitResult ? null : _ResultModel(train);
+    final split = splitResult
+        ? GoalVdLineSplitResult.fit([
+            for (final r in train) (inputs: r.splitInputs!, outcome: r.outcome),
+          ])
+        : null;
+    if (splitResult && split == null) return;
     for (final (i, row) in test.indexed) {
       _days.add(
         GoalVdLineRomeDayWindow.dates(
@@ -253,7 +293,10 @@ class GoalVdLineResultReport {
           windowDays: 1,
         ).single,
       );
-      final predicted = model.predict(row);
+      final predicted =
+          model?.predict(row) ?? split!.predict(row.splitInputs!)!;
+      final difference = rate - (row.outcome == 1 ? 1.0 : 0.0);
+      _referenceError += difference * difference;
       final wasCorrect =
           GoalVdLineResultMetrics.leadingSign(row.original) == row.outcome;
       final nowCorrect =
@@ -273,6 +316,31 @@ class GoalVdLineResultMetrics {
   int _count = 0, _hits = 0;
   int get count => _count;
   int get hits => _hits;
+  double _drawError = 0;
+  double get drawBrier => count == 0 ? double.nan : _drawError / count;
+  final _drawScores = <(double, bool)>[];
+  double get drawAuc {
+    final sorted = List.of(_drawScores)..sort((a, b) => a.$1.compareTo(b.$1));
+    var negatives = 0;
+    var wins = 0.0;
+    for (var i = 0; i < sorted.length;) {
+      var j = i, positive = 0, negative = 0;
+      while (j < sorted.length && sorted[j].$1 == sorted[i].$1) {
+        if (sorted[j].$2) {
+          positive++;
+        } else {
+          negative++;
+        }
+        j++;
+      }
+      wins += positive * (negatives + negative / 2);
+      negatives += negative;
+      i = j;
+    }
+    final pairs = negatives * (sorted.length - negatives);
+    return pairs == 0 ? double.nan : wins / pairs;
+  }
+
   double _expectedDraws = 0;
   double get expectedDraws => _expectedDraws;
   int _drawChoices = 0;
@@ -287,6 +355,9 @@ class GoalVdLineResultMetrics {
       final d = p[i] - (outcome == i ? 1 : 0);
       sum += d * d;
     }
+    final diff = p[1] - (outcome == 1 ? 1 : 0);
+    _drawError += diff * diff;
+    _drawScores.add((p[1], outcome == 1));
     _expectedDraws += p[1];
     _error += sum;
     _loss -= math.log(math.max(1e-12, p[outcome]));

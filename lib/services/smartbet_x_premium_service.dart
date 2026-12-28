@@ -143,6 +143,36 @@ class SmartBetXPremiumService {
     );
   }
 
+  /// Reuse the final order and keep the existing advanced-analysis budget.
+  List<int> shortlist(
+    Iterable<SmartBetXPremiumAssessment> candidates, {
+    required int limit,
+  }) {
+    if (limit < 1 || limit > 30) throw ArgumentError.value(limit, 'limit');
+    return List.unmodifiable(
+      rank(
+        candidates,
+      ).where((a) => a.hasSimulation).take(limit).map((a) => a.fixtureId),
+    );
+  }
+
+  /// Report missing quality separately from measured low quality. Only
+  /// count fixtures that could reach the X threshold on probability alone.
+  String noPriorityReason(Iterable<SmartBetXPremiumAssessment> assessments) {
+    final eligible = assessments
+        .where((a) => (a.simulatedDraw ?? 0) >= minimumDrawProbability)
+        .toList();
+    if (eligible.isEmpty) return 'Nessuna X simulata raggiunge il 30%.';
+    if (eligible.any((a) => a.priority)) return '';
+    final missing = eligible.where((a) => a.dataQuality == null).length;
+    final low = eligible.length - missing;
+    return [
+      'X al 30% o più nelle gare mostrate  ${eligible.length}',
+      if (missing > 0) 'Qualità non misurata  $missing',
+      if (low > 0) 'Qualità sotto il 60%  $low',
+    ].join(' · ');
+  }
+
   /// Non elimina nessuna fixture. Le non simulabili restano in coda.
   List<SmartBetXPremiumAssessment> rank(
     Iterable<SmartBetXPremiumAssessment> assessments,

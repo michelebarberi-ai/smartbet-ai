@@ -3,11 +3,14 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ai/goalvdline_continuous_strength.dart';
+
 /// P21C: fotografia prepartita, locale e separata dallo storico ufficiale.
 /// Nessuna quota bookmaker viene conservata o usata nel modello.
 class SmartBetSimulationShadowSnapshot {
   /// First fixed 50/50 trial recorded before kick-off. Absent for legacy rows.
   final List<int>? pooledResultV1;
+  final GoalVdLineContinuousStrength? continuousStrengthV1;
   final String? officialChoice;
   final String? trialChoiceV1;
   final int fixtureId;
@@ -24,6 +27,7 @@ class SmartBetSimulationShadowSnapshot {
 
   SmartBetSimulationShadowSnapshot({
     List<int>? pooledResultV1,
+    this.continuousStrengthV1,
     this.officialChoice,
     this.trialChoiceV1,
     required this.fixtureId,
@@ -49,6 +53,9 @@ class SmartBetSimulationShadowSnapshot {
             pooledResultV1.any((p) => p < 0 || p > 100) ||
             pooledResultV1.reduce((a, b) => a + b) != 100)) {
       throw ArgumentError('Terna 1X2 non valida');
+    }
+    if (continuousStrengthV1 != null && engine != 'SMARTBET') {
+      throw ArgumentError('Motore non compatibile');
     }
     if (fixtureId <= 0 ||
         engine.isEmpty ||
@@ -83,6 +90,8 @@ class SmartBetSimulationShadowSnapshot {
   Map<String, dynamic> toJson() => {
     'fixtureId': fixtureId,
     if (pooledResultV1 != null) 'pooledResultV1': pooledResultV1,
+    if (continuousStrengthV1 != null)
+      'continuousStrengthV1': continuousStrengthV1!.toJson(),
     if (trialChoiceV1 != null) 'officialChoice': officialChoice,
     if (trialChoiceV1 != null) 'trialChoiceV1': trialChoiceV1,
     'engine': engine,
@@ -102,6 +111,11 @@ class SmartBetSimulationShadowSnapshot {
       (k, v) => MapEntry(k.toString(), (v as num).toDouble()),
     );
     return SmartBetSimulationShadowSnapshot(
+      continuousStrengthV1: json['continuousStrengthV1'] == null
+          ? null
+          : GoalVdLineContinuousStrength.fromJson(
+              json['continuousStrengthV1'] as Map<String, dynamic>,
+            ),
       pooledResultV1: (json['pooledResultV1'] as List?)?.cast<int>(),
       fixtureId: (json['fixtureId'] as num).toInt(),
       officialChoice: json['officialChoice'] as String?,

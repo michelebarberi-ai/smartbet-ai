@@ -38,6 +38,17 @@ void main() {
       await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       expect(find.textContaining('Con campioni diversi'), findsOneWidget);
+      expect(find.text('Pareggio e vincente separati'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sign-trial')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Correzione 1X2 congiunta').last);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<DropdownButton<bool>>(find.byKey(const Key('sign-trial')))
+            .value,
+        isFalse,
+      );
       expect(tester.takeException(), isNull);
     },
   );

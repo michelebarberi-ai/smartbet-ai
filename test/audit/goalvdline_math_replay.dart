@@ -9,6 +9,7 @@ import 'package:smartbet_ai_new/services/smartbet_analysis_history_store.dart';
 import 'package:smartbet_ai_new/services/smartbet_analysis_market_settlement.dart';
 import 'package:smartbet_ai_new/services/smartbet_market_probability_service.dart';
 import 'package:smartbet_ai_new/services/smartbet_simulation_shadow_store.dart';
+import 'package:smartbet_ai_new/services/smartbet_x_premium_service.dart';
 
 void main() {
   test('Time-separated replay of joint probabilities and 1X2', () {
@@ -31,24 +32,28 @@ void main() {
       snapshots: snapshots,
       asOf: end,
     );
-    for (final common in [false, true]) {
-      final groups = GoalVdLineResultLearning.evaluate(
-        commonFixtures: common,
-        history: history,
-        snapshots: snapshots,
-        cutoff: cutoff,
-        asOf: end,
-      );
-      if (common) expect(groups.map((g) => g.available).toSet().length, 1);
-      stdout.writeln('common=$common');
-      for (final g in groups) {
-        final a = g.original, b = g.candidate;
-        stdout.writeln(
-          '${g.engine.name}: train=${g.training} eligible=${g.available} n=${a.count} days=${g.days} '
-          'hits=${a.hits}/${b.hits} Brier=${a.brier}/${b.brier} logLoss=${a.logLoss}/${b.logLoss} '
-          'fixed=${g.fixed} introduced=${g.introduced} actualDraws=${g.draws} drawPicks=${a.drawChoices}/${b.drawChoices} '
-          'expectedX=${a.expectedDraws}/${b.expectedDraws} halves=${g.firstGain}/${g.secondGain} stable=${g.consistent}',
+    for (final split in [false, true]) {
+      for (final common in [false, true]) {
+        final groups = GoalVdLineResultLearning.evaluate(
+          commonFixtures: common,
+          splitResult: split,
+          history: history,
+          snapshots: snapshots,
+          cutoff: cutoff,
+          asOf: end,
         );
+        if (common) expect(groups.map((g) => g.available).toSet().length, 1);
+        stdout.writeln('split=$split common=$common');
+        for (final g in groups) {
+          final a = g.original, b = g.candidate;
+          stdout.writeln(
+            '${g.engine.name}: train=${g.training} eligible=${g.available} n=${a.count} days=${g.days} '
+            'hits=${a.hits}/${b.hits} Brier=${a.brier}/${b.brier} logLoss=${a.logLoss}/${b.logLoss} '
+            'fixed=${g.fixed} introduced=${g.introduced} actualDraws=${g.draws} drawPicks=${a.drawChoices}/${b.drawChoices} '
+            'drawBrier=${a.drawBrier}/${b.drawBrier} constant=${g.constantDrawBrier} auc=${a.drawAuc}/${b.drawAuc} '
+            'expectedX=${a.expectedDraws}/${b.expectedDraws} halves=${g.firstGain}/${g.secondGain} stable=${g.consistent}',
+          );
+        }
       }
     }
     // Draw discrimination on the same fixtures, independent of top-sign
@@ -114,6 +119,9 @@ void main() {
         'brier=${error / testRows.length} constant=${baseline / testRows.length}',
       );
     }
+    // Apply the current X Premium rules to the recorded inputs, without
+    // assuming the user actually opened this screen for those fixtures.
+    final xPremium = <SmartBetXPremiumAssessment>[];
     for (final pooled in [false, true]) {
       stdout.writeln('pooled=$pooled');
       final full = _Comparison(), later = _Comparison();
@@ -145,6 +153,7 @@ void main() {
               );
         final a = AnalysisResult(
           smartScore: 1,
+          dataConfidence: (100 * s.dataQuality).round(),
           homeProbability: signs[0],
           drawProbability: signs[1],
           awayProbability: signs[2],
@@ -161,6 +170,18 @@ void main() {
           risk: '',
           explanation: '',
         );
+        if (!pooled &&
+            !r.captured.isBefore(cutoff) &&
+            !used.contains(r.id) &&
+            s.expectedHomeGoals <= 6 &&
+            s.expectedAwayGoals <= 6) {
+          xPremium.add(
+            const SmartBetXPremiumService().assess(
+              fixtureId: r.id,
+              analysis: a,
+            ),
+          );
+        }
         full.add(a, p, r);
         if (!r.captured.isBefore(cutoff)) later.add(a, p, r);
       }
@@ -181,6 +202,16 @@ void main() {
         expect(c.games, greaterThan(c.missing));
       }
     }
+    final above = xPremium.where(
+      (r) =>
+          (r.simulatedDraw ?? 0) >=
+          SmartBetXPremiumService.minimumDrawProbability,
+    );
+    stdout.writeln(
+      'X Premium screening n=${xPremium.length} '
+      'unmeasured=${xPremium.where((r) => r.dataQuality == null).length} '
+      'above=${above.length} priority=${above.where((r) => r.priority).length}',
+    );
   }, timeout: const Timeout(Duration(minutes: 2)));
 }
 

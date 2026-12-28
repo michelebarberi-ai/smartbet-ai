@@ -58,6 +58,7 @@ SmartBetSimulationShadowSnapshot _snapshot(
   DateTime kickoff, {
   String engine = 'SMARTBET',
   List<int>? trial,
+  bool complete = false,
   DateTime? seen,
 }) => SmartBetSimulationShadowSnapshot(
   fixtureId: id,
@@ -68,13 +69,82 @@ SmartBetSimulationShadowSnapshot _snapshot(
   dataQuality: 1,
   expectedHomeGoals: 1.6,
   expectedAwayGoals: 1.1,
-  originalProbabilities: const {'1': .4, 'X': .3, '2': .3},
+  originalProbabilities: {
+    '1': .4,
+    'X': .3,
+    '2': .3,
+    if (complete) ...{'OVER 2.5': .45, 'GOAL': .52},
+  },
   simulatedProbabilities: const {},
   unsupportedMarkets: const [],
   pooledResultV1: trial,
 );
 
 void main() {
+  test(
+    'Split learning ignores later results, late signals, prices and incomplete observations',
+    () {
+      final old = cutoff.subtract(const Duration(days: 2)),
+          fresh = cutoff.add(const Duration(days: 2));
+      GoalVdLineResultReport evaluate(int futureScore, double price) {
+        final history = [
+          for (var i = 1; i <= 120; i++)
+            _row(i, old, price: price, home: i % 3),
+          _row(121, old, known: cutoff),
+          _row(122, fresh, home: futureScore),
+          _row(123, fresh, home: 1),
+          _row(124, fresh, home: 0),
+          _row(125, fresh),
+        ];
+        final snapshots = [
+          for (var i = 1; i <= 121; i++) _snapshot(i, old, complete: true),
+          for (var i = 122; i <= 124; i++) _snapshot(i, fresh, complete: true),
+          _snapshot(125, fresh),
+        ];
+        return GoalVdLineResultLearning.evaluate(
+          history: history,
+          snapshots: snapshots,
+          cutoff: cutoff,
+          asOf: end,
+          splitResult: true,
+        ).first;
+      }
+
+      final r = evaluate(2, 1.08);
+      expect(r.training, 120);
+      expect(r.available, 3);
+      expect(r.candidate.count, 3);
+      expect(r.formTrial.count, 0);
+      expect(r.original.drawAuc, .5);
+      expect(r.constantDrawBrier, closeTo(2 / 9, 1e-10));
+      expect(
+        r.candidate.expectedDraws,
+        evaluate(1, 2.4).candidate.expectedDraws,
+      );
+      expect(r.candidate.brier, evaluate(2, 6.8).candidate.brier);
+      expect(r.candidate.hits - r.original.hits, r.fixed - r.introduced);
+    },
+  );
+  test('The two ancillary markets must share the original prediction time', () {
+    final d = cutoff.add(const Duration(days: 2));
+    final rows = [
+      for (final k in ['1', 'X', '2', 'OVER 2.5', 'GOAL'])
+        _row(
+          1,
+          d,
+          engine: _Engine.metaAi,
+          key: k,
+          seen: k == 'GOAL' ? cutoff : null,
+        ),
+    ];
+    final only = GoalVdLineResultLearning.collect(
+      history: rows,
+      snapshots: [],
+      asOf: end,
+    ).single;
+    expect(only.splitInputs, isNull);
+    expect(only.original, [.4, .3, .3]);
+  });
   test(
     'Calendar boundary uses the Italian month, including daylight saving',
     () {

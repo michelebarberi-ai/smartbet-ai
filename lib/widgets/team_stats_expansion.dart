@@ -47,9 +47,20 @@ class _TeamStatsExpansionState extends State<TeamStatsExpansion> {
     });
 
     try {
+      final kickoff = DateTime.tryParse(widget.match.date);
       final results = await Future.wait<TeamFormData?>([
-        _service.getTeamForm(teamId: widget.match.homeTeamId, last: 10),
-        _service.getTeamForm(teamId: widget.match.awayTeamId, last: 10),
+        _service.getTeamForm(
+          teamId: widget.match.homeTeamId,
+          last: 10,
+          fixtureId: widget.match.fixtureId,
+          before: kickoff,
+        ),
+        _service.getTeamForm(
+          teamId: widget.match.awayTeamId,
+          last: 10,
+          fixtureId: widget.match.fixtureId,
+          before: kickoff,
+        ),
       ]);
 
       if (!mounted) return;

@@ -26,6 +26,59 @@ AnalysisResult analysis({
 void main() {
   const service = SmartBetXPremiumService();
 
+  test('Preselection uses the final simulator order for tied native draws', () {
+    final low = service.assess(
+      fixtureId: 1,
+      analysis: analysis(homeXg: 2.1, awayXg: 2.1, dataConfidence: 0),
+    );
+    final high = service.assess(
+      fixtureId: 2,
+      analysis: analysis(homeXg: .8, awayXg: .8, dataConfidence: 0),
+    );
+    final preferred = service.assess(
+      fixtureId: 3,
+      analysis: analysis(homeXg: .9, awayXg: .9),
+    );
+    expect(low.nativeDraw, high.nativeDraw);
+    expect(high.simulatedDraw, greaterThan(low.simulatedDraw!));
+    expect(service.shortlist([low, high], limit: 1), [2]);
+    final list = [
+      low,
+      high,
+      preferred,
+      SmartBetXPremiumAssessment.unavailable(fixtureId: 4),
+    ];
+    expect(service.shortlist(list, limit: 3), [3, 2, 1]);
+    expect(service.shortlist(list, limit: 30), [3, 2, 1]);
+    expect(() => service.shortlist(list, limit: 31), throwsArgumentError);
+  });
+
+  test(
+    'Unmeasured quality, inadequate quality and a low draw have distinct explanations',
+    () {
+      final missing = service.assess(
+        fixtureId: 1,
+        analysis: analysis(homeXg: .7, awayXg: .7, dataConfidence: 0),
+      );
+      final low = service.assess(
+        fixtureId: 2,
+        analysis: analysis(homeXg: .7, awayXg: .7, dataConfidence: 30),
+      );
+      final below = service.assess(
+        fixtureId: 3,
+        analysis: analysis(homeXg: 2, awayXg: 2, dataConfidence: 0),
+      );
+      final reason = service.noPriorityReason([missing, low, below]);
+      expect(reason, contains('non misurata  1'));
+      expect(reason, contains('sotto il 60%  1'));
+      expect(service.noPriorityReason([below]), contains('Nessuna X'));
+      expect(
+        service.noPriorityReason([missing]),
+        isNot(contains('sotto il 60%')),
+      );
+    },
+  );
+
   test('X Premium calcola la X senza quote, da gol attesi validi', () {
     final item = service.assess(fixtureId: 10, analysis: analysis());
     expect(item.simulatedDraw, isNotNull);
