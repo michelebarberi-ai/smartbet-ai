@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../services/settings_store.dart';
 import '../widgets/add_to_personal_coupon_button.dart';
 import '../widgets/goalvdline_market_opportunity_panel.dart';
 import '../widgets/goalvdline_extra_markets_panel.dart';
@@ -3122,7 +3123,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             }
             final bestOdd = marketOdds?.oddFor(item.market);
 
-            // Quota reale assente o inferiore a 1.20: esclusa dalla schedina,
+            // Quota reale assente o non superiore a 1.20: esclusa dalla schedina,
             // non dal pronostico sportivo.
             if (bestOdd == null || bestOdd.odd <= _minimumOdd) {
               continue;
@@ -3403,6 +3404,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               smartBetProbabilityPercent:
                   item.originalProbability ?? item.probability,
               smartBetOdd: item.odd,
+              smartBetBookmaker: item.bookmaker,
+              smartBetDisplayedPercent: item.probability,
               dualAnalysis: item.dualAnalysis,
             );
           } catch (e) {
@@ -3467,6 +3470,8 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             smartBetProbabilityPercent:
                 item.originalProbability ?? item.probability,
             smartBetOdd: item.odd,
+            smartBetBookmaker: item.bookmaker,
+            smartBetDisplayedPercent: item.probability,
             dualAnalysis: item.dualAnalysis,
           );
         } catch (e) {
@@ -5726,6 +5731,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             smartBet: item.analysis,
             dual: item.dualAnalysis,
             selectedMarket: item.market,
+            selectedOdd: item.odd, selectedBookmaker: item.bookmaker,
             selectedProbability: item.probability,
           ),
 
@@ -6594,6 +6600,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
               (_results.isEmpty ||
                   (_outputMode == _CombinationOutputMode.single &&
                       _results.length < _topCount)) &&
+              !SettingsStore.instance.onlyPlayablePredictions &&
               _sportsOnlyPreview.any((item) => !_results.any(
                     (pick) => pick.match.fixtureId == item.match.fixtureId,
                   ))) ...[
@@ -6606,7 +6613,7 @@ class _CombinationsAiScreenState extends State<CombinationsAiScreen> {
             const SizedBox(height: 7),
             const Text(
               'Stime sportive disponibili ma non confermate per questa schedina. '
-              'La quota potrebbe essere assente, sotto il minimo di 1,20, '
+              'La quota potrebbe essere assente, pari o inferiore a 1,20, '
               'non verificata o la selezione potrebbe non avere superato '
               'i controlli. Non sono eventi giocabili confermati.',
               style: TextStyle(color: Colors.white60, fontSize: 11),

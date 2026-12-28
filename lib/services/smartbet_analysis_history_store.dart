@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'smartbet_analysis_market_settlement.dart';
+import 'goalvdline_quoted_archive.dart';
 import 'smartbet_asian_handicap_accounting_service.dart';
 import 'smartbet_asian_handicap_market_settlement_service.dart';
 import 'smartbet_asian_handicap_settlement_service.dart';
@@ -724,6 +725,7 @@ class SmartBetAnalysisHistoryStore extends ChangeNotifier {
     _records.clear();
 
     await _save();
+    await GoalVdLineQuotedArchive.instance.clear();
 
     notifyListeners();
   }

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../models/analysis_result.dart';
 import '../models/match_model.dart';
 import '../services/goalvdline_prematch_eligibility.dart';
+import '../services/goalvdline_quoted_markets.dart';
+import '../services/settings_store.dart';
 import 'add_to_personal_coupon_button.dart';
 import '../services/dual_engine_analysis_service.dart';
 import '../services/goalvdline_third_brain_service.dart';
@@ -17,6 +19,8 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
   final DualEngineAnalysis? dual;
   final String selectedMarket;
   final int? selectedProbability;
+  final double? selectedOdd;
+  final String? selectedBookmaker;
   final Widget? auditDetails;
   final MatchModel? match;
   final bool selectionVerified;
@@ -29,6 +33,8 @@ class GoalVdLineThreeBrainsExpansion extends StatefulWidget {
     required this.dual,
     required this.selectedMarket,
     this.selectedProbability,
+    this.selectedOdd,
+    this.selectedBookmaker,
     this.auditDetails,
     this.match,
     this.selectionVerified = true,
@@ -78,13 +84,25 @@ class _GoalVdLineThreeBrainsExpansionState
       Padding(padding: const EdgeInsets.symmetric(vertical: 4),
         child: Text(message, style: TextStyle(color: color, fontSize: 11)));
 
+  bool get _pricedOnly => SettingsStore.instance.onlyPlayablePredictions;
+  String _odd(MarketPrice p) => p.odd.toStringAsFixed(2).replaceAll('.', ',');
+
   Widget _engineCard({
+    required GoalVdLineQuotedMarkets prices,
+    String? officialMarket, double? officialProbability,
     required int engine, required String name, required Color color,
     required String summary, required String detail,
     required Map<String, double> markets, List<Widget> details = const [],
   }) {
     final match = widget.match;
-    final ranked = markets.entries.toList()..sort((a,b) {
+    final pick = engine == 1
+        ? (officialMarket == null || officialProbability == null ? null :
+          prices.best({officialMarket: officialProbability}, officialMarket: officialMarket))
+        : prices.best(markets);
+    final headline = markets.isEmpty && detail == 'N/D' && engine != 1 ? summary
+        : pick == null ? 'Nessuna selezione idonea'
+        : '${_market(pick.market)} · quota ${_odd(pick.price)}';
+    final ranked = markets.entries.where((e) => !_pricedOnly || prices.priceFor(e.key) != null).toList()..sort((a,b) {
       final order = b.value.compareTo(a.value);
       return order != 0 ? order : a.key.compareTo(b.key);
     });
@@ -106,22 +124,30 @@ class _GoalVdLineThreeBrainsExpansionState
         iconColor: color,
         title: Text(name, style: TextStyle(color: color,
           fontWeight: FontWeight.bold, fontSize: 13)),
-        subtitle: Text(summary, style: const TextStyle(
+        subtitle: Text(!_pricedOnly && engine == 1 && !widget.selectionVerified
+            ? '$headline\n$summary' : headline, style: const TextStyle(
           color: Colors.white70, fontSize: 11)),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(detail, style: TextStyle(color: color, fontSize: 12,
+          Text(pick == null ? '—' : _pct(pick.probability), style: TextStyle(color: color, fontSize: 12,
             fontWeight: FontWeight.bold)),
           const SizedBox(width: 4),
           Icon(Icons.unfold_more, size: 17, color: color),
         ]),
         children: [
+          if (!_pricedOnly && (engine != 1 || widget.selectionVerified))
+            _note('$summary · $detail'),
+          if (pick != null && pick.price.bookmaker?.trim().isNotEmpty == true)
+            _note('Quota rilevata presso ${pick.price.bookmaker}'),
           ...details,
-          _note(ranked.isEmpty ? 'Nessuna stima disponibile per questo motore.'
+          _note(ranked.isEmpty ? (_pricedOnly ? 'Nessun mercato sopra 1,20.' : 'Nessuna stima disponibile per questo motore.')
               : '${ranked.length} mercati · stime sportive'),
           for (final entry in ranked)
             Row(children: [
-              Expanded(child: _readout(_market(entry.key), _pct(entry.value), color: color)),
+              Expanded(child: _readout(_market(entry.key),
+                prices.priceFor(entry.key) == null ? _pct(entry.value)
+                  : '${_pct(entry.value)} · ${_odd(prices.priceFor(entry.key)!)}', color: color)),
               if (match != null && match.fixtureId == widget.fixtureId &&
+                  prices.priceFor(entry.key) != null &&
                   GoalVdLinePrematchEligibility.allows(match) &&
                   entry.value.isFinite && entry.value >= 0 && entry.value <= 1)
                 AddToPersonalCouponButton(
@@ -129,6 +155,8 @@ class _GoalVdLineThreeBrainsExpansionState
                   match: '${match.homeTeam} - ${match.awayTeam}',
                   market: entry.key, source: engine >= 3
                     ? '$name · Sperimentale (non calibrata)' : '$name · stima di base',
+                  odds: prices.priceFor(entry.key)?.odd,
+                  bookmaker: prices.priceFor(entry.key)?.bookmaker,
                   probability: entry.value * 100, country: match.country,
                   league: match.league, kickoffAt: DateTime.tryParse(match.date),
                   compact: true, experimental: engine >= 3, prematchOnly: true,
@@ -149,7 +177,7 @@ class _GoalVdLineThreeBrainsExpansionState
     final smartValid = smart.smartScore > 0;
 
 
-    // Non trattenere o usare quote: il ranking è esclusivamente sportivo.
+    // A price can filter an estimate only after the sporting calculation.
     final simulation = const GoalVdLineThirdBrainService().evaluate(
       smartBet: smart, diego: diego,
     );
@@ -174,8 +202,16 @@ class _GoalVdLineThreeBrainsExpansionState
     final diegoMarkets = diego == null ? <String, double>{} :
         GoalVdLineFourthBrainService.diegoComparisonMarkets(diego);
     final simMarkets = GoalVdLineFourthBrainService.simulatorComparisonMarkets(simulation);
-    final allMarkets = {selected, ...smartMarkets.keys, ...diegoMarkets.keys, ...simMarkets.keys};
-    final comparisonMarket = allMarkets.contains(_comparisonMarket) ? _comparisonMarket! : selected;
+    final prices = GoalVdLineQuotedMarkets(
+      fixtureId: widget.fixtureId,
+      catalogue: diego?.marketOdds,
+      explicitMarket: selected, explicitOdd: widget.selectedOdd,
+      explicitBookmaker: widget.selectedBookmaker,
+    );
+    final allMarkets = {selected, ...smartMarkets.keys, ...diegoMarkets.keys, ...simMarkets.keys}
+        .where((m) => !_pricedOnly || prices.priceFor(m) != null).toList();
+    final comparisonMarket = allMarkets.contains(_comparisonMarket)
+        ? _comparisonMarket! : allMarkets.firstOrNull;
     final kickoff = diego == null ? null : DateTime.tryParse(diego.match.date);
     final currentMeta = diego == null || kickoff == null ? null :
         const GoalVdLineFourthBrainService().evaluate(
@@ -218,10 +254,15 @@ class _GoalVdLineThreeBrainsExpansionState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _note('Quota sopra 1,20 sullo stesso mercato. SmartBet mantiene la scelta verificata. '
+            'Gli altri motori mostrano la stima più alta dal 65% tra i mercati quotati.'),
           _engineCard(
+            prices: prices,
+            officialMarket: widget.selectionVerified && smartValid && !smart.hasSportsAuditVeto ? selected : null,
+            officialProbability: smartProbability == null ? null : smartProbability / 100,
             engine: 1, name: '1° SmartBet AI', color: Colors.greenAccent,
             summary: !smartValid ? 'Dati insufficienti' : widget.selectionVerified
-                ? 'Selezione ufficiale · ${_market(selected)}'
+                ? 'Stima SmartBet · ${_market(selected)}'
                 : localDisplay?'Stima statistica di base · ${_market(selected)} · non verificata'
                 : 'Stima sportiva non verificata · ${_market(selected)}',
             detail: smartValid && smartProbability != null ? '$smartProbability%' : 'N/D',
@@ -230,43 +271,44 @@ class _GoalVdLineThreeBrainsExpansionState
               if(!widget.selectionVerified)_note(smart.hasSportsAuditVeto?'Auditor: selezione non approvata.':'Validazione sportiva non disponibile o non eseguita.')],
           ),
           _engineCard(
-            engine: 2, name: '2° Diego AI', color: Colors.cyanAccent,
-            summary: diego == null ? 'Analisi non disponibile' : 'Selezione · ${_market(diegoMarket)}',
+            prices: prices, engine: 2, name: '2° Diego AI', color: Colors.cyanAccent,
+            summary: diego == null ? 'Analisi non disponibile' : 'Stima sportiva · ${_market(diegoMarket)}',
             detail: diegoProbability == null ? 'N/D' : _pct(diegoProbability),
             markets: diegoMarkets,
           ),
           _engineCard(
-            engine: 3, name: '3° Simulatore AI', color: Colors.deepPurpleAccent.shade100,
+            prices: prices, engine: 3, name: '3° Simulatore AI', color: Colors.deepPurpleAccent.shade100,
             summary: bestSimulation == null ? 'Dati sui gol attesi insufficienti'
-                : 'Prima stima · ${_market(bestSimulation.market)}',
+                : 'Stima sportiva · ${_market(bestSimulation.market)}',
             detail: bestSimulation == null ? 'N/D' : _pct(bestSimulation.probability),
             markets: simMarkets,
             details: [
               if (simulation != null) ...[
                 _note('Poisson bivariata · gol attesi ${simulation.homeExpectedGoals.toStringAsFixed(2)} – ${simulation.awayExpectedGoals.toStringAsFixed(2)}'),
-                _note('Input condivisi con ${simulation.inputSource}; non indipendente.'),
+                _note('Il simulatore usa i dati di ${simulation.inputSource}.'),
                 _note('Risultati più probabili: ${simulation.likelyScores.map((x) => '${x.label} (${_pct(x.probability)})').join(' · ')}'),
                 _note('Sensibilità ±15% sui gol attesi, non intervallo di confidenza.'),
-                if (bestSimulation != null)
+                if (!_pricedOnly && bestSimulation != null)
                   _note('Scenario: ${_pct(bestSimulation.lowerScenario)} – ${_pct(bestSimulation.upperScenario)}'),
               ] else
                 _note('Non inventiamo una simulazione quando mancano xG validi.'),
             ],
           ),
           _engineCard(
-            engine: 4, name: '4° Meta AI', color: Colors.amberAccent,
+            prices: prices, engine: 4, name: '4° Meta AI', color: Colors.amberAccent,
             summary: bestMeta == null ? 'Sintesi corrente non disponibile'
-                : 'Prima stima · ${_market(bestMeta.market)}',
+                : 'Stima sportiva · ${_market(bestMeta.market)}',
             detail: bestMeta == null ? 'N/D' : _pct(bestMeta.probability),
             markets: metaMarkets,
             details: [
-              _note('Sintesi ponderata: pesi MEI solo con storico sufficiente.'),
+              _note('Meta combina i motori precedenti. Il suo accordo non è una conferma indipendente.'),
               if (diego == null) _note('Diego AI senza dati per questa analisi.'),
               if (diego == null && historicMeta.isNotEmpty)
                 _note('Lo storico non viene riutilizzato come previsione corrente.'),
             ],
           ),
           const Divider(color: Colors.white12),
+          if (comparisonMarket != null) ...[
           const Text('Confronto 4 motori · stesso mercato',
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
           DropdownButton<String>(
@@ -310,7 +352,9 @@ class _GoalVdLineThreeBrainsExpansionState
               ],
             )
           else _note('N/D: mercato non comune o dati mancanti.'),
-          if (widget.auditDetails != null)
+          ] else
+            _note('Confronto non disponibile con il filtro attuale.'),
+          if (!_pricedOnly && widget.auditDetails != null)
             ExpansionTile(
               key: const Key('b84-audit-details'),
               tilePadding: EdgeInsets.zero,
@@ -345,7 +389,10 @@ class _GoalVdLineThreeBrainsExpansionState
           fontWeight: FontWeight.bold, fontSize: 12)),
       subtitle: const Text('4 motori · Simulatore e Meta AI sperimentali',
         style: TextStyle(color: Colors.white54, fontSize: 10)),
-      children: _expanded ? [_buildContents()] : const [],
+      children: _expanded ? [ListenableBuilder(
+        listenable: SettingsStore.instance,
+        builder: (_, _) => _buildContents(),
+      )] : const [],
     ),
   );
 }

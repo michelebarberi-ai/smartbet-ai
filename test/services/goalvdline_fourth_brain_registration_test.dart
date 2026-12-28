@@ -2,7 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smartbet_ai_new/models/analysis_result.dart';
 import 'package:smartbet_ai_new/models/match_model.dart';
+import 'package:smartbet_ai_new/models/goalvdline_match_engine_models.dart';
 import 'package:smartbet_ai_new/services/diego_ai_service.dart';
+import 'package:smartbet_ai_new/services/goalvdline_quoted_archive.dart';
+import 'package:smartbet_ai_new/services/goalvdline_prediction_quality.dart';
+import 'package:smartbet_ai_new/services/odds_service.dart';
 import 'package:smartbet_ai_new/services/diego_ai_market_probability_service.dart';
 import 'package:smartbet_ai_new/services/dual_engine_analysis_service.dart';
 import 'package:smartbet_ai_new/services/goalvdline_central_learning_outbox.dart';
@@ -14,7 +18,16 @@ import 'package:smartbet_ai_new/services/smartbet_analysis_registration_service.
 class _NativeDiego implements DiegoAiAnalysis {
   @override
   final MatchModel match;
-  const _NativeDiego(this.match);
+  @override
+  final FixtureMarketOdds? marketOdds;
+  const _NativeDiego(this.match, {this.marketOdds});
+  @override
+  GoalVdLineMatchEngineResult get engine => const GoalVdLineMatchEngineResult(
+    expectedHomeGoals: 1.6, expectedAwayGoals: 1, homeWinProbability: 0.5,
+    drawProbability: 0.26, awayWinProbability: 0.24, over15Probability: 0.78,
+    over25Probability: 0.56, over35Probability: 0.3, goalProbability: 0.64,
+    dataConfidence: 75, predictionConfidence: 60, simulations: 20000, exactScores: [],
+  );
   @override
   double get homeProbability => 0.5;
   @override
@@ -72,6 +85,53 @@ const smart = AnalysisResult(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('B97 freezes four priced readings without promoting a cheap original', () async {
+    final fixture = match();
+    final store = SmartBetAnalysisHistoryStore();
+    final service = SmartBetAnalysisRegistrationService(store: store);
+    final prices = {'UNDER 4.5': 1.20, 'OVER 1.5': 1.39};
+    final catalogue = FixtureMarketOdds(
+      fixtureId: fixture.fixtureId, matchWinner: null, bookmakerCount: 1,
+      bestByOutcome: {
+        for (final entry in prices.entries) entry.key: BestOdd(
+          outcome: entry.key, odd: entry.value, bookmakerId: 1, bookmakerName: 'Test',
+        ),
+      },
+    );
+    final dual = DualEngineAnalysis(
+      smartBet: smart, diego: _NativeDiego(fixture, marketOdds: catalogue),
+      comparison: const DualEngineComparison(
+        status: DualEngineAgreement.partial, smartBetMarket: 'OVER 1.5',
+        smartBetProbability: 0.8, diegoMarket: 'UNDER 4.5', diegoProbability: 0.75,
+        diegoClassification: 'SPORTS FORECAST - QUOTED ALTERNATIVE AVAILABLE',
+      ),
+    );
+    await service.registerSelection(
+      match: fixture, smartBet: smart, dualAnalysis: dual,
+      smartBetMarket: 'OVER 1.5', smartBetProbabilityPercent: 80,
+      smartBetDisplayedPercent: 77, smartBetOdd: 1.39, smartBetBookmaker: 'Test',
+      recordedAt: DateTime.utc(2026, 11, 18), source: SmartBetAnalysisSource.aiCoupon,
+    );
+    final legacy = store.records.singleWhere((r) => r.engine == SmartBetAnalysisEngine.diego);
+    expect(legacy.qualified, isFalse);
+    expect(legacy.quotedOdd, 1.20);
+    final picks = await GoalVdLineQuotedArchive.instance.read();
+    expect(picks.map((p) => p.engine).toSet(), {'smartBet', 'diego', 'simulator', 'metaAi'});
+    expect(picks.every((p) => p.market == 'OVER 1.5' && p.odd == 1.39), isTrue);
+    final official = picks.singleWhere((p) => p.engine == 'smartBet');
+    expect(official.original, 0.80);
+    expect(official.probability, 0.77);
+    final end = DateTime.utc(2026, 11, 21);
+    await store.registerActualResult(fixtureId: fixture.fixtureId, homeGoals: 3,
+        awayGoals: 2, updatedAt: end);
+    final results = GoalVdLineQuotedResults.evaluate(
+      picks: picks, history: store.records, asOf: end,
+    );
+    expect(results.values.every((r) => r.count == 1 && r.hits == 1), isTrue);
+    final quality = GoalVdLinePredictionQuality.fromHistory(store.records, asOf: end);
+    expect(quality.priced.single.engine, SmartBetAnalysisEngine.smartBet);
+  });
 
   test('B85: SmartBet and simulator archive without Diego or Meta', () async {
     final fixture=match();

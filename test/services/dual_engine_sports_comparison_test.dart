@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smartbet_ai_new/models/analysis_result.dart';
+import 'package:smartbet_ai_new/models/match_model.dart';
 import 'package:smartbet_ai_new/services/diego_ai_market_probability_service.dart';
 import 'package:smartbet_ai_new/services/diego_ai_service.dart';
 import 'package:smartbet_ai_new/services/smartbet_ai_service.dart';
@@ -52,7 +53,15 @@ FixtureMarketOdds quotes(Map<String, double> values) {
 }
 
 /// Finto risultato Diego: nessuna simulazione e nessuna API.
+class _Match extends Fake implements MatchModel {
+  @override
+  int get fixtureId => 1001;
+}
+
 class FakeDiego extends Fake implements DiegoAiAnalysis {
+  @override
+  final MatchModel match = _Match();
+
   @override
   final List<DiegoAiMarketProbability> markets;
 
@@ -306,7 +315,7 @@ void main() {
     expect(result.comparison.smartBetMarket, 'N/D');
   });
 
-  test('Quota esattamente 1.20: consentita', () {
+  test('Quota esattamente 1.20 esclusa anche se esiste un prezzo alternativo', () {
     final result = service.comparePrepared(
       smartBet: smart(),
       diego: diego(odds: quotes(baseQuotes)),
@@ -315,9 +324,9 @@ void main() {
       smartBetOdd: 1.20,
     );
 
-    expect(result.comparison.smartBetMarket, '1');
-    expect(result.comparison.smartBetProbability, 0.65);
-    expect(result.comparison.status, DualEngineAgreement.partial);
+    expect(result.comparison.smartBetMarket, 'N/D');
+    expect(result.comparison.smartBetProbability, isNull);
+    expect(result.comparison.status, DualEngineAgreement.unavailable);
   });
 
   test('Quote assenti: solo lettura statistica', () {

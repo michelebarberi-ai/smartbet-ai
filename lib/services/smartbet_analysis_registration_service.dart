@@ -3,6 +3,10 @@ import 'package:flutter/foundation.dart';
 import '../models/analysis_result.dart';
 import '../models/match_model.dart';
 import 'dual_engine_analysis_service.dart';
+import 'goalvdline_quote_policy.dart';
+import 'goalvdline_quoted_markets.dart';
+import 'goalvdline_quoted_archive.dart';
+import 'goalvdline_prediction_quality.dart';
 import 'smartbet_analysis_comparison_store.dart';
 import 'smartbet_analysis_history_store.dart';
 import 'smartbet_shadow_learning_store.dart';
@@ -51,6 +55,8 @@ class SmartBetAnalysisRegistrationService {
     String? smartBetMarket,
     int? smartBetProbabilityPercent,
     double? smartBetOdd,
+    String? smartBetBookmaker,
+    int? smartBetDisplayedPercent,
     DualEngineAnalysis? dualAnalysis,
     DateTime? recordedAt,
   }) async {
@@ -68,7 +74,8 @@ class SmartBetAnalysisRegistrationService {
     }
     final nativeClock = (recordedAt ?? DateTime.now()).toUtc();
     final comparison = dualAnalysis?.comparison;
-    final nativeDiego = dualAnalysis?.diego;
+    final nativeDiego = dualAnalysis?.diego?.match.fixtureId == match.fixtureId
+        ? dualAnalysis?.diego : null;
     final diegoMarket = comparison?.diegoMarket.trim() ?? '';
     final probability = comparison?.diegoProbability;
     // A missing SmartBet pick can make the pair unavailable while Diego
@@ -79,6 +86,7 @@ class SmartBetAnalysisRegistrationService {
         probability != null && probability.isFinite &&
         probability >= 0 && probability <= 1;
     final hasDiegoChoice = comparison != null &&
+        (dualAnalysis?.diego == null || nativeDiego != null) &&
         diegoMarket.isNotEmpty && diegoMarket.toUpperCase() != 'N/D' &&
         (comparison.status != DualEngineAgreement.unavailable || independentDiego);
 
@@ -94,6 +102,12 @@ class SmartBetAnalysisRegistrationService {
         ? _percentToProbability(smartBetProbabilityPercent)
         : comparison?.smartBetProbability;
 
+    final prices = GoalVdLineQuotedMarkets(
+      fixtureId: match.fixtureId, catalogue: nativeDiego?.marketOdds,
+      explicitMarket: resolvedSmartBetMarket, explicitOdd: smartBetOdd,
+      explicitBookmaker: smartBetBookmaker,
+    );
+    final selectedPrice = prices.observedFor(resolvedSmartBetMarket);
     SmartBetAnalysisRecord? smartBetRecord;
 
     if (resolvedSmartBetMarket.trim().isNotEmpty &&
@@ -110,7 +124,7 @@ class SmartBetAnalysisRegistrationService {
         market: resolvedSmartBetMarket,
         probability: resolvedSmartBetProbability,
         smartScore: smartBet.smartScore,
-        quotedOdd: smartBetOdd,
+        quotedOdd: smartBetOdd ?? selectedPrice?.odd,
         recordedAt: recordedAt,
       );
 
@@ -190,7 +204,7 @@ class SmartBetAnalysisRegistrationService {
     //   SmartBet/Diego.
     //
     // agree / partial / diverge:
-    //   previsione Diego qualificata.
+    //   confronto sportivo. La quota va controllata separatamente.
     // ============================================================
 
     // Only current records from this calculation: do not copy old official
@@ -245,7 +259,44 @@ class SmartBetAnalysisRegistrationService {
         final report = const GoalVdLineFourthBrainService().evaluate(
           fixtureId: match.fixtureId,country: match.country,league: match.league,
           kickoffAt: kickoff,asOf: nativeClock,smartBet: a,diego: b,simulator: c,
-          simulatorInputSource: origin,nativeComparison: true,expanded: true);
+          simulatorInputSource: origin,nativeComparison: true,expanded: true,
+          historicalRecords: _store.records);
+        // Keep the first actually quotable result per fixture and engine,
+        // outside the old 7/12-outcome research bundles.
+        try {
+          final displayed = smartBetDisplayedPercent == null
+              ? resolvedSmartBetProbability : smartBetDisplayedPercent / 100;
+          final verified = !smartBet.hasSportsAuditVeto && smartBet.smartScore > 0 &&
+              (smartBetOdd != null || (smartBet.hasVerifiedSportsAudit &&
+              comparison != null && comparison.smartBetMarket != 'N/D'));
+          final picks = <SmartBetAnalysisEngine,QuotedForecast?>{
+            SmartBetAnalysisEngine.smartBet:
+              !verified || displayed == null || resolvedSmartBetProbability == null
+                ? null : prices.best({resolvedSmartBetMarket:displayed},
+                    officialMarket:resolvedSmartBetMarket),
+            SmartBetAnalysisEngine.diego: prices.best(b),
+            SmartBetAnalysisEngine.simulator: prices.best(c),
+            SmartBetAnalysisEngine.metaAi: prices.best({
+              for (final f in report.forecasts) f.market:f.probability,
+            }),
+          };
+          final rows = <GoalVdLineQuotedPick>[];
+          for (final entry in picks.entries) {
+            final pick = entry.value;
+            if (pick == null) continue;
+            rows.add(GoalVdLineQuotedPick(
+              fixtureId:match.fixtureId, engine:entry.key.name,
+              source:source.name, captured:nativeClock, kickoff:kickoff,
+              market:pick.market, probability:pick.probability,
+              original:entry.key == SmartBetAnalysisEngine.smartBet
+                  ? resolvedSmartBetProbability! : pick.probability,
+              odd:pick.price.odd, bookmaker:pick.price.bookmaker,
+            ));
+          }
+          await GoalVdLineQuotedArchive.instance.save(rows);
+        } catch (error) {
+          debugPrint('Priced comparison unavailable: $error');
+        }
         Map<String,double> extended(Map<String,double> values) => {
           for (final entry in values.entries)
             if (GoalVdLineFourthBrainService.comparisonMarkets.contains(entry.key) &&
@@ -275,7 +326,15 @@ class SmartBetAnalysisRegistrationService {
 
     if (comparison == null || !hasDiegoChoice) return;
 
-    final qualified = comparison.status != DualEngineAgreement.noSelection;
+    // An alternative with a quote does not qualify Diego's primary forecast.
+    final nativePrice = GoalVdLineQuotedMarkets(
+      fixtureId: match.fixtureId, catalogue: nativeDiego?.marketOdds,
+    ).observedFor(diegoMarket);
+    final qualified = comparison.status != DualEngineAgreement.noSelection &&
+        GoalVdLineQuotePolicy.isPlayable(comparison.diegoOdd) &&
+        (nativeDiego == null || nativePrice?.odd == comparison.diegoOdd);
+    final lowPrice = nativePrice != null &&
+        !GoalVdLineQuotePolicy.isPlayable(nativePrice.odd) ? nativePrice.odd : null;
 
     final diegoRecord = await _store.registerAnalysis(
       engine: SmartBetAnalysisEngine.diego,
@@ -291,7 +350,7 @@ class SmartBetAnalysisRegistrationService {
       confidence: comparison.diegoMarketConfidence,
       classification: comparison.diegoClassification,
       qualified: qualified,
-      quotedOdd: qualified ? comparison.diegoOdd : null,
+      quotedOdd: qualified ? comparison.diegoOdd : lowPrice,
       recordedAt: recordedAt,
     );
 
@@ -363,7 +422,11 @@ class SmartBetAnalysisRegistrationService {
         return;
       }
 
-      final history = _store.records;
+      final priced = GoalVdLinePredictionQuality.hasPrice(record);
+      final history = priced
+          ? GoalVdLinePredictionQuality.fromHistory(_store.records,
+              asOf: record.firstSeenAt).priced
+          : _store.records;
       final shadowStore = SmartBetShadowLearningStore.instance;
 
       await shadowStore.initialize();
@@ -377,7 +440,8 @@ class SmartBetAnalysisRegistrationService {
 
       final outcomes = const SmartBetShadowOutcomeService().evaluate(
         history: history,
-        predictions: shadowStore.predictions,
+        predictions: shadowStore.predictions
+            .where((p) => p.pricedTraining == priced).toList(),
       );
 
       // Il servizio adattivo applica il cutoff temporale.
@@ -436,7 +500,8 @@ class SmartBetAnalysisRegistrationService {
         trialProbability: decision.trialProbability,
         trialEligible: decision.eligibleForTrial,
         decisionStatus: decision.status.name,
-        registeredShadowModel: selectedModel,
+        registeredShadowModel: priced ? null : selectedModel,
+        pricedTraining: priced,
       );
     } catch (error) {
       // Un problema nello shadow non blocca la registrazione.

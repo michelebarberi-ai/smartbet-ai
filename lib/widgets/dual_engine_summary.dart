@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/dual_engine_analysis_service.dart';
+import '../services/goalvdline_quote_policy.dart';
 import '../services/goalvdline_market_relation_service.dart';
 
 class DualEngineSummary extends StatelessWidget {
@@ -175,11 +176,14 @@ class DualEngineSummary extends StatelessWidget {
 
     final classification = comparison.diegoClassification;
 
-    if (classification != null && classification.isNotEmpty) {
+    final priced = GoalVdLineQuotePolicy.isPlayable(comparison.diegoOdd);
+    if (!priced) {
+      diegoMeta.add('Solo stima sportiva · nessuna quota sopra 1,20 per questo mercato');
+    } else if (classification != null && classification.isNotEmpty) {
       diegoMeta.add(classification);
     }
 
-    if (comparison.diegoOdd != null) {
+    if (priced) {
       diegoMeta.add(
         'Quota '
         '${comparison.diegoOdd!.toStringAsFixed(2)}',
@@ -262,7 +266,7 @@ class DualEngineSummary extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               _engineBox(
-                title: comparison.status == DualEngineAgreement.noSelection ||
+                title: !priced || comparison.status == DualEngineAgreement.noSelection ||
                         comparison.diegoClassification == 'STATISTICAL ONLY'
                     ? 'DIEGO AI • LETTURA'
                     : 'DIEGO AI',

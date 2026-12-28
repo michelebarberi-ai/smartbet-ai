@@ -55,7 +55,9 @@ class DiegoAiSportsMarketSelector {
     for (final market in ranked) {
       final quoted = odds.oddFor(market.market);
 
-      if (quoted == null || !quoted.odd.isFinite || quoted.odd < minimumOdd) {
+      if (quoted == null ||
+          quoted.outcome.trim().toUpperCase() != market.market.trim().toUpperCase() ||
+          !GoalVdLineQuotePolicy.isPlayable(quoted.odd)) {
         continue;
       }
 

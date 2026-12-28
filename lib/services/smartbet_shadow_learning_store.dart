@@ -16,6 +16,8 @@ class SmartBetShadowPrediction {
   final double calibratedProbability;
   final int trainingSampleSize;
   final bool calibrationApplied;
+  /// B97 distinguishes tests trained only on priced outcomes from old trials.
+  final bool pricedTraining;
 
   // Associazione alla valutazione SHADOW.
   // Null per tutti gli snapshot precedenti.
@@ -37,6 +39,7 @@ class SmartBetShadowPrediction {
     required this.calibratedProbability,
     required this.trainingSampleSize,
     required this.calibrationApplied,
+    this.pricedTraining = false,
     this.trialProbability,
     this.trialEligible,
     this.decisionStatus,
@@ -57,6 +60,7 @@ class SmartBetShadowPrediction {
     'calibratedProbability': calibratedProbability,
     'trainingSampleSize': trainingSampleSize,
     'calibrationApplied': calibrationApplied,
+    if (pricedTraining) 'pricedTraining': true,
     'trialProbability': trialProbability,
     'trialEligible': trialEligible,
     'decisionStatus': decisionStatus,
@@ -85,6 +89,7 @@ class SmartBetShadowPrediction {
       calibratedProbability: (json['calibratedProbability'] as num).toDouble(),
       trainingSampleSize: (json['trainingSampleSize'] as num).toInt(),
       calibrationApplied: json['calibrationApplied'] == true,
+      pricedTraining: json['pricedTraining'] == true,
       shadowModelId: linkedId as String?,
       shadowModelLinkedAt: linkedTime == null
           ? null
@@ -157,6 +162,7 @@ class SmartBetShadowLearningStore {
     bool? trialEligible,
     String? decisionStatus,
     SmartBetFrozenModelRegistration? registeredShadowModel,
+    bool pricedTraining = false,
   }) async {
     await initialize();
 
@@ -240,6 +246,7 @@ class SmartBetShadowLearningStore {
       calibratedProbability: result.calibrated,
       trainingSampleSize: result.sampleSize,
       calibrationApplied: result.applied,
+      pricedTraining: pricedTraining,
       trialProbability: trialProbability,
       trialEligible: trialEligible,
       decisionStatus: decisionStatus,

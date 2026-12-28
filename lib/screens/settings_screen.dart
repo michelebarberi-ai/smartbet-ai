@@ -232,14 +232,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
-                      'Solo pronostici giocabili',
+                      'Solo mercati con quota sopra 1,20',
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     subtitle: const Text(
-                      'Mostra soltanto i pronostici che superano anche i controlli di affidabilità e Value Bet.',
+                      'Nelle schede dei quattro motori nasconde le stime senza quota o con quota fino a 1,20.',
                       style: TextStyle(color: Colors.white54, fontSize: 12),
                     ),
                     value: _store.onlyPlayablePredictions,

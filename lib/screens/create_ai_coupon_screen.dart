@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../services/settings_store.dart';
 import '../widgets/add_to_personal_coupon_button.dart';
 import '../widgets/goalvdline_market_opportunity_panel.dart';
 import '../widgets/goalvdline_extra_markets_panel.dart';
@@ -1266,6 +1267,8 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
             smartBetMarket: item.market,
             smartBetProbabilityPercent: item.originalProbability,
             smartBetOdd: item.odd,
+            smartBetBookmaker: item.bookmaker,
+            smartBetDisplayedPercent: item.probability,
             dualAnalysis: item.dualAnalysis,
           );
         } catch (e) {
@@ -2090,7 +2093,7 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
               if (!_hasRealQuotedMarket(odds)) continue;
 
               // La funzione prova i mercati in ordine
-              // sportivo, scartando quelli senza quota >= 1,20.
+              // sportivo, scartando quelli senza quota > 1,20.
               final pick = _bestPickForMatch(preliminary: advanced, odds: odds);
 
               if (pick == null) continue;
@@ -2307,6 +2310,8 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
             smartBetMarket: item.market,
             smartBetProbabilityPercent: item.originalProbability,
             smartBetOdd: item.odd,
+            smartBetBookmaker: item.bookmaker,
+            smartBetDisplayedPercent: item.probability,
             dualAnalysis: item.dualAnalysis,
           );
         } catch (e) {
@@ -2356,7 +2361,7 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
           _error = _aiService.aiServiceUnavailable
               ? _aiService.aiServiceUnavailableMessage
               : 'GoalVdLine non ha trovato selezioni con quota disponibile '
-                    'di almeno 1.20 che abbiano superato i controlli di qualità.';
+                    'superiore a 1,20 che abbiano superato i controlli di qualità.';
         } else if (incompletePortfolios > 0) {
           final prefix = incompletePortfolios == 1
               ? 'Una schedina del portfolio contiene'
@@ -4855,6 +4860,7 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
           if (_mode == _CouponMode.automatic &&
               !_loading &&
               _results.length < _count &&
+              !SettingsStore.instance.onlyPlayablePredictions &&
               _sportsOnlyPreview.any((forecast) => !_results.any(
                     (pick) => pick.match.fixtureId == forecast.match.fixtureId,
                   ))) ...[
@@ -4867,7 +4873,7 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
             const SizedBox(height: 6),
             const Text(
               'Queste stime sportive non sono state confermate come giocabili '
-              'per la schedina attuale. Quote mancanti, sotto 1,20 '
+              'per la schedina attuale. Quote mancanti, fino a 1,20 '
               'o controlli non superati possono limitarne l’utilizzo. '
               'Non vengono inventate quote.',
               style: TextStyle(color: Colors.white60, fontSize: 11),
@@ -4945,6 +4951,7 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
                       smartBet: forecast.analysis,
                       dual: forecast.dualAnalysis,
                       selectedMarket: forecast.market,
+                      selectionVerified: false,
                       selectedProbability: forecast.probability,
                     ),
                   ],
@@ -5352,6 +5359,7 @@ class _CreateAiCouponScreenState extends State<CreateAiCouponScreen> {
             smartBet: item.analysis,
             dual: item.dualAnalysis,
             selectedMarket: item.market,
+            selectedOdd: item.odd, selectedBookmaker: item.bookmaker,
             selectedProbability: item.probability,
           ),
 

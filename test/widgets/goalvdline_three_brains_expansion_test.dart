@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+import 'package:smartbet_ai_new/services/settings_store.dart';
 import 'package:smartbet_ai_new/models/analysis_result.dart';
 import 'package:smartbet_ai_new/widgets/goalvdline_three_brains_expansion.dart';
 
@@ -18,6 +21,40 @@ void main() {
     expectedAwayGoals: away,
     dataConfidence: 52,
   );
+
+  testWidgets('B97 filters unpriced markets and handles an empty comparison', (tester) async {
+    SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+    final settings = SettingsStore.instance;
+    await settings.setOnlyPlayablePredictions(true);
+    addTearDown(() => settings.setOnlyPlayablePredictions(false));
+    Future<void> show(double price) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(
+          child: GoalVdLineThreeBrainsExpansion(
+            fixtureId: 17, smartBet: smart(), dual: null,
+            selectedMarket: '2', selectedProbability: 63,
+            selectedOdd: price, initiallyExpanded: true,
+          ),
+        )),
+      ));
+      await tester.pumpAndSettle();
+    }
+    await show(1.20);
+    expect(find.textContaining('Confronto non disponibile con il filtro'), findsOneWidget);
+    expect(find.byKey(const Key('b83-four-engine-market')), findsNothing);
+    expect(find.textContaining('quota 1,20'), findsNothing);
+    await show(1.31);
+    expect(find.textContaining('2 · quota 1,31'), findsWidgets);
+    expect(find.byKey(const Key('b83-four-engine-market')), findsOneWidget);
+    await tester.ensureVisible(find.text('3° Simulatore AI'));
+    await tester.tap(find.text('3° Simulatore AI'));
+    await tester.pumpAndSettle();
+    expect(find.text('UNDER 5.5'), findsNothing);
+    await settings.setOnlyPlayablePredictions(false);
+    await tester.pumpAndSettle();
+    expect(find.text('UNDER 5.5'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('B63: simulation details are collapsed until tapped',
       (tester) async {

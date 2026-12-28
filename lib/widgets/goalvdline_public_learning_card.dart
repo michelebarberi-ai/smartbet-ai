@@ -4,6 +4,8 @@ import '../services/smartbet_analysis_history_store.dart';
 import '../services/smartbet_scorer_learning_service.dart';
 import 'goalvdline_home_league_ranking_panel.dart';
 import 'goalvdline_home_market_ranking_panel.dart';
+import 'goalvdline_prediction_quality_panel.dart';
+import '../services/goalvdline_prediction_quality.dart';
 
 /// A minimal, non-technical public summary.
 /// It intentionally excludes legacy retrospective copies and never presents
@@ -52,7 +54,8 @@ class GoalVdLinePublicLearningSummary {
     var scorerScored = 0;
 
     for (final r in records) {
-      if (!r.prospectiveEligible ||
+      if (!GoalVdLinePredictionQuality.namedEngine(r) ||
+          !r.prospectiveEligible ||
           r.fixtureId <= 0 ||
           !r.firstSeenAt.toUtc().isBefore(r.matchDate.toUtc()) ||
           r.firstSeenAt.toUtc().isAfter(now)) {
@@ -167,14 +170,14 @@ class GoalVdLinePublicLearningCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final now = asOf ?? DateTime.now();
+    final quality = GoalVdLinePredictionQuality.fromHistory(records, asOf: now);
     final summary = GoalVdLinePublicLearningSummary.fromRecords(
-      records, asOf: asOf, scorerRecords: scorerRecords,
+      records, asOf: now, scorerRecords: scorerRecords,
     );
     final hasSample = summary.verifiedPredictions > 0;
-    return Card(
-      key: const Key('b57-public-learning-card'),
-      color: const Color(0xFF1F2937),
-      child: Padding(
+    final priced = GoalVdLinePublicLearningSummary.fromRecords(quality.priced, asOf: now);
+    final content = Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -195,8 +198,7 @@ class GoalVdLinePublicLearningCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Precisione storica delle previsioni confrontate '
-              'con i risultati reali.',
+              'Storico prepartita di SmartBet e Diego, comprese le stime senza quota.',
               style: TextStyle(color: Colors.white70, fontSize: 12),
             ),
             const SizedBox(height: 8),
@@ -204,7 +206,7 @@ class GoalVdLinePublicLearningCard extends StatelessWidget {
               hasSample
                   ? '${summary.distinctFixtures} partite concluse '
                     'con ${summary.verifiedPredictions} pronostici '
-                    'prepartita verificati'
+                    'verificati · ${quality.priced.length} con quota sopra 1,20'
                   : 'Campione prepartita verificato non ancora disponibile',
               key: const Key('b57-public-learning-count'),
               style: const TextStyle(
@@ -222,15 +224,18 @@ class GoalVdLinePublicLearningCard extends StatelessWidget {
               style: TextStyle(color: Colors.white70, fontSize: 12,
                 fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
+            const Text('SmartBet e Diego · solo quote sopra 1,20',
+              style: TextStyle(color: Colors.white70,fontSize: 12)),
+            const SizedBox(height: 4),
             Row(
               key: const Key('b63-home-three-engine-accuracy'),
               children: [
                 _rateColumn(name: 'SmartBet',
-                  correct: summary.smartBetCorrect,
-                  verified: summary.smartBetVerified),
+                  correct: priced.smartBetCorrect,
+                  verified: priced.smartBetVerified),
                 _rateColumn(name: 'Diego',
-                  correct: summary.diegoCorrect,
-                  verified: summary.diegoVerified),
+                  correct: priced.diegoCorrect,
+                  verified: priced.diegoVerified),
                 _rateColumn(name: 'Marcatori',
                   correct: summary.scorerScored,
                   verified: summary.scorerVerified),
@@ -238,18 +243,20 @@ class GoalVdLinePublicLearningCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             const Text(
-              'SmartBet e Diego: pronostici corretti. Marcatori: '
-              'giocatori pronosticati che hanno segnato. '
-              'Le tre percentuali non sono direttamente confrontabili.',
+              'I campioni sono diversi. Per i marcatori contiamo separatamente '
+              'i giocatori pronosticati che hanno segnato, senza filtro quota.',
               style: TextStyle(color: Colors.white54, fontSize: 10),
             ),
+            GoalVdLinePredictionQualityPanel(data:quality,history:records,asOf:now),
+            const Text('Classifiche con quota registrata sopra 1,20',
+              style: TextStyle(color: Colors.white70,fontSize: 12)),
             GoalVdLineHomeLeagueRankingPanel(
-              records: records,
-              asOf: asOf,
+              records: quality.priced,
+              asOf: now,
             ),
             GoalVdLineHomeMarketRankingPanel(
-              records: records,
-              asOf: asOf,
+              records: quality.priced,
+              asOf: now,
             ),
             const SizedBox(height: 8),
             Theme(
@@ -280,7 +287,12 @@ class GoalVdLinePublicLearningCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
+      );
+    return Card(
+      key: const Key('b57-public-learning-card'),
+      color: const Color(0xFF1F2937),
+      child: LayoutBuilder(builder: (_, bounds) => bounds.hasBoundedHeight
+          ? SingleChildScrollView(child:content) : content),
     );
   }
 }

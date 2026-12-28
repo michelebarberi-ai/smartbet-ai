@@ -223,7 +223,9 @@ void main() {
     expect(diegoRecord.market, 'OVER 2.5');
     expect(diegoRecord.probability, 0.61);
     expect(diegoRecord.confidence, 74);
-    expect(diegoRecord.qualified, isTrue);
+    // A classification alone cannot replace a price on this market.
+    expect(diegoRecord.qualified, isFalse);
+    expect(diegoRecord.quotedOdd, isNull);
   });
 
   test('noSelection registra Diego come lettura non qualificata', () async {

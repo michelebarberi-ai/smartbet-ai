@@ -1,5 +1,6 @@
 import 'smartbet_adaptive_decision_service.dart';
 import 'smartbet_analysis_history_store.dart';
+import 'goalvdline_prediction_quality.dart';
 import 'smartbet_historical_calibration_service.dart';
 import 'smartbet_learning_gate_service.dart';
 import 'smartbet_shadow_learning_store.dart';
@@ -144,10 +145,12 @@ class SmartBetLiveCalibrationService {
     await Future.wait([historyStore.initialize(), shadowStore.initialize()]);
 
     final history = List<SmartBetAnalysisRecord>.unmodifiable(
-      historyStore.records,
+      GoalVdLinePredictionQuality.fromHistory(historyStore.records, asOf: cutoff).priced,
     );
     final predictions = List<SmartBetShadowPrediction>.unmodifiable(
-      shadowStore.predictions,
+      // Evidence collected under the old, mixed training protocol
+      // cannot unlock a correction in a priced coupon.
+      shadowStore.predictions.where((p) => p.pricedTraining),
     );
     final outcomes = const SmartBetShadowOutcomeService().evaluate(
       history: history,

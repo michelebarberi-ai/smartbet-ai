@@ -8,6 +8,7 @@ import 'smartbet_ai_service.dart';
 import 'smartbet_market_probability_service.dart';
 import 'smartbet_sports_coupon_adapter.dart';
 import 'odds_service.dart';
+import 'goalvdline_quote_policy.dart';
 
 String dualEngineMarketLabel(String market) {
   final normalized = market.trim().toUpperCase().replaceAll(
@@ -92,24 +93,24 @@ class DualEngineComparison {
 
     switch (status) {
       case DualEngineAgreement.agree:
-        return 'SmartBet e DiegoAI scelgono entrambi '
+        return 'SmartBet e DiegoAI stimano entrambi '
             '$diegoLabel.';
 
       case DualEngineAgreement.partial:
-        return 'SmartBet sceglie $smartBetLabel mentre '
-            'DiegoAI sceglie $diegoLabel. '
+        return 'SmartBet stima $smartBetLabel mentre '
+            'DiegoAI stima $diegoLabel. '
             'I mercati sono diversi ma le due letture '
             'possono verificarsi insieme.';
 
       case DualEngineAgreement.diverge:
-        return 'SmartBet sceglie $smartBetLabel mentre '
-            'DiegoAI sceglie $diegoLabel. '
+        return 'SmartBet stima $smartBetLabel mentre '
+            'DiegoAI stima $diegoLabel. '
             'Le due indicazioni sono in contrasto.';
 
       case DualEngineAgreement.noSelection:
         return 'DiegoAI indica $diegoLabel come '
             'lettura statistica, ma non trova '
-            'una quota utilizzabile di almeno 1,20 '
+            'una quota superiore a 1,20 '
             'nei mercati disponibili.';
 
       case DualEngineAgreement.unavailable:
@@ -291,7 +292,8 @@ class DualEngineAnalysisService {
   }) {
     final smartChoice = _smartBetChoice(
       smartBet,
-      marketOdds: diego?.marketOdds,
+      marketOdds: diego?.marketOdds?.fixtureId == diego?.match.fixtureId
+          ? diego?.marketOdds : null,
       marketOverride: smartBetMarketOverride,
       probabilityPercentOverride: smartBetProbabilityPercent,
       oddOverride: smartBetOddOverride,
@@ -324,9 +326,9 @@ class DualEngineAnalysisService {
         requestedProbability <= 100 &&
         // Senza quota si conserva soltanto la lettura statistica:
         // la scelta verificata resta N/D e non diventa giocabile.
-        // Una quota esplicitamente sotto 1.20 non viene promossa.
+        // Una quota esplicitamente pari o inferiore a 1.20 non viene promossa.
         (requestedOdd == null ||
-            (requestedOdd.isFinite && requestedOdd >= 1.20)) &&
+            GoalVdLineQuotePolicy.isPlayable(requestedOdd)) &&
         !smartBet.sportsAuditBlockedMarkets.any(
           (item) => _normalizeMarket(item) == normalizedRequestedMarket,
         );
@@ -458,7 +460,7 @@ class DualEngineAnalysisService {
       // essere sostituita per aggirare il filtro.
       final verifiedOdd = oddOverride ?? marketOdds?.oddFor(market)?.odd;
 
-      if (verifiedOdd == null || !verifiedOdd.isFinite || verifiedOdd < 1.20) {
+      if (!GoalVdLineQuotePolicy.isPlayable(verifiedOdd)) {
         return unavailable;
       }
 
@@ -570,6 +572,7 @@ class DualEngineAnalysisService {
   _EngineMarketChoice? _diegoChoice(DiegoAiAnalysis analysis) {
     // A playable Sisal alternative only establishes coupon availability.
     // It must never replace the sporting forecast in the AI comparison.
+    if (analysis.marketOdds?.fixtureId != analysis.match.fixtureId) return null;
     final playable = DiegoAiSportsMarketSelector.bestPlayable(
       markets: analysis.markets,
       odds: analysis.marketOdds,
@@ -579,8 +582,8 @@ class DualEngineAnalysisService {
     final forecast = _diegoStatisticalChoice(analysis);
     final primaryOdd = analysis.marketOdds?.oddFor(forecast.market);
     final validPrimaryPrice = primaryOdd != null &&
-        primaryOdd.odd.isFinite &&
-        primaryOdd.odd >= DiegoAiSportsMarketSelector.minimumOdd;
+        _normalizeMarket(primaryOdd.outcome) == forecast.market &&
+        GoalVdLineQuotePolicy.isPlayable(primaryOdd.odd);
     return _EngineMarketChoice(
       market: forecast.market,
       probability: forecast.probability,

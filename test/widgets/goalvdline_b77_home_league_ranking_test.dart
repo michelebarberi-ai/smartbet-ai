@@ -31,6 +31,7 @@ SmartBetAnalysisRecord record({
     confidence: null,
     classification: null,
     qualified: null,
+    quotedOdd: 1.45,
     sources: const [SmartBetAnalysisSource.analysis],
     prospectiveEligible: prospective,
     status: status,
