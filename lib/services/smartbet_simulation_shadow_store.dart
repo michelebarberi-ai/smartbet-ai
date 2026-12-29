@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ai/goalvdline_continuous_strength.dart';
+import '../models/smartbet_origin.dart';
 
 /// P21C: fotografia prepartita, locale e separata dallo storico ufficiale.
 /// Nessuna quota bookmaker viene conservata o usata nel modello.
@@ -21,6 +22,7 @@ class SmartBetSimulationShadowSnapshot {
   final double expectedHomeGoals;
   final double expectedAwayGoals;
   final double dataQuality;
+  final SmartBetOrigin origin;
   final Map<String, double> originalProbabilities;
   final Map<String, double> simulatedProbabilities;
   final List<String> unsupportedMarkets;
@@ -38,6 +40,7 @@ class SmartBetSimulationShadowSnapshot {
     required this.expectedHomeGoals,
     required this.expectedAwayGoals,
     required this.dataQuality,
+    this.origin = SmartBetOrigin.unknown,
     required Map<String, double> originalProbabilities,
     required Map<String, double> simulatedProbabilities,
     required List<String> unsupportedMarkets,
@@ -101,6 +104,8 @@ class SmartBetSimulationShadowSnapshot {
     'expectedHomeGoals': expectedHomeGoals,
     'expectedAwayGoals': expectedAwayGoals,
     'dataQuality': dataQuality,
+    if (engine == 'SMARTBET' && origin.source != SmartBetSource.unknown)
+      'originV1': origin.toJson(),
     'originalProbabilities': originalProbabilities,
     'simulatedProbabilities': simulatedProbabilities,
     'unsupportedMarkets': unsupportedMarkets,
@@ -127,6 +132,9 @@ class SmartBetSimulationShadowSnapshot {
       expectedHomeGoals: (json['expectedHomeGoals'] as num).toDouble(),
       expectedAwayGoals: (json['expectedAwayGoals'] as num).toDouble(),
       dataQuality: (json['dataQuality'] as num).toDouble(),
+      origin: json['engine'] == 'SMARTBET'
+          ? SmartBetOrigin.fromJson(json['originV1'])
+          : SmartBetOrigin.unknown,
       originalProbabilities: probabilities('originalProbabilities'),
       simulatedProbabilities: probabilities('simulatedProbabilities'),
       unsupportedMarkets: (json['unsupportedMarkets'] as List).cast<String>(),

@@ -267,7 +267,11 @@ class _GoalVdLineThreeBrainsExpansionState
                 : 'Stima sportiva non verificata · ${_market(selected)}',
             detail: smartValid && smartProbability != null ? '$smartProbability%' : 'N/D',
             markets: smartMarkets,
-            details: [_note('Catalogo statistico di base: può differire dalla selezione ufficiale adattata.'),
+            details: [
+              _note('Origine 1X2 · ${smart.origin.description}'),
+              if (smart.origin.dataDescription.isNotEmpty)
+                _note(smart.origin.dataDescription),
+              _note('Catalogo statistico di base: può differire dalla selezione ufficiale adattata.'),
               if(!widget.selectionVerified)_note(smart.hasSportsAuditVeto?'Auditor: selezione non approvata.':'Validazione sportiva non disponibile o non eseguita.')],
           ),
           _engineCard(

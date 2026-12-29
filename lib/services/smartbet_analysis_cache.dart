@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/analysis_result.dart';
+import '../models/smartbet_origin.dart';
 
 class SmartBetAnalysisCache {
   SmartBetAnalysisCache({SharedPreferencesAsync? preferences})
@@ -46,7 +47,8 @@ class SmartBetAnalysisCache {
       return null;
     }
 
-    return entry.result;
+    // Mark reads from memory and disk alike. Keep the saved provenance intact.
+    return _resultFromJson(_resultToJson(entry.result), cached: true);
   }
 
   Future<void> write(int fixtureId, AnalysisResult result, {DateTime? now}) {
@@ -57,8 +59,18 @@ class SmartBetAnalysisCache {
         return;
       }
 
+      final capturedAt = now ?? DateTime.now();
+      final previous = _entries[fixtureId];
+      if (previous != null &&
+          previous.result.origin.source == SmartBetSource.advanced &&
+          result.origin.source == SmartBetSource.fallback) {
+        // A slower, failed parallel request must not replace a fresh result
+        // or reset its expiry. The actual failed attempt is counted separately.
+        final age = capturedAt.difference(previous.capturedAt);
+        if (!age.isNegative && age <= defaultMaxAge) return;
+      }
       _entries[fixtureId] = _SmartBetCacheEntry(
-        capturedAt: now ?? DateTime.now(),
+        capturedAt: capturedAt,
         result: result,
       );
 
@@ -203,6 +215,8 @@ class _SmartBetCacheEntry {
 
 Map<String, dynamic> _resultToJson(AnalysisResult result) {
   return {
+    if (result.origin.source != SmartBetSource.unknown)
+      'originV1': result.origin.toJson(),
     'smartScore': result.smartScore,
     'predictionConfidence': result.predictionConfidence,
     'dataConfidence': result.dataConfidence,
@@ -234,8 +248,12 @@ Map<String, dynamic> _resultToJson(AnalysisResult result) {
   };
 }
 
-AnalysisResult _resultFromJson(Map<String, dynamic> json) {
+AnalysisResult _resultFromJson(
+  Map<String, dynamic> json, {
+  bool cached = false,
+}) {
   return AnalysisResult(
+    origin: SmartBetOrigin.fromJson(json['originV1'], cached: cached),
     smartScore: _toInt(json['smartScore']),
     predictionConfidence: json.containsKey('predictionConfidence')
         ? _toInt(json['predictionConfidence'])

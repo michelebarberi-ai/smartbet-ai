@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../ai/goalvdline_continuous_strength.dart';
 import '../models/analysis_result.dart';
 import '../models/match_model.dart';
+import '../models/smartbet_origin.dart';
 import 'diego_ai_service.dart';
 import 'goalvdline_score_distribution.dart';
 import 'smartbet_analysis_history_store.dart';
@@ -51,6 +52,7 @@ class SmartBetSimulationShadowCaptureService {
         );
         await store.saveFirst(
           _snapshot(
+            origin: smartBet.origin,
             continuousStrength: DateTime.tryParse(match.date)?.toUtc() == kickoff
                 ? GoalVdLineContinuousStrength.cached(match, capturedAt)
                 : null,
@@ -103,6 +105,7 @@ class SmartBetSimulationShadowCaptureService {
       away <= 6;
 
   static SmartBetSimulationShadowSnapshot _snapshot({
+    SmartBetOrigin origin = SmartBetOrigin.unknown,
     GoalVdLineContinuousStrength? continuousStrength,
     required String official,
     required SmartBetAnalysisEngine engine,
@@ -136,6 +139,7 @@ class SmartBetSimulationShadowCaptureService {
         if (original[k] != null) (original[k]! * 100).round(),
     ];
     return SmartBetSimulationShadowSnapshot(
+      origin: origin,
       continuousStrengthV1: continuousStrength,
       pooledResultV1:
           engine == SmartBetAnalysisEngine.smartBet &&

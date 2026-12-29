@@ -32,6 +32,7 @@ void main() {
       snapshots: snapshots,
       asOf: end,
     );
+    _origins(snapshots, rows, cutoff, end);
     for (final split in [false, true]) {
       for (final common in [false, true]) {
         final groups = GoalVdLineResultLearning.evaluate(
@@ -293,5 +294,74 @@ class _Comparison {
         );
       }
     }
+  }
+}
+
+/// Historical compatibility check only. An advanced forecast can have the
+/// same vector. Never use these patterns to populate missing provenance.
+void _origins(
+  List<SmartBetSimulationShadowSnapshot> snapshots,
+  List<GoalVdLineResultSample> rows,
+  DateTime cutoff,
+  DateTime end,
+) {
+  final smart =
+      snapshots
+          .where((s) => s.engine == 'SMARTBET' && !s.capturedAt.isAfter(end))
+          .toList()
+        ..sort((a, b) => a.capturedAt.compareTo(b.capturedAt));
+  final last = smart.where((s) => s.dataQuality > 0).lastOrNull?.capturedAt;
+  final verified = rows.where(
+    (r) =>
+        r.engine == SmartBetAnalysisEngine.smartBet &&
+        !r.captured.isBefore(cutoff),
+  );
+  const patterns = [
+    [65, 20, 15],
+    [52, 26, 22],
+    [38, 30, 32],
+    [25, 23, 52],
+    [15, 20, 65],
+  ];
+  int index(SmartBetSimulationShadowSnapshot s) {
+    final p = s.originalProbabilities;
+    return patterns.indexWhere(
+      (v) => [
+        for (final k in ['1', 'X', '2']) p[k] ?? double.nan,
+      ].asMap().entries.every((e) => (e.value * 100 - v[e.key]).abs() < 1e-8),
+    );
+  }
+
+  void report(String label, Iterable<SmartBetSimulationShadowSnapshot> group) {
+    final origins = <String, int>{};
+    for (final r in group) {
+      origins.update(r.origin.source.name, (n) => n + 1, ifAbsent: () => 1);
+    }
+    stdout.writeln(
+      'origin $label n=${group.length} provenance=$origins '
+      'unmeasured=${group.where((s) => s.dataQuality == 0).length} '
+      'zeroAndPattern=${group.where((s) => s.dataQuality == 0 && index(s) >= 0).length} '
+      'measuredAndPattern=${group.where((s) => s.dataQuality > 0 && index(s) >= 0).length}',
+    );
+  }
+
+  if (last != null) {
+    stdout.writeln('origin lastPositive=$last');
+    report(
+      'throughLastPositive',
+      smart.where((s) => !s.capturedAt.isAfter(last)),
+    );
+    report('afterLastPositive', smart.where((s) => s.capturedAt.isAfter(last)));
+  }
+  report('period', smart.where((s) => !s.capturedAt.isBefore(cutoff)));
+  report('settled', verified.map((r) => r.snapshot!));
+  for (var i = 0; i < patterns.length; i++) {
+    final group = verified.where((r) => index(r.snapshot!) == i);
+    final counts = [
+      for (var y = 0; y < 3; y++) group.where((r) => r.outcome == y).length,
+    ];
+    stdout.writeln(
+      'origin pattern=${patterns[i]} n=${group.length} observed=$counts',
+    );
   }
 }

@@ -1,4 +1,7 @@
+import 'smartbet_origin.dart';
+
 class AnalysisResult {
+  final SmartBetOrigin origin;
   final int smartScore;
 
   // ============================================================
@@ -92,6 +95,7 @@ class AnalysisResult {
 
   const AnalysisResult({
     required this.smartScore,
+    this.origin = SmartBetOrigin.unknown,
 
     this.predictionConfidence = 0,
     this.dataConfidence = 0,

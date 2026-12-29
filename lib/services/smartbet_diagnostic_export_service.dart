@@ -5,6 +5,7 @@ import 'saved_prediction_store.dart';
 import 'smartbet_analysis_comparison_store.dart';
 import 'smartbet_analysis_history_store.dart';
 import 'goalvdline_quoted_archive.dart';
+import 'smartbet_run_counts.dart';
 import 'smartbet_device_learning_preferences.dart';
 import 'smartbet_learning_snapshot_store.dart';
 import 'smartbet_scorer_learning_service.dart';
@@ -49,6 +50,7 @@ class SmartBetDiagnosticExportService {
     final data = SmartBetDiagnosticPayloadBuilder.build(
       generatedAt: DateTime.now().toUtc(),
       learningEnabled: consent,
+      runs: await SmartBetRunCounts.instance.read(),
       markets: records.map((r) => r.toJson()).toList(),
       pricedPicks: (await GoalVdLineQuotedArchive.instance.read())
           .map((r) => r.toJson()).toList(),
@@ -107,6 +109,7 @@ class SmartBetDiagnosticPayloadBuilder {
     required bool learningEnabled,
     required List<Map<String, dynamic>> markets,
     List<Map<String, dynamic>> pricedPicks = const [],
+    List<SmartBetRun> runs = const [],
     required List<Map<String, dynamic>> comparisons,
     required List<Map<String, dynamic>> shadow,
     required List<Map<String, dynamic>> snapshots,
@@ -279,6 +282,8 @@ class SmartBetDiagnosticPayloadBuilder {
         'matchSimulationSnapshots': simulations,
         'analysisHistory': markets,
         'pricedPicksV1': pricedPicks,
+        if (runs.isNotEmpty)
+          'smartBetRunsV1': runs.map((r) => r.toJson()).toList(),
         'comparisonLinks': comparisons,
         'shadowCalibrationPredictions': shadow,
         'learningSnapshots': snapshots,

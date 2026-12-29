@@ -1,8 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 
 import '../models/analysis_result.dart';
+import '../models/match_dossier.dart';
+import '../models/smartbet_origin.dart';
+import 'smartbet_run_counts.dart';
 import '../models/match_model.dart';
 import '../ai/smartcore.dart';
 import '../ai/decision_engine.dart';
@@ -121,7 +126,13 @@ class SmartBetFeasibilityAudit {
 
 class SmartBetAiService {
   static DateTime? _globalAiUnavailableUntil;
-  static String? _globalAiUnavailableReason;
+  static SmartBetIssue? _pauseCause;
+
+  @visibleForTesting
+  static void resetPauseForTests() {
+    _globalAiUnavailableUntil = null;
+    _pauseCause = null;
+  }
 
   bool get aiServiceUnavailable {
     final until = _globalAiUnavailableUntil;
@@ -130,7 +141,7 @@ class SmartBetAiService {
 
     if (DateTime.now().isAfter(until)) {
       _globalAiUnavailableUntil = null;
-      _globalAiUnavailableReason = null;
+      _pauseCause = null;
       return false;
     }
 
@@ -138,58 +149,44 @@ class SmartBetAiService {
   }
 
   String get aiServiceUnavailableMessage =>
-      _globalAiUnavailableReason ??
-      'Servizio GoalVdLine AI temporaneamente non disponibile.';
+      _pauseCause?.label ?? 'Servizio GoalVdLine AI temporaneamente non disponibile.';
 
-  void _markAiUnavailable(
-    String reason, {
-    Duration duration = const Duration(minutes: 2),
-  }) {
-    _globalAiUnavailableReason = reason.trim().isEmpty
-        ? 'Servizio GoalVdLine AI temporaneamente non disponibile.'
-        : reason;
-    _globalAiUnavailableUntil = DateTime.now().add(duration);
+  void _pause(SmartBetIssue issue, int status) {
+    // The deployed backend pauses for five minutes on provider billing errors.
+    final duration = issue == SmartBetIssue.billing
+        ? const Duration(minutes: 5)
+        : status == 429
+        ? const Duration(seconds: 45)
+        : const Duration(minutes: 2);
+    final until = DateTime.now().add(duration);
+    if (_globalAiUnavailableUntil?.isAfter(until) == true) return;
+    _globalAiUnavailableUntil = until;
+    _pauseCause = issue;
   }
 
-  void _markAiAvailable() {
-    _globalAiUnavailableUntil = null;
-    _globalAiUnavailableReason = null;
-  }
+  /// Never expose the upstream message or credentials to a device log.
+  static String backendDiagnostic(int status, String code, String message) =>
+      SmartBetIssue.backend(status, code, message).label;
 
-  /// Classify safe diagnostics without exposing upstream payloads.
-  static String backendDiagnostic(int status,String code,String message){
-    final text=(code+' '+message).toLowerCase();
-    if(text.contains('billing')||text.contains('insufficient_quota')||text.contains('spend limit')||text.contains('usage limit'))
-      return 'Backend AI non disponibile: limite di utilizzo o fatturazione segnalato dal provider.';
-    if(status==429||text.contains('rate_limit')||text.contains('occupato'))
-      return 'Backend AI momentaneamente occupato: limite temporaneo delle richieste.';
-    if(status==401||status==403)return 'Backend AI: accesso non autorizzato.';
-    return 'Servizio GoalVdLine AI temporaneamente non disponibile (HTTP '+status.toString()+').';
-  }
-
-  bool _looksLikeAiUnavailable(String value) {
-    final text = value.toLowerCase();
-
-    return text.contains('ai_unavailable') ||
-        text.contains('ai_billing_unavailable') ||
-        text.contains('ai_rate_limited') ||
-        text.contains('credit_balance_exhausted') ||
-        text.contains('no credits remaining') ||
-        text.contains('insufficient_quota') ||
-        text.contains('spend limit') ||
-        text.contains('usage limit') ||
-        text.contains(
-          'servizio goalvdline ai temporaneamente non disponibile',
-        ) ||
-        text.contains('servizio goalvdline ai momentaneamente occupato') ||
-        text.contains('servizio smartbet ai temporaneamente non disponibile') ||
-        text.contains('servizio smartbet ai momentaneamente occupato');
+  static bool _validAnalysis(Map<String, dynamic> analysis) {
+    final values = [
+      for (final key in const [
+        'homeProbability', 'drawProbability', 'awayProbability', 'confidence',
+      ])
+        analysis[key],
+    ];
+    if (values.any((p) => p is! num || !p.isFinite || p < 0 ||
+        p > 100 || p != p.round())) {
+      return false;
+    }
+    return values[0] + values[1] + values[2] == 100;
   }
 
   final Map<int, _SmartBetAuditSnapshot> _auditSnapshots =
       <int, _SmartBetAuditSnapshot>{};
 
   final http.Client _client;
+  final Future<AnalysisResult> Function(MatchModel) _localAnalyze;
 
   final MatchDossierBuilder _dossierBuilder;
 
@@ -203,12 +200,14 @@ class SmartBetAiService {
 
   SmartBetAiService({
     http.Client? client,
+    Future<AnalysisResult> Function(MatchModel)? localAnalyze,
     MatchDossierBuilder? dossierBuilder,
     OddsService? oddsService,
     ValueBetCalculator? valueBetCalculator,
     StakeEngine? stakeEngine,
     SmartBetContextualShadowCaptureService? contextualShadow,
   }) : _client = client ?? http.Client(),
+       _localAnalyze = localAnalyze ?? SmartCore.analyze,
        _dossierBuilder = dossierBuilder ?? MatchDossierBuilder(),
        _oddsService = oddsService ?? OddsService(),
        _valueBetCalculator = valueBetCalculator ?? const ValueBetCalculator(),
@@ -233,6 +232,17 @@ class SmartBetAiService {
     bool runAudit = false,
     bool automaticMode = false,
   }) async {
+    _auditSnapshots.remove(match.fixtureId);
+    final result = await _analyze(match, runAudit, automaticMode);
+    await SmartBetRunCounts.instance.add(result.origin);
+    return result;
+  }
+
+  Future<AnalysisResult> _analyze(
+    MatchModel match,
+    bool runAudit,
+    bool automaticMode,
+  ) async {
     // Anche in caso di indisponibilita del provider si tenta prima SmartCore
     // locale; l'errore cloud non deve falsare a zero una stima valida.
     print('');
@@ -264,7 +274,7 @@ class SmartBetAiService {
     // ==========================================================
 
     if (!match.hasTeamIds) {
-      return _errorResult('ID delle squadre non disponibili.');
+      return _errorResult(SmartBetIssue.missingTeams);
     }
 
     // ==========================================================
@@ -280,11 +290,21 @@ class SmartBetAiService {
     // GOAL / NO GOAL
     // ==========================================================
 
-    final baseResult = await SmartCore.analyze(match);
-
-    if (aiServiceUnavailable) {
-      return _localFallbackOrError(baseResult, aiServiceUnavailableMessage);
+    final AnalysisResult baseResult;
+    try {
+      baseResult = await _localAnalyze(match);
+    } catch (_) {
+      return _errorResult(SmartBetIssue.localData);
     }
+
+    AnalysisResult paused([int? quality]) => _localFallbackOrError(
+      baseResult,
+      _pauseCause ?? SmartBetIssue.unavailable,
+      paused: true,
+      dossierQuality: quality,
+    );
+
+    if (aiServiceUnavailable) return paused();
 
     print('');
     print('========================================');
@@ -307,7 +327,12 @@ class SmartBetAiService {
     print('SMARTBET AI - COSTRUZIONE DOSSIER');
     print('========================================');
 
-    final dossier = await _dossierBuilder.build(match);
+    final MatchDossier? dossier;
+    try {
+      dossier = await _dossierBuilder.build(match);
+    } catch (_) {
+      return _localFallbackOrError(baseResult, SmartBetIssue.dossierError);
+    }
 
     // ==========================================================
     // GOALVDLINE SHADOW MODE
@@ -320,37 +345,16 @@ class SmartBetAiService {
     GoalVdLineShadowService.capture(match: match, dossier: dossier);
 
     if (dossier == null) {
-      return AnalysisResult(
-        smartScore: baseResult.smartScore,
-        sportsAuditStatus: baseResult.sportsAuditStatus,
-        sportsAuditBlockedMarkets: baseResult.sportsAuditBlockedMarkets,
-        predictionConfidence: baseResult.predictionConfidence > 0
-            ? baseResult.predictionConfidence
-            : baseResult.smartScore,
-        dataConfidence: baseResult.dataConfidence,
-        homeProbability: baseResult.homeProbability,
-        drawProbability: baseResult.drawProbability,
-        awayProbability: baseResult.awayProbability,
-        over15Probability: baseResult.over15Probability,
-        under15Probability: baseResult.under15Probability,
-        over25Probability: baseResult.over25Probability,
-        under25Probability: baseResult.under25Probability,
-        goalProbability: baseResult.goalProbability,
-        noGoalProbability: baseResult.noGoalProbability,
-        expectedHomeGoals: baseResult.expectedHomeGoals,
-        expectedAwayGoals: baseResult.expectedAwayGoals,
-        prediction: baseResult.prediction,
-        valueBet: baseResult.valueBet,
-        risk: baseResult.risk,
-        shouldBet: false,
-        stakeRecommendation: 'Analisi avanzata non disponibile.',
-        explanation:
-            'SMARTBET AI\n\n'
-            'ANALISI NON DISPONIBILE\n\n'
-            'Impossibile costruire il Match Dossier.\n\n'
-            'Le probabilità mostrate derivano dalla pre-analisi GoalVdLine.',
-      );
+      return _localFallbackOrError(baseResult, SmartBetIssue.missingDossier);
     }
+    // A concurrent analysis may have started a pause while we gathered data.
+    final quality = dossier.dataConfidence;
+    if (aiServiceUnavailable) return paused(quality);
+    AnalysisResult fallback(SmartBetIssue issue) => _localFallbackOrError(
+      baseResult,
+      issue,
+      dossierQuality: quality,
+    );
 
     print('');
     print('========================================');
@@ -461,104 +465,48 @@ class SmartBetAiService {
 
       print('========================================');
 
-      final response = await _client.post(
-        uri,
-        headers: {'Content-Type': 'application/json'},
-        body: body,
-      );
+      final http.Response response;
+      try {
+        response = await _client.post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: body,
+        ).timeout(const Duration(seconds: 90));
+      } on TimeoutException {
+        return fallback(SmartBetIssue.timeout);
+      } catch (_) {
+        return fallback(SmartBetIssue.network);
+      }
 
-      print('');
-
-      print(
-        'AI STATUS CODE: '
-        '${response.statusCode}',
-      );
-
-      print(
-        'AI RESPONSE LENGTH: '
-        '${response.body.length}',
-      );
-
-      // ========================================================
-      // ERRORE BACKEND
-      // ========================================================
-
-      if (response.statusCode != 200) {
-        print('');
-        print('SMARTBET AI BACKEND ERROR');
-        // Do not log raw upstream payloads or credentials.
-
-        var message =
-            'Il backend AI ha restituito lo stato ${response.statusCode}.';
-        var code = '';
-
-        try {
-          final errorDecoded = jsonDecode(response.body);
-
-          if (errorDecoded is Map<String, dynamic>) {
-            message = errorDecoded['error']?.toString() ?? message;
-            code = errorDecoded['code']?.toString() ?? '';
-          }
-        } catch (_) {}
-
-        if (response.statusCode == 429 || response.statusCode == 503 ||
-            _looksLikeAiUnavailable('$code $message')) {
-          final friendly = backendDiagnostic(response.statusCode,code,message);
-
-          _markAiUnavailable(
-            friendly,
-            duration: response.statusCode == 429
-                ? const Duration(seconds: 45)
-                : const Duration(minutes: 2),
-          );
-
-          return _localFallbackOrError(baseResult, friendly);
+      final status = response.statusCode;
+      Object? decoded;
+      try {
+        decoded = jsonDecode(response.body);
+      } on FormatException {
+        if (status == 200) return fallback(SmartBetIssue.invalidResponse);
+      }
+      if (status != 200 || (decoded is Map && decoded['success'] == false)) {
+        final code = decoded is Map ? decoded['code']?.toString() ?? '' : '';
+        final message = decoded is Map ? decoded['error']?.toString() ?? '' : '';
+        final issue = SmartBetIssue.backend(status, code, message);
+        if (status == 503 || issue == SmartBetIssue.billing ||
+            issue == SmartBetIssue.busy || issue == SmartBetIssue.provider ||
+            code == 'AI_UNAVAILABLE') {
+          _pause(issue, status);
         }
-
-        return _localFallbackOrError(baseResult, backendDiagnostic(response.statusCode,code,message));
+        return fallback(issue);
       }
-
-      _markAiAvailable();
-
-      // ========================================================
-      // JSON
-      // ========================================================
-
-      final decoded = jsonDecode(response.body);
-
-      if (decoded is! Map<String, dynamic>) {
-        return _localFallbackOrError(baseResult,
-          'Risposta backend non valida.');
+      if (decoded is! Map<String, dynamic> || decoded['success'] != true) {
+        return fallback(SmartBetIssue.invalidResponse);
       }
-
-      if (decoded['success'] != true) {
-        final message = decoded['error']?.toString() ?? 'Errore backend AI.';
-        final code = decoded['code']?.toString() ?? '';
-
-        if (_looksLikeAiUnavailable('$code $message')) {
-          final friendly=backendDiagnostic(response.statusCode,code,message);
-          _markAiUnavailable(friendly);
-          return _localFallbackOrError(baseResult, friendly);
-        }
-
-        return _localFallbackOrError(baseResult, message);
-      }
-
       final analysis = decoded['analysis'];
-
-      if (analysis is! Map<String, dynamic>) {
-        return _localFallbackOrError(baseResult,
-          'Analisi AI non presente.');
+      if (analysis is! Map<String, dynamic> || !_validAnalysis(analysis)) {
+        return fallback(SmartBetIssue.invalidResponse);
       }
 
       // ========================================================
       // AUDITOR - SECONDA AI INDIPENDENTE
       // ========================================================
-
-      _auditSnapshots[match.fixtureId] = _SmartBetAuditSnapshot(
-        dossier: Map<String, dynamic>.from(dossier.toJson()),
-        analysis: Map<String, dynamic>.from(analysis),
-      );
 
       final audit = runAudit
           ? await _runAudit(
@@ -602,8 +550,8 @@ class SmartBetAiService {
         odds = await _oddsService.getMatchWinnerOdds(
           fixtureId: match.fixtureId,
         );
-      } catch (error) {
-        print('SMARTBET: quote non disponibili, analisi conservata: $error');
+      } catch (_) {
+        print('SMARTBET: quote non disponibili, analisi conservata.');
       }
 
       final official = _parseAnalysisResult(
@@ -617,22 +565,22 @@ class SmartBetAiService {
 
       // P21V: confrontiamo il contesto soltanto con dati gia' disponibili.
       // Non cambia l'analisi ufficiale, non aggiunge API, non apprende live.
-      await _contextualShadow.capture(
-        fixtureId: match.fixtureId,
-        dossier: dossier,
-        baseline: official,
+      _auditSnapshots[match.fixtureId] = _SmartBetAuditSnapshot(
+        dossier: Map<String, dynamic>.from(dossier.toJson()),
+        analysis: Map<String, dynamic>.from(analysis),
       );
+      try {
+        await _contextualShadow.capture(
+          fixtureId: match.fixtureId,
+          dossier: dossier,
+          baseline: official,
+        );
+      } catch (_) {
+        // The diagnostic archive is independent of the official forecast.
+      }
       return official;
-    } catch (e) {
-      print('');
-      print('========================================');
-      print('SMARTBET AI EXCEPTION');
-      print('========================================');
-
-      print(e);
-
-      return _localFallbackOrError(
-        baseResult, 'Errore di connessione al backend AI: $e');
+    } catch (_) {
+      return fallback(SmartBetIssue.processing);
     }
   }
 
@@ -756,10 +704,10 @@ class SmartBetAiService {
       print('========================================');
 
       return audit;
-    } catch (e) {
+    } catch (_) {
       // L'Auditor è una protezione aggiuntiva: se non è raggiungibile
       // l'analisi principale resta disponibile, senza inventare penalità.
-      print('SMARTBET AUDITOR: fallback neutro - $e');
+      print('SMARTBET AUDITOR: controllo non disponibile.');
       return _SmartBetAudit.neutral;
     }
   }
@@ -945,6 +893,10 @@ class SmartBetAiService {
 
     final predictionResult = AnalysisResult(
       smartScore: confidence,
+      origin: baseResult.origin.completed(
+        SmartBetSource.advanced,
+        dossier: dossierConfidence,
+      ),
       sportsAuditStatus: identical(audit, _SmartBetAudit.neutral)
           ? 'NOT_RUN'
           : audit.status,
@@ -1232,6 +1184,10 @@ $finalVerdict
 
     return AnalysisResult(
       smartScore: confidence,
+      origin: baseResult.origin.completed(
+        SmartBetSource.advanced,
+        dossier: dossierConfidence,
+      ),
       sportsAuditStatus: identical(audit, _SmartBetAudit.neutral)
           ? 'NOT_RUN'
           : audit.status,
@@ -1373,8 +1329,10 @@ $finalVerdict
 
   AnalysisResult _localFallbackOrError(
     AnalysisResult baseResult,
-    String reason,
-  ) {
+    SmartBetIssue issue, {
+    bool paused = false,
+    int? dossierQuality,
+  }) {
     final valid = baseResult.smartScore > 0 &&
         (baseResult.homeProbability > 0 ||
             baseResult.drawProbability > 0 ||
@@ -1383,9 +1341,17 @@ $finalVerdict
             baseResult.under15Probability > 0 ||
             baseResult.over25Probability > 0 ||
             baseResult.under25Probability > 0);
-    if (!valid) return _errorResult(reason);
+    final origin = baseResult.origin.completed(
+      valid ? SmartBetSource.fallback : SmartBetSource.unavailable,
+      issue: issue,
+      paused: paused,
+      dossier: dossierQuality,
+    );
+    if (!valid) return _errorResult(issue, origin);
+    final reason = origin.description;
 
     return AnalysisResult(
+      origin: origin,
       smartScore: baseResult.smartScore,
       predictionConfidence: baseResult.predictionConfidence,
       dataConfidence: baseResult.dataConfidence,
@@ -1414,8 +1380,10 @@ $finalVerdict
     );
   }
 
-  AnalysisResult _errorResult(String reason) {
+  AnalysisResult _errorResult(SmartBetIssue issue, [SmartBetOrigin? trace]) {
+    final reason = issue.label;
     return AnalysisResult(
+      origin: trace ?? SmartBetOrigin(SmartBetSource.unavailable, issue: issue),
       smartScore: 0,
 
       homeProbability: 0,

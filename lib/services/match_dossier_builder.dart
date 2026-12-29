@@ -96,8 +96,8 @@ class MatchDossierBuilder {
       fallbackCompetitionName: match.league,
     );
 
-    final home = await homeFuture;
-    final away = await awayFuture;
+    // Both operations are already running. Attach both error handlers now.
+    final (home, away) = await (homeFuture, awayFuture).wait;
 
     if (home == null || away == null) {
       print('');
@@ -146,9 +146,7 @@ class MatchDossierBuilder {
           )
         : _footballDataService.research(match);
 
-    final context = await contextFuture;
-
-    final secondary = await secondaryFuture;
+    final (context, secondary) = await (contextFuture, secondaryFuture).wait;
 
     // ==========================================================
     // STATISTICHE CASA

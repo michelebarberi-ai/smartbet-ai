@@ -1,6 +1,7 @@
 import '../models/analysis_result.dart';
 import '../models/match_model.dart';
 import '../models/team_analysis.dart';
+import '../models/smartbet_origin.dart';
 import '../services/team_form_service.dart';
 import 'statistics_engine.dart';
 import 'team_analyzer.dart';
@@ -235,6 +236,11 @@ class SmartCore {
 
     return AnalysisResult(
       smartScore: smartScore,
+      origin: SmartBetOrigin(
+        SmartBetSource.local,
+        homeGames: homeForm.matchesPlayed,
+        awayGames: awayForm.matchesPlayed,
+      ),
 
       homeProbability: homeProbability,
       drawProbability: drawProbability,

@@ -84,3 +84,25 @@ flutter test --no-pub --dart-define=DATA=/percorso/diagnostica.json \
 La prova stampa soltanto aggregati. `split=true` usa il calcolo separato di pareggio e vincente. La riga `X Premium screening` applica le soglie alle fotografie SmartBet del periodo. Non identifica le gare effettivamente aperte in X Premium né ricostruisce il palinsesto originale. `common=true` restringe la verifica 1X2 alle gare comuni. `pooled=false` conserva la terna ufficiale e valuta la coerenza dei mercati derivati. `pooled=true` ricostruisce anche la variante a pesi uguali per analisi retrospettiva. I conteggi per mercato comprendono più righe correlate per gara e non sono partite indipendenti.
 
 Le righe `Draw` valutano la X sulle partite comuni. Confrontano la probabilità media assegnata al pareggio nelle gare finite in parità e nelle altre. L'AUC misura quanto spesso una gara finita in pareggio riceve una stima più alta di una gara con un vincitore. A parità di previsione il confronto vale mezzo punto. Un valore di 0,50 indica che l'ordinamento non distingue i due gruppi. Il Brier binario della X viene confrontato con una previsione costante pari alla frequenza dei pareggi nel campione di apprendimento di ciascun motore.
+
+## Origine delle analisi SmartBet
+
+Aprire **Qualità e apprendimento → Confronta mercati, quote e periodi → Origine delle analisi SmartBet**. Il pannello considera il mese di calendario italiano e tutti i mercati. I filtri su quote, singoli mercati e partite comuni riguardano gli altri confronti.
+
+Il riepilogo separa due domande.
+
+1. **Quante volte SmartBet ha dovuto usare il calcolo locale?** Il denominatore comprende ogni esecuzione conclusa di `analyzeMatch`, anche ripetuta, compresi i casi senza risultato. Il numeratore comprende esclusivamente i tentativi conclusi con una previsione locale sostitutiva. Le letture dalla memoria e le anteprime locali dirette non avviano un tentativo. Una pausa può produrre più risultati locali dopo un solo errore. I tentativi evitati durante la pausa sono contati a parte dalle cause iniziali.
+2. **Quale previsione è rimasta nello storico?** Il secondo conteggio considera la prima fotografia SmartBet prepartita per gara nel mese, anche in attesa di esito. Servono gol attesi ammissibili per salvare la fotografia. La successiva risposta del servizio non la riscrive. Una lettura dalla memoria mantiene l’origine della previsione. I record precedenti senza origine rimangono senza attribuzione.
+
+Il dettaglio del primo motore indica la provenienza delle probabilità 1X2. I mercati gol continuano a usare i dati locali. Le gare recenti utilizzate per ciascuna squadra, la qualità dell’eventuale dossier e la confidenza nella previsione sono misure distinte. Se il servizio non completa l’analisi, il dossier preparato può avere un punteggio ma non contribuisce alla qualità della previsione locale. Il valore storico zero resta un dato non misurato. Le soglie di X Premium e i criteri di verifica sportiva restano invariati.
+
+### Diagnostica e protezioni
+
+- La fotografia include `originV1` quando noto. `smartBetRunsV1` raccoglie i conteggi giornalieri sul dispositivo, con una finestra di 31 giorni italiani. Include solo giorno, categoria, causa, eventuale pausa e quantità. La cancellazione dello storico elimina anche i conteggi. L’esportazione diagnostica del proprietario include questi campi senza i messaggi grezzi del servizio.
+- Il codice distingue dossier assente o non costruibile, interruzione di rete, scadenza, accesso negato, limiti di utilizzo, sovraccarico e risposta non valida. Un errore generico HTTP 503 non basta per dedurre un problema di fatturazione.
+- Il client attende fino a 90 secondi per la risposta principale senza ripetere automaticamente la richiesta. Per accettare la risposta servono tre probabilità intere tra 0 e 100 con somma 100 e una confidenza intera nello stesso intervallo. La provenienza avanzata è distinta dall’eventuale secondo controllo sportivo.
+- In caso di limite di utilizzo esplicito, la pausa di cinque minuti segue quella del servizio. Durante una pausa viene evitata anche la richiesta di chi ha appena finito di costruire il dossier. Una risposta locale tardiva non sostituisce un’analisi avanzata ancora valida nella memoria di 20 minuti e non ne sposta la scadenza.
+
+### Interpretare le registrazioni precedenti
+
+Il comando di confronto 1X2 riportato sopra stampa anche le righe `origin`. Per le fotografie preesistenti confronta le probabilità con le cinque terne usate da `StatisticsEngine.calculateProbabilities`. Una coincidenza esatta è un indizio. Anche il servizio avanzato può produrre una di queste terne. Il confronto non ricostruisce il numero di richieste fallite e non attribuisce retroattivamente una fonte. Le righe `pattern` mostrano, in ordine 1, X, 2, i risultati effettivi per ciascuna terna tra le gare verificate.

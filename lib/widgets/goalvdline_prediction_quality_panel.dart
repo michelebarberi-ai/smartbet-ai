@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'goalvdline_result_learning_panel.dart';
+import 'smartbet_origin_panel.dart';
 import '../services/goalvdline_prediction_quality.dart';
 import '../services/goalvdline_quoted_archive.dart';
 import '../services/smartbet_analysis_history_store.dart';
@@ -228,6 +229,7 @@ class _GoalVdLinePredictionQualityPanelState
           ..._engine(SmartBetAnalysisEngine.smartBet, rows),
           ..._engine(SmartBetAnalysisEngine.diego, rows),
           _trial(selected),
+          SmartBetOriginPanel(asOf: widget.asOf),
           GoalVdLineResultLearningPanel(history:widget.history, asOf:widget.asOf),
         ],
       ],
