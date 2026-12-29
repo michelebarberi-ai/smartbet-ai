@@ -1,0 +1,83 @@
+name: B97 Prediction quality QA (no deploy)
+
+on:
+  push:
+    branches: [feature/b97-prediction-quality]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: b97-prediction-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-test:
+    name: Full backend regression (no upload)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install backend dependencies
+        run: npm --prefix backend ci --no-audit --no-fund
+      - name: Run complete backend test suite
+        run: npm --prefix backend test
+
+  flutter-test:
+    name: Full Flutter regression and prediction quality tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Prepare non-secret test environment
+        run: |
+          if [ ! -f .env ]; then
+            printf 'FOOTBALL_DATA_API_KEY=ci-placeholder\n' > .env
+          fi
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Analyze Flutter project
+        run: flutter analyze --no-fatal-infos
+      - name: Verify prediction sources, 1X2 evaluation and price filters
+        run: flutter test --no-pub --reporter compact test/services/smartbet_origin_test.dart test/widgets/smartbet_origin_panel_test.dart test/services/goalvdline_math_revision_test.dart test/services/goalvdline_result_learning_test.dart test/widgets/goalvdline_three_brains_expansion_test.dart
+      - name: Run full Flutter test suite
+        run: flutter test --no-pub --reporter compact
+
+  ios-compile:
+    name: Compile iOS without signing or TestFlight
+    needs: [flutter-test, backend-test]
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Prepare non-secret test environment
+        run: |
+          if [ ! -f .env ]; then
+            printf 'FOOTBALL_DATA_API_KEY=ci-placeholder\n' > .env
+          fi
+      - name: Resolve dependencies and compile iOS without code signing
+        run: |
+          grep -Fxq 'version: 1.2.5+97' pubspec.yaml
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+          flutter config --no-enable-swift-package-manager
+          flutter pub get
+          cd ios
+          pod install
+          cd ..
+          flutter build ios --release --no-codesign --no-pub
+          plist=build/ios/iphoneos/Runner.app/Info.plist
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = '1.2.5'
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = '97'

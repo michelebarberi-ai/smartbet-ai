@@ -1,6 +1,6 @@
 # Qualità delle previsioni
 
-Il ramo parte da `release/b96-testflight`, commit `86ba34a5`. Non modifica il numero di versione, le procedure di distribuzione o il server.
+Il ramo parte da `release/b96-testflight`, commit `86ba34a5`. La versione candidata è `1.2.5+97`. La verifica iOS sul ramo di sviluppo compila senza firma. La pubblicazione su TestFlight richiede il ramo di rilascio dedicato e il commit di autorizzazione. Il server in produzione rimane invariato.
 
 ## Quali numeri leggere
 
