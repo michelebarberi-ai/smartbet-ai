@@ -373,7 +373,7 @@ jobs:
       - name: B97 protected release preflight
         run: |
           if grep -Eq '^version: [^ ]+\+97$' pubspec.yaml || [ "$GITHUB_REF" = "refs/heads/release/b97-testflight" ]; then
-            grep -qx 'version: 1.2.5+97' pubspec.yaml || exit 1
+            grep -Fxq 'version: 1.2.6+97' pubspec.yaml || exit 1
             test "$GITHUB_REF" = "refs/heads/release/b97-testflight" || exit 1
             test "$GITHUB_EVENT_NAME" = "push" || exit 1
             test "$(git log -1 --format=%B)" = "release(build97): authorize TestFlight upload" || exit 1
@@ -990,7 +990,7 @@ jobs:
             }
             BUILD_NUMBER="96"
           elif [[ "$GITHUB_REF" == "refs/heads/release/b97-testflight" ]]; then
-            grep -qx 'version: 1.2.5+97' pubspec.yaml || {
+            grep -Fxq 'version: 1.2.6+97' pubspec.yaml || {
               echo "ERROR: Build 97 release version mismatch"
               exit 1
             }
@@ -1010,6 +1010,19 @@ jobs:
             -authenticationKeyID "$APPSTORE_KEY_ID" \
             -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
             FLUTTER_BUILD_NUMBER="$BUILD_NUMBER"
+
+      - name: Verify the archived B97 version before upload
+        if: github.ref == 'refs/heads/release/b97-testflight'
+        run: |
+          apps=("$RUNNER_TEMP/SmartBet.xcarchive/Products/Applications/"*.app)
+          test "${#apps[@]}" = 1
+          plist="${apps[0]}/Info.plist"
+          test -f "$plist"
+          version="$(plutil -extract CFBundleShortVersionString raw "$plist")"
+          number="$(plutil -extract CFBundleVersion raw "$plist")"
+          echo "Archived GoalVdLine $version ($number)"
+          test "$version" = "1.2.6"
+          test "$number" = "97"
 
       - name: Create App Store export options
         run: |
@@ -1045,6 +1058,9 @@ jobs:
           </plist>
           PLIST
 
+          if [[ "$GITHUB_REF" == "refs/heads/release/b97-testflight" ]]; then
+            plutil -insert manageAppVersionAndBuildNumber -bool NO "$RUNNER_TEMP/ExportOptions.plist"
+          fi
           plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
 
       - name: Upload SmartBet to TestFlight

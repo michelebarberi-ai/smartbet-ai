@@ -69,7 +69,7 @@ jobs:
           fi
       - name: Resolve dependencies and compile iOS without code signing
         run: |
-          grep -Fxq 'version: 1.2.5+97' pubspec.yaml
+          grep -Fxq 'version: 1.2.6+97' pubspec.yaml
           sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
           xcodebuild -version
           flutter config --no-enable-swift-package-manager
@@ -79,5 +79,5 @@ jobs:
           cd ..
           flutter build ios --release --no-codesign --no-pub
           plist=build/ios/iphoneos/Runner.app/Info.plist
-          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = '1.2.5'
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = '1.2.6'
           test "$(plutil -extract CFBundleVersion raw "$plist")" = '97'
